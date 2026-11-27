@@ -7,7 +7,7 @@ from orjson import orjson
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from bisheng.citation.domain.schemas.citation_schema import CitationRegistryItemSchema
-from bisheng.database.models.assistant import AssistantBase
+from bisheng.database.models.assistant import AssistantBase, AssistantRuntimeDriver
 from bisheng.database.models.flow import FlowCreate, FlowRead, FlowType
 from bisheng.database.models.message import ChatMessageRead
 from bisheng.database.models.tag import Tag
@@ -265,6 +265,7 @@ class CustomComponentCode(BaseModel):
 
 
 class AssistantCreateReq(BaseModel):
+    runtime_driver: AssistantRuntimeDriver = "legacy"
     name: str = Field(max_length=50, description="The assistant name.")
     # Optional: an empty prompt is written later in the config page, without auto-generation
     prompt: str = Field("", max_length=1000, description="Helper Prompt")
@@ -283,6 +284,7 @@ class AssistantUpdateReq(BaseModel):
     temperature: float | None = Field(None, description="Model Temperature, Do not pass or do not update")
     max_token: int | None = Field(32000, description="MaxtokenQuantity Do not pass or do not update")
 
+    skill_ids: list[int] | None = Field(default=None, description="Managed skills bound to the assistant")
     tool_list: list[int] | None = Field(
         default=None,
         description="Tools for assistantsIDVertical,An empty list empties the bound tool forNonethen do not update",

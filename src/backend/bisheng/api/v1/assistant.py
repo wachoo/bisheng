@@ -1,6 +1,6 @@
 from typing import Union
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, WebSocket, WebSocketException
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile, Query, Request, WebSocket, WebSocketException
 from fastapi import status as http_status
 from fastapi.responses import StreamingResponse
 from loguru import logger
@@ -60,6 +60,31 @@ async def get_assistant(
         page_size=page_size,
         action=action,
     )
+    return resp_200(data=result)
+
+
+@router.post("/{assistant_id}/chat-attachments")
+async def prepare_chat_attachment(
+    assistant_id: str,
+    file: UploadFile = File(...),
+    ocr: bool = Form(False),
+    check_vision: bool = Form(False),
+    login_user: UserPayload = Depends(UserPayload.get_login_user),
+):
+    from bisheng.api.services.assistant_agent import AssistantAgent
+    from bisheng.assistant.domain.services.chat_attachments import prepare_file
+
+    await require_business_action(login_user, resource_type="assistant", resource_id=assistant_id, action="use")
+    assistant = await AssistantService.get_one_assistant(assistant_id)
+    if not assistant:
+        raise HTTPException(status_code=404, detail="助手不存在。")
+    model = await AssistantAgent.configured_model(assistant.model_name, assistant.runtime_driver)
+    try:
+        result = await prepare_file(file, login_user.user_id, model, assistant, ocr, check_vision)
+    except ValueError as exc:
+        return resp_200(data={"error": str(exc)})
+    finally:
+        await file.close()
     return resp_200(data=result)
 
 

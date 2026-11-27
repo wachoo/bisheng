@@ -16,7 +16,18 @@ it('resolves authorized run names and distinguishes unavailable catalogs from ab
   const run = normalizeHistory([{ category: 'tool', message: { tool_key: 'search' } }], options)[0];
   expect(describeRun(run, { tool_list: [{ tool_key: 'search', name: 'Search' }] }, labels)).toEqual({ title: `${labels.used} Search`, unavailable: false });
   expect(describeRun(run, undefined, labels).unavailable).toBe(false);
-  expect(describeRun(run, { tool_list: [{ tool_key: 'other' }] }, labels).unavailable).toBe(true);
+  expect(describeRun(run, { tool_list: [{ tool_key: 'other' }] }, labels)).toEqual({ title: `${labels.used} search`, unavailable: false });
+});
+it('shows runtime skill readers even when other configured tools populate the catalog', () => {
+  const labels = createRunLabels(key => key);
+  const catalog = { tool_list: [{ tool_key: 'bisheng_code_interpreter', name: 'Interpreter' }] };
+  for (const final of [false, true]) {
+    const run = normalizeHistory([{ category: 'tool', end: final, message: { tool_key: 'read_assistant_skill' } }], options)[0];
+    expect(describeRun(run, catalog, labels)).toEqual({
+      title: `${final ? labels.used : labels.using} ${labels.readSkill}`, unavailable: false,
+    });
+    expect(describeRun({ ...run, raw: { interrupted: true } }, catalog, labels).unavailable).toBe(true);
+  }
 });
 describe('raw workflow and assistant history', () => {
   it('interprets raw rows once without dropping tool, file or reasoning rows', () => {

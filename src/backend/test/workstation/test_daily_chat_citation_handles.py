@@ -260,7 +260,7 @@ async def test_tool_branch_converts_and_flushes_before_a_tool_call(env, monkeypa
     tool = MagicMock()
     tool.name = "search"
     monkeypatch.setattr(chat_service, "_prepare_tools", AsyncMock(return_value=([tool], [])))
-    monkeypatch.setattr(chat_service, "_get_agent_max_iterations", AsyncMock(return_value=8))
+    monkeypatch.setattr("bisheng.core.ai.agent_loop.get_agent_max_iterations", AsyncMock(return_value=8))
 
     def _text(content):
         return {"event": "on_chat_model_stream", "name": "model", "data": {"chunk": _Chunk(content)}}

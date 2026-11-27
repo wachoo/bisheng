@@ -4,19 +4,23 @@ import ChatMessages from './ChatMessages';
 import { emitAreaTextEvent } from './useAreaText';
 
 let mockRunning = { guideWord: ['Example question'], error: { code: '', data: null }, inputDisabled: false, inputForm: false as boolean | object };
-jest.mock('recoil', () => ({ useRecoilValue: (key: string) => key === 'running' ? mockRunning : key === 'chat' ? { flow: { flow_type: 5 } } : {} }));
+let mockFlow = { flow_type: 5, runtime_driver: 'legacy' };
+jest.mock('recoil', () => ({ useRecoilValue: (key: string) => key === 'running' ? mockRunning : key === 'chat' ? { flow: mockFlow } : {} }));
 jest.mock('./store/atoms', () => ({ currentRunningState: 'running', currentChatState: 'chat', bishengConfState: 'config' }));
 jest.mock('~/store', () => ({ __esModule: true, default: { LaTeXParsing: 'latex' } }));
 jest.mock('./useMessages', () => ({ useMessage: () => ({ messages: [], chatId: 'assistant-chat', messageScrollRef: { current: null } }) }));
 jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key, useAuthContext: () => ({ user: {} }) }));
 jest.mock('@bisheng/chat', () => ({
-  ConversationMessages: () => null,
+  ConversationMessages: ({ slots }) => <>{slots.content('user', { kind: 'user', raw: {} })}
+    {slots.content('answer', { kind: 'answer', raw: {} })}</>,
   SuggestedQuestions: ({ questions, onSelect }: { questions: string[]; onSelect: (value: string) => void }) => <>{questions.map(question => <button key={question} onClick={() => onSelect(question)}>{question}</button>)}</>,
 }));
 jest.mock('@bisheng/chat/core', () => ({ messagesForPresentation: () => [], createRunLabels: () => ({}) }));
 jest.mock('~/components/Chat/MessageSelection', () => ({ SelectionMessagesProvider: ({ children }: React.PropsWithChildren) => <>{children}</>, SelectAllBelowBanner: () => null, MessageCheckbox: () => null }));
 jest.mock('~/components/ui/Avatar', () => ({ Avatar: () => null, AvatarImage: () => null, AvatarName: () => null }));
-jest.mock('./components/ClientChatMarkdown', () => ({ ClientChatMarkdown: () => null }));
+jest.mock('./components/ClientChatMarkdown', () => ({
+  ClientChatMarkdown: ({ content, assistantOutputLinks }) => <span data-testid={content}>{String(assistantOutputLinks)}</span>,
+}));
 jest.mock('./components/ClientMessageFooter', () => ({ ClientMessageFooter: () => null }));
 jest.mock('./components/ClientMessageAttachments', () => ({ ClientMessageAttachments: () => null }));
 jest.mock('./components/ClientUserActions', () => ({ ClientUserActions: () => null }));
@@ -25,6 +29,7 @@ jest.mock('./components/InputFormSkill', () => ({ __esModule: true, default: () 
 jest.mock('./useAreaText', () => ({ emitAreaTextEvent: jest.fn(), EVENT_TYPE: { INPUT_SUBMIT: 'input_submit' } }));
 
 beforeEach(() => {
+  mockFlow = { flow_type: 5, runtime_driver: 'legacy' };
   mockRunning = { guideWord: ['Example question'], error: { code: '', data: null }, inputDisabled: false, inputForm: false };
   jest.clearAllMocks();
 });
@@ -32,6 +37,17 @@ beforeEach(() => {
 function open(readOnly = false) {
   return render(<ChatMessages title="Assistant" logo={null} readOnly={readOnly} />);
 }
+
+it.each([
+  [5, 'workstation', 'true'],
+  [5, 'legacy', 'false'],
+  [10, 'workstation', 'false'],
+])('enables output link recovery only for workstation answers (%s, %s)', (flowType, driver, expected) => {
+  mockFlow = { flow_type: Number(flowType), runtime_driver: String(driver) };
+  open();
+  expect(screen.getByTestId('answer')).toHaveTextContent(String(expected));
+  expect(screen.getByTestId('user')).toHaveTextContent('false');
+});
 
 it('shows guide questions with the normal empty error object and submits the selected question', () => {
   open();

@@ -73,6 +73,28 @@
     }
   },
   "app_chat": {
+    "assistantFiles": {
+      "image": "图片",
+      "previewImage": "放大图片",
+      "closePreview": "关闭图片预览",
+      "imageUnavailable": "图片无法显示",
+      "chars": "字符",
+      "ocrText": "OCR 文字",
+      "parseFailed": "附件解析失败，请重试。",
+      "uploadFailed": "上传或解析失败，请检查文件及网络后重试。",
+      "countLimit": "每条消息最多添加 4 项，请先移除一项。",
+      "pasteLimit": "粘贴内容过长，请分段粘贴，每段最多 58976 字符。",
+      "pasteName": "粘贴的文本",
+      "totalLimit": "本轮文字超过 60000 字符，请拆分发送。",
+      "pick": "选择助手附件",
+      "reading": "正在读取…",
+      "probeTitle": "用系统生成的样图验证当前模型",
+      "probe": "验证识图",
+      "ocr": "使用 OCR",
+      "retry": "重试",
+      "remove": "移除",
+      "prompt": "请分析附件内容。"
+    },
     "citation": {
       "badge_aria": "{{source}}引用 {{index}}",
       "loading": "加载溯源详情...",
@@ -116,11 +138,25 @@
       "searching": "正在搜索",
       "offline": "已下线",
       "flowDeleted": "技能已被删除，无法获取技能名",
+      "readSkill": "技能说明",
+      "codeInterpreter": "代码执行器",
       "toolDeleted": "工具已被删除，无法获取工具名",
       "knowledgeDeleted": "知识库已被删除，无法获取知识库名",
       "thinking": "思考中",
       "done": "完成",
       "interrupted": "工具调用未返回结果（会话已结束）"
+    },
+    "timeline": {
+      "deepThinking": "正在深度思考…",
+      "deepThought": "已深度思考",
+      "reasoningContent": "思考内容",
+      "knowledge": "知识库",
+      "knowledgeResults": "已检索知识（{{count}} 个结果）",
+      "toolInput": "输入",
+      "toolResult": "结果",
+      "toolError": "错误",
+      "tool": "工具",
+      "stopped": "已停止"
     },
     "attach": "添加附件"
   },

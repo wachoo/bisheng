@@ -3,6 +3,7 @@ import { createRef, type ComponentRef } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import CreateApp from '@/pages/BuildPage/CreateApp';
 import { AppType } from '@/types/app';
+import type { AssistantRuntimeDriver } from '@/types/assistant';
 
 const api = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), save: vi.fn(), navigate: vi.fn(), error: vi.fn() }));
 vi.mock('@/contexts/locationContext', async () => ({ locationContext: (await import('react')).createContext({ appConfig: { isPro: false } }) }));
@@ -27,20 +28,30 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function renderModal() {
+function renderModal(driver: AssistantRuntimeDriver = 'legacy', templateId: number | null = 205) {
     const ref = createRef<ComponentRef<typeof CreateApp>>();
     render(<CreateApp ref={ref} />);
-    act(() => { ref.current!.open(AppType.ASSISTANT, 205); });
+    act(() => { ref.current!.open(AppType.ASSISTANT, templateId ?? undefined, driver); });
 }
 
-it('loads the assistant type and creates an assistant from its template configuration', async () => {
-    api.list.mockResolvedValue([{ id: 205, name: 'Template', description: 'Description', data: { prompt: 'Instructions' } }]);
-    renderModal();
+it.each(['legacy', 'workstation'] as const)('creates a %s assistant from the same template regardless of the source driver', async driver => {
+    api.list.mockResolvedValue([{ id: 205, name: 'Template', description: 'Description', data: { prompt: 'Instructions', runtime_driver: 'legacy' } }]);
+    renderModal(driver);
     await screen.findByDisplayValue('Template-fixed');
     expect(api.list).toHaveBeenCalledWith(AppType.ASSISTANT, 205);
     fireEvent.click(screen.getByRole('button', { name: 'create' }));
     await waitFor(() => expect(api.navigate).toHaveBeenCalledWith('/assistant/created'));
+    expect(api.create).toHaveBeenCalledWith('Template-fixed', '', '', driver);
     expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'created', prompt: 'Instructions' }));
+});
+
+it('creates a blank workstation assistant through the normal assistant form', async () => {
+    renderModal('workstation', null);
+    fireEvent.change(screen.getByRole('textbox', { name: /build_assistantName/ }), { target: { value: 'Blank 2.0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'create' }));
+    await waitFor(() => expect(api.navigate).toHaveBeenCalledWith('/assistant/created'));
+    expect(api.list).not.toHaveBeenCalled();
+    expect(api.create).toHaveBeenCalledWith('Blank 2.0', '', '', 'workstation');
 });
 
 it('cannot create a blank application while its selected template is still loading', async () => {

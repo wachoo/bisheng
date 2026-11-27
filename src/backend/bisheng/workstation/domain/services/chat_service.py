@@ -77,6 +77,7 @@ from bisheng.common.services import telemetry_service
 from bisheng.common.services.llm_error_classifier import ErrorType, label_error, unwrap
 from bisheng.common.utils.message_content import extract_message_reasoning, extract_message_text
 from bisheng.common.utils.think_tags import ThinkBlockStreamFilter
+from bisheng.core.ai.agent_loop import build_workstation_loop
 from bisheng.core.cache.utils import async_file_download
 from bisheng.core.logger import trace_id_var
 from bisheng.core.storage.chat_attachment import promote_chat_attachments
@@ -250,7 +251,6 @@ async def initialize_chat(data: APIChatCompletion, login_user: UserPayload):
 # v2.5 Agent Mode Helper Functions
 #
 # These are the low-level building blocks for the LangGraph ReAct agent rewrite (P2-5):
-#   - _get_agent_max_iterations: Reads the configurable recursion_limit from the database.
 #   - _build_user_content: Concatenates the user prompt based on three scenarios: {Plain Text / +Files / +Knowledge Base}.
 #   - _parse_tool_results: Normalizes BaseTool output to facilitate SSE (Server-Sent Events) and database storage.
 #   - _build_tool_meta: Extracts tool display_name and tool_type for frontend display.
@@ -259,9 +259,6 @@ async def initialize_chat(data: APIChatCompletion, login_user: UserPayload):
 #   - _resolve_user_kb_selection: Resolves UseKnowledgeBaseParam into a list of KB metadata.
 #   - _prepare_tools: Entry point function; integrates tool_payloads + knowledge_bases_info -> List[BaseTool].
 # --------------------------------------------------------------------------- #
-
-DEFAULT_AGENT_MAX_ITERATIONS = 50
-
 
 class DailyChatCitationToolWrapper(BaseTool):
     """Add citation prompt context for daily chat tool invocations."""
@@ -491,25 +488,6 @@ def _wrap_daily_chat_citation_tool(
     return tool
 
 
-async def _get_agent_max_iterations() -> int:
-    """Return the DB-configured max recursion depth for the ReAct agent loop.
-
-    Reads `daily_chat.agent_max_iterations` from the DB config (via
-    ConfigService.aget_daily_chat_conf). Any failure path returns 50.
-    The DailyChatConf field validator already normalises missing/invalid/
-    <=0 values to 50, so this just a defensive wrapper over the async fetch.
-    """
-    try:
-        from bisheng.common.services.config_service import settings as bisheng_settings
-
-        conf = await bisheng_settings.aget_daily_chat_conf()
-        n = int(conf.agent_max_iterations)
-        return n if n > 0 else DEFAULT_AGENT_MAX_ITERATIONS
-    except Exception as exc:
-        logger.warning(f"Failed to read agent_max_iterations, falling back to 50: {exc}")
-        return DEFAULT_AGENT_MAX_ITERATIONS
-
-
 DEFAULT_HISTORY_MAX_TOKENS = 8000
 
 
@@ -680,7 +658,7 @@ _WEB_SEARCH_TOOL_NAMES = {"web_search", "search_web", "bing_search", "tavily_sea
 def _extract_tool_error(raw_output) -> str | None:
     """Return the error message when a tool produced an error observation.
 
-    When ``_handle_agent_tool_error`` swallows a failure, LangGraph emits a
+    When ``handle_agent_tool_error`` swallows a failure, LangGraph emits a
     ToolMessage with ``status='error'``. Surface that to the frontend so the
     tool-call block can be rendered as failed, while the model still receives
     the message as a normal observation.
@@ -689,22 +667,6 @@ def _extract_tool_error(raw_output) -> str | None:
         content = getattr(raw_output, "content", None)
         return str(content) if content is not None else "tool execution failed"
     return None
-
-
-def _handle_agent_tool_error(e: Exception) -> str:
-    """Turn a tool execution error into ToolMessage content so the ReAct loop
-    keeps running instead of crashing the whole agent stream.
-
-    LangGraph's default ``handle_tool_errors`` (``_default_handle_tool_errors``)
-    only swallows ``ToolInvocationError`` (bad-args validation) and re-raises
-    everything else, so a genuine runtime failure (e.g. an upstream API
-    returning 403) propagates out of ``astream_events`` and aborts the chat.
-    Feeding the error back to the model as the tool's output lets the agent
-    react to it (retry, pick another tool, or tell the user) like a normal
-    observation.
-    """
-    logger.warning(f"[agent_chat] tool execution error fed back to model: {e!r}")
-    return f"工具执行失败: {e}"
 
 
 def _build_tool_meta(tool: BaseTool) -> dict:
@@ -2175,20 +2137,7 @@ async def _agent_stream_chat_completion(
 
             # ---- Step 5: execute ----
             if langchain_tools:
-                from langchain_core.runnables import RunnableConfig
-                from langgraph.prebuilt import ToolNode, create_react_agent
-
-                # Wrap tools in a ToolNode whose error handler feeds tool
-                # failures back to the model as observations, so a single tool
-                # error never aborts the whole agent stream
-                # (see _handle_agent_tool_error).
-                agent_tools = list(langchain_tools)
-                tool_node = ToolNode(
-                    agent_tools,
-                    handle_tool_errors=_handle_agent_tool_error,
-                )
-
-                agent = create_react_agent(
+                agent, loop_config = await build_workstation_loop(
                     VisionToolBindWrapper(
                         bisheng_llm,
                         image_registry,
@@ -2198,19 +2147,18 @@ async def _agent_stream_chat_completion(
                         else None,
                         vision_llm=vision_llm,
                     ),
-                    tool_node,
+                    langchain_tools,
                     prompt=sys_prompt,  # may be None
                 )
 
-                tool_meta_map = {t.name: _build_tool_meta(t) for t in agent_tools}
+                tool_meta_map = {t.name: _build_tool_meta(t) for t in langchain_tools}
                 visible_tool_run_ids: set[str] = set()
                 ignored_tool_run_ids: set[str] = set()
-                max_iter = await _get_agent_max_iterations()
 
                 async for ev in agent.astream_events(
                     {"messages": llm_messages},
                     version="v2",
-                    config=RunnableConfig(recursion_limit=max_iter),
+                    config=loop_config,
                 ):
                     et = ev.get("event", "")
                     name = ev.get("name", "") or ""

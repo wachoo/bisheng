@@ -73,6 +73,28 @@
     }
   },
   "app_chat": {
+    "assistantFiles": {
+      "image": "image",
+      "previewImage": "Preview image",
+      "closePreview": "Close image preview",
+      "imageUnavailable": "Image unavailable",
+      "chars": "characters",
+      "ocrText": "OCR text",
+      "parseFailed": "Could not read the attachment. Try again.",
+      "uploadFailed": "Upload or parsing failed. Check the file and connection, then retry.",
+      "countLimit": "Up to four items per message. Remove an item first.",
+      "pasteLimit": "Split pasted content into sections of up to 58,976 characters.",
+      "pasteName": "Pasted text",
+      "totalLimit": "Split this message into parts of up to 60,000 characters.",
+      "pick": "Choose assistant attachments",
+      "reading": "Reading…",
+      "probeTitle": "Check this model with a generated sample image",
+      "probe": "Check vision",
+      "ocr": "Use OCR",
+      "retry": "Retry",
+      "remove": "Remove",
+      "prompt": "Please analyze the attached material."
+    },
     "citation": {
       "badge_aria": "{{source}} citation {{index}}",
       "loading": "Loading source details...",
@@ -116,11 +138,25 @@
       "searching": "Searching",
       "offline": "Offline",
       "flowDeleted": "The skill has been deleted and the name cannot be retrieved",
+      "readSkill": "Skill instructions",
+      "codeInterpreter": "Code interpreter",
       "toolDeleted": "The tool has been deleted and the name cannot be retrieved",
       "knowledgeDeleted": "The knowledge base has been deleted and the name cannot be retrieved",
       "thinking": "Thinking",
       "done": "Done",
       "interrupted": "The tool call returned no result (the session ended)"
+    },
+    "timeline": {
+      "deepThinking": "Thinking deeply…",
+      "deepThought": "Thought deeply",
+      "reasoningContent": "Reasoning",
+      "knowledge": "Knowledge base",
+      "knowledgeResults": "Searched knowledge ({{count}})",
+      "toolInput": "Input",
+      "toolResult": "Result",
+      "toolError": "Error",
+      "tool": "Tool",
+      "stopped": "Stopped"
     },
     "attach": "Attach file"
   },

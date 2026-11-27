@@ -1,7 +1,7 @@
-import * as Dialog from '@radix-ui/react-dialog';
 import { Colored, Outlined } from 'bisheng-icons';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ChatAttachment } from '../core/types';
+import { AttachmentImagePreview } from './AttachmentImagePreview';
 export interface AttachmentServices {
   resolveUrl: (url: string) => string;
   getImageUrl?: (file: ChatAttachment) => Promise<string | null>;
@@ -44,17 +44,7 @@ function AttachmentImage({ file, services }: { file: ChatAttachment; services: A
   }, [requestFile, getImageUrl, initial, resolveUrl]);
   if (failed) return <div role="status" className="flex size-[100px] items-center justify-center rounded-lg bg-fill-1 p-2 text-caption text-text-3">{services.labels.unavailable}</div>;
   if (!url) return <div className="size-[100px] animate-pulse rounded-lg bg-fill-1" />;
-  return <Dialog.Root><Dialog.Trigger asChild><button type="button" title={file.name} className="size-[100px] shrink-0 overflow-hidden rounded-lg bg-[#F8F8F8] cursor-pointer">
-    <img src={url} alt={file.name} onError={() => setFailed(true)} className="size-full object-cover" />
-  </button></Dialog.Trigger>
-    <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/90 dark:bg-black/80">
-      <Dialog.Close asChild><button type="button" aria-label={services.labels.close} className="absolute right-4 top-4 text-gray-50"><Outlined.Close size={20} /></button></Dialog.Close>
-      <Dialog.Content aria-describedby={undefined} className="relative flex items-center justify-center focus:outline-none">
-        <Dialog.Title className="sr-only">{services.labels.preview}</Dialog.Title>
-        <img src={url} alt={file.name} className="max-h-[60vh] max-w-[min(60vw,640px)] object-contain shadow-xl" />
-      </Dialog.Content>
-    </Dialog.Overlay></Dialog.Portal>
-  </Dialog.Root>;
+  return <AttachmentImagePreview name={file.name} url={url} labels={services.labels} />;
 }
 export function ConversationAttachments({ files, services }: { files: readonly ChatAttachment[]; services: AttachmentServices }) {
   if (!files.length) return null;

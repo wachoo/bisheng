@@ -7,9 +7,11 @@ from typing import Annotated, Any
 from langchain_classic.tools.render import format_tool_to_openai_tool
 from langchain_core.callbacks import Callbacks
 from langchain_core.language_models import BaseLanguageModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import ArgsSchema, BaseTool
+from langgraph.errors import GraphRecursionError
 from langgraph.prebuilt import create_react_agent
 from loguru import logger
 from pydantic import Field, SkipValidation
@@ -26,6 +28,7 @@ from bisheng.citation.domain.services.citation_prompt_helper import (
     cache_citation_registry_items_sync,
     collect_rag_citation_registry_items,
     collect_web_citation_registry_items,
+    ensure_citation_rules,
     exclude_known_registry_items,
     is_web_citation_tool,
     is_web_fetch_tool,
@@ -33,9 +36,12 @@ from bisheng.citation.domain.services.citation_prompt_helper import (
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum
 from bisheng.common.errcode.assistant import (
     AssistantAutoLLMError,
+    AssistantLoopLimitError,
     AssistantModelEmptyError,
     AssistantModelNotConfigError,
+    AssistantNativeToolsUnsupportedError,
 )
+from bisheng.core.ai.agent_loop import build_workstation_loop
 from bisheng.database.models.assistant import Assistant, AssistantLink, AssistantLinkDao
 from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
 from bisheng.knowledge.domain.services.knowledge_utils import KnowledgeUtils
@@ -61,6 +67,7 @@ class AssistantCitationToolWrapper(BaseTool):
     citation_registry_items: list[CitationRegistryItemSchema] = Field(default_factory=list, exclude=True)
     citation_collector: CitationRegistryCollector | None = Field(default=None, exclude=True)
     kb_name_by_id: dict[str, str] = Field(default_factory=dict, exclude=True)
+    workspace_retrieval: bool = False
     fetched_pages: FetchedPageCitationRegistry = Field(default_factory=FetchedPageCitationRegistry, exclude=True)
 
     @classmethod
@@ -156,6 +163,9 @@ class AssistantCitationToolWrapper(BaseTool):
             self.citation_collector.extend(items)
 
     def _run(self, query: str = "", **kwargs: Any) -> Any:
+        if self.workspace_retrieval:
+            docs = self.tool.invoke({"query": query, "space_ids": kwargs["space_ids"]}, config=kwargs.get("config"))
+            return self._format_knowledge_results(docs)
         if is_web_fetch_tool(self.tool):
             return self._append_fetch_citation(
                 self.tool.invoke({"url": kwargs.get("url", "")}, config=kwargs.get("config"))
@@ -174,6 +184,9 @@ class AssistantCitationToolWrapper(BaseTool):
         return self._format_knowledge_results(retrieval_result)
 
     async def _arun(self, query: str = "", **kwargs: Any) -> Any:
+        if self.workspace_retrieval:
+            docs = await self.tool.ainvoke({"query": query, "space_ids": kwargs["space_ids"]}, config=kwargs.get("config"))
+            return await self._aformat_knowledge_results(docs)
         if is_web_fetch_tool(self.tool):
             return await self._aappend_fetch_citation(
                 await self.tool.ainvoke({"url": kwargs.get("url", "")}, config=kwargs.get("config"))
@@ -234,14 +247,15 @@ class AssistantAgent(AssistantUtils):
         await self.init_tools(callbacks)
         await self.init_agent()
 
-    async def init_llm(self):
+    @staticmethod
+    async def configured_model(model_name, runtime_driver="legacy"):
         # Get a list of configured helper models
         assistant_llm = await LLMService.get_assistant_llm()
         if not assistant_llm.llm_list:
             raise AssistantModelEmptyError()
         default_llm = None
         for one in assistant_llm.llm_list:
-            if str(one.model_id) == self.assistant.model_name:
+            if str(one.model_id) == model_name:
                 default_llm = one
                 break
             elif not default_llm and one.default:
@@ -249,6 +263,15 @@ class AssistantAgent(AssistantUtils):
         if not default_llm:
             raise AssistantModelNotConfigError()
 
+        if runtime_driver == "workstation":
+            # Attachment admission and message history use the actual native
+            # message format, even when this model's legacy executor is ReAct.
+            return default_llm.model_copy(update={"agent_executor_type": "function call"})
+        return default_llm
+
+    async def init_llm(self):
+        default_llm = await self.configured_model(self.assistant.model_name, self.assistant.runtime_driver)
+        self.model_id = default_llm.model_id
         self.llm_agent_executor = default_llm.agent_executor_type
         self.knowledge_retriever = {
             "max_content": default_llm.knowledge_max_content,
@@ -296,6 +319,15 @@ class AssistantAgent(AssistantUtils):
                 tool_ids.append(link.tool_id)
             else:
                 flow_links.append(link)
+        from bisheng.api.services.assistant_skills import bind_skill_tools, selected_skills
+
+        skills = await selected_skills(getattr(self.assistant, "skill_ids", None), self.invoke_user_id)
+        if any(row.name in {"bisheng-docx", "bisheng-xlsx", "bisheng-pptx", "html-report"} for row in skills):
+            from bisheng.tool.domain.models.gpts_tools import GptsToolsDao
+
+            interpreter = await GptsToolsDao.aget_tool_by_tool_key("bisheng_code_interpreter")
+            if interpreter and interpreter.id not in tool_ids:
+                tool_ids.append(interpreter.id)
         if tool_ids:
             tools = await ToolExecutor.init_by_tool_ids(
                 tool_ids,
@@ -307,6 +339,9 @@ class AssistantAgent(AssistantUtils):
                 llm=self.llm,
                 callbacks=callbacks,
             )
+
+        if skills:
+            self._skill_workspace = await bind_skill_tools(skills, tools)
 
         # F041: split knowledge spaces (type=3) from document / QA KBs by row.type.
         link_knowledge_ids = [link.knowledge_id for link in flow_links if link.knowledge_id]
@@ -378,8 +413,12 @@ class AssistantAgent(AssistantUtils):
         self.tools = [self.wrap_citation_tool(tool) for tool in tools]
         kb_name_by_id = self._resolve_kb_name_by_id(kb_ids + space_ids)
         for tool in self.tools:
-            if isinstance(tool, AssistantCitationToolWrapper) and tool._has_knowledge_rag_tool():
+            if isinstance(tool, AssistantCitationToolWrapper):
                 tool.kb_name_by_id = kb_name_by_id
+                if tool.workspace_retrieval and kb_name_by_id:
+                    tool.description += " Configured knowledge sources (use these space_ids): " + json.dumps(
+                        kb_name_by_id, ensure_ascii=False
+                    )
 
     @staticmethod
     def _resolve_kb_name_by_id(kb_ids: list[int]) -> dict[str, str]:
@@ -395,6 +434,16 @@ class AssistantAgent(AssistantUtils):
         return {str(kb.id): (kb.name or "") for kb in KnowledgeDao.get_list_by_ids(ids)}
 
     def wrap_citation_tool(self, tool: BaseTool) -> BaseTool:
+        from bisheng.tool.domain.langchain.work_knowledge import WorkKnowledgeSearch
+
+        inner = getattr(tool, "tool_instance", tool)
+        if isinstance(inner, WorkKnowledgeSearch):
+            source = inner.model_copy(update={"return_citation_documents": True})
+            # Keep the executor in the call path for current-user permission checks and telemetry.
+            scoped_tool = source if inner is tool else tool.model_copy(update={"tool_instance": source})
+            wrapped = AssistantCitationToolWrapper.wrap(scoped_tool, self.citation_registry_collector)
+            wrapped.workspace_retrieval = True
+            return wrapped
         if is_web_citation_tool(tool) or hasattr(tool, "knowledge_retriever_tool"):
             return AssistantCitationToolWrapper.wrap(tool, self.citation_registry_collector)
         return tool
@@ -440,7 +489,15 @@ class AssistantAgent(AssistantUtils):
             prompt = self.ASSISTANT_PROMPT_COHERE.format(preamble=prompt)
         # Conditional backstop: only inject citation rules when the assistant's own prompt
         # doesn't already carry them (e.g. seeded via auto-optimization), avoiding duplication.
-        if self.current_agent_executor == "ReAct":
+        if self.has_citation_tools():
+            prompt = ensure_citation_rules(prompt)
+        if getattr(self.assistant, "runtime_driver", "legacy") == "workstation":
+            try:
+                graph, config = await build_workstation_loop(self.llm, self.tools, prompt)
+            except NotImplementedError as exc:
+                raise AssistantNativeToolsUnsupportedError(exception=exc) from exc
+            self.agent = graph.with_config(config)
+        elif self.current_agent_executor == "ReAct":
             # Inisialisasiagent
             self.agent = ConfigurableAssistant(
                 agent_executor_type=agent_executor_type, tools=self.tools, llm=self.llm, assistant_message=prompt
@@ -548,32 +605,31 @@ class AssistantAgent(AssistantUtils):
             logger.error(f"record assistant history error: {e!s}")
 
     async def trim_messages(self, messages: list[Any]) -> list[Any]:
-        # Dapatkanencoding
+        if len(messages) <= 1:
+            return messages
+        # Keep the newest suffix that fits, always including the current
+        # question. A tool response cannot be sent without its calling AI turn.
         enc = self.cl100k_base()
+        start = len(messages)
+        total = 0
+        for i in range(len(messages) - 1, -1, -1):
+            message = messages[i]
+            if isinstance(message.content, list) and isinstance(message, (HumanMessage, AIMessage)):
+                # Image data URLs are content blocks, not text tokens.
+                total += count_tokens_approximately([message])
+            else:
+                content = message.content if isinstance(message, (HumanMessage, AIMessage)) else str(message.content)
+                total += len(enc.encode(content))
+                if isinstance(message, AIMessage) and "tool_calls" in message.additional_kwargs:
+                    total += len(enc.encode(json.dumps(message.additional_kwargs["tool_calls"], ensure_ascii=False)))
+            if total > self.assistant.max_token and i < len(messages) - 1:
+                break
+            start = i
+        while start < len(messages) and isinstance(messages[start], ToolMessage):
+            start += 1
+        return messages[start:]
 
-        def get_finally_message(new_messages: list[Any]) -> list[Any]:
-            # No more processing until only one record has been trimmed
-            if len(new_messages) == 1:
-                return new_messages
-            total_count = 0
-            for one in new_messages:
-                if isinstance(one, HumanMessage):
-                    total_count += len(enc.encode(one.content))
-                elif isinstance(one, AIMessage):
-                    total_count += len(enc.encode(one.content))
-                    if "tool_calls" in one.additional_kwargs:
-                        total_count += len(
-                            enc.encode(json.dumps(one.additional_kwargs["tool_calls"], ensure_ascii=False))
-                        )
-                else:
-                    total_count += len(enc.encode(str(one.content)))
-            if total_count > self.assistant.max_token:
-                return get_finally_message(new_messages[1:])
-            return new_messages
-
-        return get_finally_message(messages)
-
-    async def run(self, query: str, chat_history: list = None, callback: Callbacks = None) -> list[BaseMessage]:
+    async def run(self, query: str | list, chat_history: list = None, callback: Callbacks = None) -> list[BaseMessage]:
         """
         Run Agent Conversation
         """
@@ -594,7 +650,11 @@ class AssistantAgent(AssistantUtils):
         if self.current_agent_executor == "ReAct":
             result = await self.react_run(inputs, callback)
         else:
-            result = await self.agent.ainvoke({"messages": inputs}, config=RunnableConfig(callbacks=callback))
+            try:
+                result = await self.agent.ainvoke({"messages": inputs}, config=RunnableConfig(callbacks=callback))
+            except Exception as exc:
+                self._translate_workstation_error(exc)
+                raise
             result = result["messages"]
 
         # Record Chat History
@@ -650,9 +710,10 @@ class AssistantAgent(AssistantUtils):
                         final_messages = [message]  # Save message for history
                         yield [message]
 
-            except Exception as astream_error:
-                logger.exception(f"Error in astream async for loop: {astream_error!s}")
-                raise astream_error
+            except Exception as exc:
+                logger.exception("Error while streaming the assistant graph")
+                self._translate_workstation_error(exc)
+                raise
 
             logger.info(f"Function calling astream completed, total chunks: {chunk_count}")
 
@@ -662,6 +723,25 @@ class AssistantAgent(AssistantUtils):
             # Record Chat History
             if final_messages:
                 await self.record_chat_history([one.to_json() for one in final_messages])
+
+    def _translate_workstation_error(self, exc: Exception):
+        if self.assistant.runtime_driver != "workstation":
+            return
+        if isinstance(exc, GraphRecursionError):
+            raise AssistantLoopLimitError(exception=exc) from exc
+        # Some provider adapters accept bind_tools locally and reject the first request.
+        if not self.tools or getattr(exc, "status_code", None) not in (400, 422):
+            return
+        body = getattr(exc, "body", None)
+        if isinstance(body, dict):
+            error = body.get("error", body)
+            if isinstance(error, dict) and error.get("param") == "tools" and error.get("code") in (
+                "unsupported_parameter", "unsupported_value"
+            ):
+                raise AssistantNativeToolsUnsupportedError(exception=exc) from exc
+        # Keep the provider's reason for other bad requests (including providers
+        # that describe unsupported tools in free text rather than an error code).
+        raise to_llm_invoke_error(self.llm, exc) from exc
 
     async def react_run(self, inputs: list, callback: Callbacks = None):
         """react Mode input and execution"""

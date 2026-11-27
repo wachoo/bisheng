@@ -42,7 +42,7 @@ def lifecycle(monkeypatch):
     dao.delete_session = AsyncMock(side_effect=soft_delete)
     messages = SimpleNamespace(
         afilter_message_by_chat_id=AsyncMock(
-            return_value=[SimpleNamespace(id=41, user_id=7, message="APP_DELETE_TEST")]
+            return_value=[SimpleNamespace(id=41, user_id=7, category="answer", message="APP_DELETE_TEST")]
         )
     )
     schema = ModuleType("bisheng.api.v1.schema.chat_schema")
@@ -53,6 +53,7 @@ def lifecycle(monkeypatch):
         "_resolve_leaf_tenant_id": lambda user: 1,
         "WorkflowFileRepository": SimpleNamespace(soft_delete_owned_session=AsyncMock(side_effect=soft_delete)),
         "ChatMessageDao": messages,
+        "history_citation_ids_by_message": AsyncMock(return_value={}),
         "UserDao": SimpleNamespace(aget_user=AsyncMock(return_value=SimpleNamespace(id=7))),
         "WorkFlowService": SimpleNamespace(get_logo_share_link=Mock(return_value="logo-url")),
         "AssistantDao": SimpleNamespace(aget_one_assistant=AsyncMock(return_value=object())),
@@ -173,3 +174,19 @@ async def test_active_history_keeps_its_pagination(lifecycle):
         message_id="30",
         page_size=10,
     )
+
+
+async def test_history_returns_only_linked_source_ids_for_each_assistant_answer(lifecycle):
+    rows = [
+        SimpleNamespace(id=312, category="answer", message="No sources"),
+        SimpleNamespace(id=311, category="question", message="Other question"),
+        SimpleNamespace(id=310, category="answer", message="Download the Word document"),
+    ]
+    lifecycle.messages.afilter_message_by_chat_id.return_value = rows
+    grouped = lifecycle.namespace["history_citation_ids_by_message"]
+    grouped.return_value = {310: ["knowledgesearch_470c52b7"]}
+    result = await lifecycle.service.get_chat_history("chat-1", "app-1")
+    grouped.assert_awaited_once_with([312, 310])
+    assert result[0].citation_ids == []
+    assert not hasattr(result[1], "citation_ids")
+    assert result[2].citation_ids == ["knowledgesearch_470c52b7"]

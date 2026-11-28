@@ -60,13 +60,17 @@ async def test_native_message_format_is_used_without_mutating_shared_model_confi
 
 
 @pytest.mark.parametrize(("driver", "refresh"), [("legacy", False), ("workstation", True)])
-async def test_next_published_turn_keeps_legacy_cache_and_refreshes_workstation_bindings(driver, refresh):
+@pytest.mark.parametrize("has_board", [False, True])
+async def test_next_published_turn_keeps_legacy_cache_and_refreshes_workstation_bindings(driver, refresh, has_board):
     from bisheng.common.chat.client import ChatClient
     from bisheng.database.models.assistant import AssistantStatus
 
     assistant = Assistant(runtime_driver=driver, status=AssistantStatus.ONLINE.value)
     with patch("bisheng.common.chat.client.settings", Mock(get_from_db=Mock(return_value={}))):
-        client = ChatClient(None, "connection", "assistant", "session", 71, None, None, None)
+        client = ChatClient(
+            None, "connection", "assistant", "session", 71, None, None, None,
+            board_sink=Mock() if has_board else None,
+        )
     client.init_chat_history = AsyncMock()
     client.init_gpts_callback = AsyncMock()
     client.db_assistant = assistant
@@ -79,7 +83,7 @@ async def test_next_published_turn_keeps_legacy_cache_and_refreshes_workstation_
         await client.init_gpts_agent()
     if refresh:
         fetch.assert_called_once_with("assistant")
-        factory.assert_called_once_with(assistant, "session", invoke_user_id=71)
+        factory.assert_called_once_with(assistant, "session", invoke_user_id=71, board_deliveries=has_board)
         factory.return_value.init_assistant.assert_awaited_once()
     else:
         fetch.assert_not_called()

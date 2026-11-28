@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
+from bisheng.api.services.assistant_agent import AssistantAgent
 from bisheng.api.services.assistant_skills import bind_skill_tools, selected_skills
 from bisheng.api.v1.schemas import AssistantUpdateReq
 from bisheng_langchain.gpts.tools.code_interpreter.local_executor import LocalExecutor
@@ -42,6 +43,34 @@ class AssistantManagedSkillsTest(IsolatedAsyncioTestCase):
             store.return_value.read_text.assert_not_called()
             self.assertEqual(reader.invoke({"name": "word"}), "instructions")
             store.return_value.read_text.assert_called_once_with(1, "word", "v1", "SKILL.md", owner_user_id=0)
+
+    async def test_skill_and_board_tools_share_the_authorized_interpreter(self):
+        row = SimpleNamespace(name="bisheng-docx", display_name="Word", description="docs", content_hash="v1",
+                              tenant_id=1, owner_user_id=0)
+        assistant = SimpleNamespace(id="assistant", name="demo", skill_ids=[19], runtime_driver="workstation")
+        agent = AssistantAgent(assistant, "session", 7, board_deliveries=True)
+        interpreter = SimpleNamespace(name="bisheng_code_interpreter", executor=LocalExecutor(minio={}))
+        with (
+            TemporaryDirectory() as source,
+            patch("bisheng.api.services.assistant_skills.SkillStore") as store,
+            patch("bisheng.api.services.assistant_skills.selected_skills", AsyncMock(return_value=[row])) as selected,
+            patch("bisheng.api.services.assistant_agent.AssistantLinkDao.get_assistant_link", AsyncMock(return_value=[])),
+            patch("bisheng.tool.domain.models.gpts_tools.GptsToolsDao.aget_tool_by_tool_key",
+                  AsyncMock(return_value=SimpleNamespace(id=17))),
+            patch("bisheng.api.services.assistant_agent.ToolExecutor.init_by_tool_ids",
+                  AsyncMock(return_value=[interpreter])) as load,
+        ):
+            Path(source, "SKILL.md").write_text("instructions")
+            store.return_value.materialize.return_value = Path(source)
+            await agent.init_tools()
+            self.addCleanup(agent._skill_workspace.cleanup)
+        selected.assert_awaited_once_with([19], 7)
+        self.assertEqual(load.await_args.args, ([17],))
+        self.assertEqual(load.await_args.kwargs["user_id"], 7)
+        self.assertTrue(load.await_args.kwargs["skip_unauthorized"])
+        self.assertEqual({tool.name for tool in agent.tools},
+                         {"bisheng_code_interpreter", "read_assistant_skill", "register_assistant_delivery"})
+        self.assertTrue(Path(interpreter.executor.local_sync_path, "skills/bisheng-docx/SKILL.md").is_file())
 
     async def test_react_loop_can_read_a_bound_skill(self):
         from langchain_core.language_models.fake import FakeListLLM

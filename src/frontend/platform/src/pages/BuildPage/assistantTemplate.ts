@@ -1,4 +1,5 @@
 import { createAssistantsApi, saveAssistanttApi } from '@/controllers/API/assistant';
+import type { AssistantRuntimeDriver } from '@/types/assistant';
 
 export interface AssistantTemplateDraft {
     id?: string;
@@ -20,9 +21,10 @@ export async function instantiateAssistantTemplate(
     template: TemplateConfig,
     form: { name: string; desc: string; url: string },
     draft: AssistantTemplateDraft,
+    runtimeDriver: AssistantRuntimeDriver = 'legacy',
 ): Promise<string> {
     if (!draft.id) {
-        const created = await createAssistantsApi(form.name, '', form.url);
+        const created = await createAssistantsApi(form.name, '', form.url, runtimeDriver);
         draft.id = created.id;
         draft.modelName = created.model_name || '';
     }

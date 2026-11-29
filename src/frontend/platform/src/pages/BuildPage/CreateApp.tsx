@@ -19,6 +19,7 @@ import { copyReportTemplate,createWorkflowApi } from "@/controllers/API/workflow
 import { showApiError } from "@/controllers/request";
 import { uploadFileWithProgress } from "@/modals/UploadModal/upload";
 import { AppType,AppTypeToNum } from "@/types/app";
+import type { AssistantRuntimeDriver } from '@/types/assistant';
 import { forwardRef,useContext,useEffect,useImperativeHandle,useMemo,useRef,useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -27,7 +28,7 @@ import { instantiateAssistantTemplate, type AssistantTemplateDraft } from './ass
 
 type ModalProps = {};
 type ModalRef = {
-    open: (type: string, tempId?: number, data?: { id?: string, logo?: string, type?: AppType }) => void;
+    open: (type: AppType, tempId?: number, driver?: AssistantRuntimeDriver) => void;
     edit: (type: string, appId: string) => void;
 };
 
@@ -41,6 +42,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
         });
         const [appType, setType] = useState<AppType>(AppType.ASSISTANT); // assistant or workflow
         const [isEditMode, setIsEditMode] = useState(false); // edit mode
+        const [runtimeDriver, setRuntimeDriver] = useState<AssistantRuntimeDriver>('legacy');
         const [loading, setLoading] = useState(false);
         const [templateLoading, setTemplateLoading] = useState(false);
         const generation = useRef(0);
@@ -55,7 +57,8 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
         const [errors, setErrors] = useState<any>({});
 
         useImperativeHandle(ref, () => ({
-            open(type: AppType, tempId?: number) {
+            open(type: AppType, tempId?: number, driver: AssistantRuntimeDriver = 'legacy') {
+                setRuntimeDriver(driver);
                 ++generation.current;
                 assistantDraft.current = {};
                 submitting.current = false;
@@ -197,7 +200,8 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
             const template = tempDataRef.current ? JSON.parse(JSON.stringify(tempDataRef.current)) : null;
             if (template) {
                 if (AppType.ASSISTANT === appType) {
-                    const id = await assetContext.current.persist("assistant", () => instantiateAssistantTemplate(template.data, formData, assistantDraft.current));
+                    const id = await assetContext.current.persist("assistant", () =>
+                        instantiateAssistantTemplate(template.data, formData, assistantDraft.current, runtimeDriver));
                     if (request === generation.current) { setOpen(false); navigate('/assistant/' + id); }
                     return;
                 }
@@ -238,7 +242,8 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
                 }
             } else {
                 if (appType === AppType.ASSISTANT) {
-                    const id = await assetContext.current.persist("assistant", async () => (await createAssistantsApi(formData.name, formData.desc, formData.url)).id);
+                    const id = await assetContext.current.persist("assistant", async () =>
+                        (await createAssistantsApi(formData.name, formData.desc, formData.url, runtimeDriver)).id);
                     if (id && request === generation.current) {
                         //@ts-ignore
                         window.assistantCreate = true // Mark the created assistant
@@ -281,7 +286,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
             <Dialog open={open} onOpenChange={(value) => { if (!value) ++generation.current; setOpen(value); }}>
                 <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto bg-background-login">
                     <DialogHeader>
-                        <DialogTitle>{isEditMode ? t('edit') : t('create')}{appType === AppType.ASSISTANT ? t('assistant') : t('workflow')}</DialogTitle>
+                        <DialogTitle>{isEditMode ? t('edit') : t('create')}{appType === AppType.ASSISTANT ? t(!isEditMode && runtimeDriver === 'workstation' ? 'assistantV2' : 'assistant') : t('workflow')}</DialogTitle>
                     </DialogHeader>
                     <div className="flex flex-col mt-2">
                         <div className="mb-6">
@@ -316,7 +321,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
                         </Accordion>}
                     </div>
                     <DialogFooter>
-                        <DialogClose>
+                        <DialogClose asChild>
                             <Button variant="outlined" type="button" onClick={() => setFormData({ name: '', desc: '', url: '' })} color="default">
                                 {t('cancel')}
                             </Button>

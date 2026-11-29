@@ -7,7 +7,7 @@ import * as http from 'node:http';
 import path from 'path';
 import { visualizer } from "rollup-plugin-visualizer";
 import type { Plugin } from 'vite';
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 import { compression } from 'vite-plugin-compression2';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -293,7 +293,7 @@ export default defineConfig(({ command, mode }) => {
           manualChunks(id: string, { getModuleInfo }) {
             if (!firstScreenModules) {
               firstScreenModules = new Set();
-              const root = path.join(__dirname, 'src/main.jsx');
+              const root = normalizePath(path.join(__dirname, 'src/main.jsx'));
               if (!getModuleInfo(root)) throw new Error(`manualChunks: first-screen root not found: ${root}`);
               const queue = [root];
               while (queue.length) {

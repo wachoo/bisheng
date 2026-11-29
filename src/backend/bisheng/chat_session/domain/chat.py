@@ -15,6 +15,7 @@ from bisheng.chat_session.domain.services.chat_message_service import _resolve_l
 from bisheng.chat_session.domain.services.workflow_file_service import WorkflowFileService
 from bisheng.chat_session.domain.session_subject import SessionSubject
 from bisheng.chat_session.utils import get_session_app_type
+from bisheng.citation.domain.services.citation_prompt_helper import history_citation_ids_by_message
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode.http_error import NotFoundError, UnAuthorizedError
@@ -59,6 +60,11 @@ class ChatSessionService:
         if history:
             user_info = await UserDao.aget_user(user_id=session_info.user_id)
             history = ChatMessageHistoryResponse.from_chat_message_objs(history, user_info, session_info)
+            if session_info.flow_type == FlowType.ASSISTANT.value:
+                answers = [row for row in history if row.category == "answer" and row.id is not None]
+                sources = await history_citation_ids_by_message([row.id for row in answers])
+                for row in answers:
+                    row.citation_ids = sources.get(row.id, [])
         return history
 
     @staticmethod

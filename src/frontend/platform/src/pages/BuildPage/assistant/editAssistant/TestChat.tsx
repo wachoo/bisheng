@@ -1,4 +1,4 @@
-import { messagesForTransport } from '@bisheng/chat/core';
+import { asRecord, messagesForTransport } from '@bisheng/chat/core';
 // @ts-strict-ignore
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
 import ChatComponent from "@/components/bs-comp/chatComponent";
@@ -28,7 +28,12 @@ export default function TestChat({ assisId, guideQuestion, onClear }) {
     const getWsParamData = (action, msg, data) => {
         const inputKey = 'input';
         const msgData = {
-            chatHistory: messagesForTransport(messages),
+            chatHistory: messagesForTransport(messages).map(row => {
+                // The assistant socket keeps the full history; avoid resending attachment bytes each turn.
+                const payload = asRecord(row.message);
+                if (payload.assistant_attachments) return { ...row, message: { input: payload.input } };
+                return row;
+            }),
             flow_id: data?.id || assisId,
             chat_id: '',
             name: assistantState.name,
@@ -41,8 +46,8 @@ export default function TestChat({ assisId, guideQuestion, onClear }) {
         return [msgData, inputKey]
     }
 
-    return <div className="relative h-full px-4 bg-background-login">
-        <div className="absolute flex w-full left-0 top-0 gap-2 px-4 py-2 items-center z-10 bg-background-login shadow-sm">
+    return <div className="relative flex h-full min-h-0 flex-col bg-background-login">
+        <div className="flex shrink-0 w-full gap-2 px-4 py-2 items-center z-10 bg-background-login shadow-sm">
             <AppAvator id={assistantState.name} url={assistantState.viewLogo || assistantState.logo} flowType={5} className=""></AppAvator>
             <span className="text-sm ">{t('build.debugPreview')}</span>
             <Button className="ml-auto" size="small" variant="text" color="default" disabled={inputLocked} onClick={onClear}>
@@ -50,7 +55,9 @@ export default function TestChat({ assisId, guideQuestion, onClear }) {
                 {t('build.clearDebugConversation')}
             </Button>
         </div>
+        <div className="min-h-0 flex-1">
         <ChatComponent
+            assistantId={assistantState.runtime_driver === 'workstation' ? assisId : undefined}
             chat={assistantState}
             debug
             logo={<AppAvator id={assistantState.name} url={assistantState.viewLogo || assistantState.logo} flowType={5} className=""></AppAvator>}
@@ -61,5 +68,6 @@ export default function TestChat({ assisId, guideQuestion, onClear }) {
             onBeforSend={getWsParamData}
             onClickClear={onClear}
         ></ChatComponent>
+        </div>
     </div>
 };

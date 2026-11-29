@@ -4,13 +4,16 @@ from bisheng.knowledge.domain.schemas.work_retrieval import WorkRetrievalRequest
 from bisheng.knowledge.domain.services.knowledge_space_chat_service import KnowledgeSpaceChatService
 
 
-async def retrieve_workspace_chunks(service: KnowledgeSpaceChatService, request: WorkRetrievalRequest) -> dict:
-    results = await service.aretrieve_chunks(
+async def retrieve_workspace_documents(service: KnowledgeSpaceChatService, request: WorkRetrievalRequest):
+    return await service.aretrieve_chunks(
         query=request.query,
         knowledge_base_ids=list(dict.fromkeys(request.space_ids)),
         top_k=10,
         max_content=12000,
     )
+
+
+def workspace_chunk_payload(results) -> dict:
     return {
         "chunks": [
             {
@@ -23,3 +26,7 @@ async def retrieve_workspace_chunks(service: KnowledgeSpaceChatService, request:
             for space_id, doc in results
         ]
     }
+
+
+async def retrieve_workspace_chunks(service: KnowledgeSpaceChatService, request: WorkRetrievalRequest) -> dict:
+    return workspace_chunk_payload(await retrieve_workspace_documents(service, request))

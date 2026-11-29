@@ -8,6 +8,14 @@ const detail:ChatCitation={citationId:'knowledgeSearch_doc',type:'knowledgeSearc
 function services():CitationServices {return {scopeKey:'A',localize:key=>key,getCitationDetail:vi.fn().mockResolvedValue(detail),resolveCitationDetails:vi.fn().mockResolvedValue([detail]),getCitationUnresolvedReason:()=>undefined,resolveDocumentUrls:vi.fn().mockResolvedValue({originalUrl:'/movie.mp4',previewUrl:'/transcript.md'}),download:vi.fn(),openArticle:vi.fn()};}
 const renderFile=(props:CitationFileProps)=><div data-testid="viewer">{props.fileUrl}|{props.transcriptUrl}<button onClick={props.onDownloadFile}>download</button></div>;
 afterEach(cleanup);
+it('opens the restored source from the footer when the answer has no inline markers', async () => {
+ const api=services();
+ const view=render(<CitationReferences content="Download the Word document." messageId="310" citations={[detail]} services={api} renderFile={renderFile}/>);
+ fireEvent.click(view.getByRole('button',{name:/source_panel_label/}));
+ const source=await view.findByRole('button',{name:/test.*\.mp4/});
+ fireEvent.click(source);
+ await waitFor(()=>expect(view.getByTestId('viewer').textContent).toContain('/movie.mp4'));
+});
 it('renders original media alongside its transcript and downloads the original without writes',async()=>{
  const api=services();const view=render(<CitationDocumentPreview preview={{detail}} services={api} renderFile={renderFile}/>);
  await waitFor(()=>expect(view.getByTestId('viewer').textContent).toContain('/movie.mp4|/transcript.md'));

@@ -10,6 +10,7 @@ it('copies exactly the two byte-preserved shared scripts from absolute source pa
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, { sha256: string }>;
   for (const target of targets) {
     expect(path.isAbsolute(target.src)).toBe(true);
+    expect(target.src).not.toContain('\\');
     expect(target.dest).toBe('.');
     expect(createHash('sha256').update(readFileSync(target.src)).digest('hex')).toBe(manifest[path.basename(target.src)].sha256);
   }

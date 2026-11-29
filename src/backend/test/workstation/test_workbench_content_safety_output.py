@@ -213,7 +213,7 @@ async def test_tools_astream_events_branch_also_scans(stream_env, monkeypatch):
     tool = MagicMock()
     tool.name = "search"
     monkeypatch.setattr(chat_service, "_prepare_tools", AsyncMock(return_value=([tool], [])))
-    monkeypatch.setattr(chat_service, "_get_agent_max_iterations", AsyncMock(return_value=8))
+    monkeypatch.setattr("bisheng.core.ai.agent_loop.get_agent_max_iterations", AsyncMock(return_value=8))
 
     class _FakeAgent:
         async def astream_events(self, *_a, **_k):
@@ -272,7 +272,7 @@ async def test_model_content_keeps_thinking_out_of_answer(stream_env, monkeypatc
     if with_tools:
         tool = MagicMock(name="search")
         monkeypatch.setattr(chat_service, "_prepare_tools", AsyncMock(return_value=([tool], [])))
-        monkeypatch.setattr(chat_service, "_get_agent_max_iterations", AsyncMock(return_value=8))
+        monkeypatch.setattr("bisheng.core.ai.agent_loop.get_agent_max_iterations", AsyncMock(return_value=8))
 
         class BlockAgent:
             async def astream_events(self, *_a, **_k):

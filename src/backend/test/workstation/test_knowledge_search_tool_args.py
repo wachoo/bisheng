@@ -5,9 +5,9 @@ import json
 from langgraph.prebuilt import ToolNode
 
 from bisheng.citation.domain.services.citation_prompt_helper import CitationRegistryCollector
+from bisheng.core.ai.agent_loop import handle_agent_tool_error
 from bisheng.workstation.domain.services.chat_service import (
     _build_knowledge_search_tool,
-    _handle_agent_tool_error,
 )
 
 
@@ -109,4 +109,4 @@ async def test_search_kb_tool_can_be_wrapped_by_langgraph_tool_node():
     forward-ref annotation would raise NameError here and crash daily chat.
     """
     tool = await _search_tool()
-    ToolNode([tool], handle_tool_errors=_handle_agent_tool_error)
+    ToolNode([tool], handle_tool_errors=handle_agent_tool_error)

@@ -1,5 +1,6 @@
 // @ts-strict-ignore
-import { ConversationComposer } from '@bisheng/chat';
+import request from '@/controllers/request';
+import { ConversationComposer, useAssistantAttachments, type PreparedAttachment } from '@bisheng/chat';
 import { Button, notification } from '@bisheng/ui';
 import { Outlined } from "bisheng-icons";
 
@@ -20,7 +21,7 @@ import { useVoiceDraft } from "@/hooks/useVoiceDraft";
 import { isBlockingChatError,resolveChatErrorMessage } from "./chatErrorMessage";
 import { useMessageStore } from "./messageStore";
 
-export default function ChatInput({ clear, form, inputForm, wsUrl, onBeforSend, onClickClear }) {
+export default function ChatInput({ assistantId, clear, form, inputForm, wsUrl, onBeforSend, onClickClear }) {
 
     const eventTarget = useMessageStore(state => state.eventTarget)
     const { t } = useTranslation(['bs', 'shared'])
@@ -42,6 +43,14 @@ export default function ChatInput({ clear, form, inputForm, wsUrl, onBeforSend, 
         inputRef.current.value = value
         inputRef.current.dispatchEvent(new Event('input', { bubbles: true }))
     })
+    const draft = useAssistantAttachments(assistantId ? assistantId + '/' + chatId : undefined, async (file, ocr, checkVision) => {
+        const body = new FormData();
+        body.append('file', file);
+        body.append('ocr', String(ocr));
+        body.append('check_vision', String(checkVision));
+        return request.post<unknown, PreparedAttachment>('/api/v1/assistant/' + assistantId + '/chat-attachments', body);
+    }, key => t('shared:app_chat.assistantFiles.' + key));
+    const stopRequested = useRef(false)
     const continueRef = useRef(false)
     // 停止状态
     const [stop, setStop] = useState({
@@ -51,8 +60,10 @@ export default function ChatInput({ clear, form, inputForm, wsUrl, onBeforSend, 
     const [autogenStop, setAutogenStop] = useState(false)
 
     useEffect(() => {
+        currentChatIdRef.current = chatId
         if (!chatId) return
         continueRef.current = false
+        stopRequested.current = false
         // console.log('message chatid', messages, form, chatId);
 
         if (form && messages.length === 0 && hisMessages.length === 0) {
@@ -64,21 +75,20 @@ export default function ChatInput({ clear, form, inputForm, wsUrl, onBeforSend, 
             setShowWhenLocked(false)
             setInputLock({ locked: false, reason: '' })
         }
-        currentChatIdRef.current = chatId
         createWebSocket(chatId).then(() => {
             // 切换会话默认发送一条空消息
             const [wsMsg] = onBeforSend('', '')
             sendWsMsg(wsMsg)
-        })
+        }).catch(() => { /* A user send retries the connection. */ })
     }, [chatId])
 
     // 销毁
     useEffect(() => {
         return () => {
             destory()
-            if (wsRef.current) {
-                wsRef.current.close()
-            }
+            const ws = wsRef.current
+            wsRef.current = null
+            ws?.close()
         }
     }, [])
 
@@ -92,21 +102,26 @@ export default function ChatInput({ clear, form, inputForm, wsUrl, onBeforSend, 
         // formShow && setFormShow(false)
         setFormShow(false)
 
-        const value = inputRef.current.value
-        if (value.trim() === '') return
+        const attached = !!assistantId && draft.hasAttachments;
+        const value = inputRef.current.value || (attached ? t('shared:app_chat.assistantFiles.prompt') : '');
+        if (!value.trim() || (attached && !draft.canSend(value))) return;
+        try { await createWebSocket(chatId); } catch { return; }
+        const action = continueRef.current ? 'continue' : '';
+        const [wsMsg, inputKey] = onBeforSend(action, value);
+        if (attached) wsMsg.inputs.assistant_attachments = draft.values;
+        if (!await sendWsMsg(wsMsg)) return;
 
         const event = new Event('input', { bubbles: true, cancelable: true });
         inputRef.current.value = ''
         inputRef.current.dispatchEvent(event); // 触发调节input高度
-        const contunue = continueRef.current ? 'continue' : ''
         continueRef.current = false
-        const [wsMsg, inputKey] = onBeforSend(contunue, value)
         // msg to store
         createSendMsg(wsMsg.inputs, inputKey)
         // 锁定 input
         setInputLock({ locked: true, reason: '' })
-        await createWebSocket(chatId)
-        sendWsMsg(wsMsg)
+        stopRequested.current = false
+        setStop({ show: true, disable: false })
+        if (attached) draft.clear();
 
         // 滚动聊天到底
 
@@ -119,8 +134,10 @@ export default function ChatInput({ clear, form, inputForm, wsUrl, onBeforSend, 
             // console.log('WebSocket send: ' + diffRef.current + ' 毫秒');
 
             wsRef.current.send(JSON.stringify(msg))
+            return true;
         } catch (error) {
             notification.open({ type: 'error', title: String('There was an error sending the message'), description: String(error.message ?? '') });
+            return false;
         }
     }
 
@@ -157,6 +174,7 @@ export default function ChatInput({ clear, form, inputForm, wsUrl, onBeforSend, 
                             category: 'tool',
                             message: "{}"
                         }, true)
+                        closeDanglingRunLogs()
                         setStop({ show: false, disable: false })
                         // A runtime failure (model auth, tool error) is retryable: keep the input
                         // usable instead of parking the raw error in its placeholder. Only a dead
@@ -179,40 +197,16 @@ export default function ChatInput({ clear, form, inputForm, wsUrl, onBeforSend, 
                         setAutogenStop(false)
                     }
                 }
-                ws.onclose = (event) => {
-                    // wsRef.current = null
-                    console.error('链接手动断开 event :>> ', event);
-                    // setStop({ show: false, disable: false })
-
-                    // if ([1005, 1008, 1009].includes(event.code)) {
-                    //     console.warn('即将废弃 :>> ');
-                    //     setInputLock({ locked: true, reason: event.reason })
-                    // } else {
-                    //     if (event.reason) {
-                    //         toast({
-                    //             title: t('prompt'),
-                    //             variant: 'error',
-                    //             description: event.reason
-                    //         });
-                    //     }
-                    //     setInputLock({ locked: false, reason: '' })
-                    // }
-                };
-                ws.onerror = (ev) => {
+                const finishDisconnectedTurn = () => {
+                    if (wsRef.current !== ws || currentChatIdRef.current !== chatId) return
                     wsRef.current = null
+                    closeDanglingRunLogs()
                     setStop({ show: false, disable: false })
-                    console.error('链接异常error', ev);
-                    // toast({
-                    //     title: `${t('chat.networkError')}:`,
-                    //     variant: 'error',
-                    //     description: [
-                    //         t('chat.networkErrorList1'),
-                    //         t('chat.networkErrorList2'),
-                    //         t('chat.networkErrorList3')
-                    //     ]
-                    // });
-                    // reConnect(params)
-                };
+                    setInputLock(prev => prev.reason ? prev : { locked: false, reason: '' })
+                    rej(new Error('WebSocket disconnected'))
+                }
+                ws.onclose = finishDisconnectedTurn
+                ws.onerror = finishDisconnectedTurn
             } catch (err) {
                 console.error('创建链接异常', err);
                 rej(err)
@@ -227,30 +221,27 @@ export default function ChatInput({ clear, form, inputForm, wsUrl, onBeforSend, 
         if (data.type === 'start') {
             msgClosedRef.current = false
             // 非continue时，展示stop按钮
-            !continueRef.current && setStop({ show: true, disable: false })
+            !continueRef.current && setStop({ show: true, disable: stopRequested.current })
             createWsMsg(data)
         } else if (data.type === 'stream') {
-            //@ts-ignore
-            updateCurrentMessage({
-                chat_id: data.chat_id,
-                message: data.message,
-                thought: data.intermediate_steps
-            })
+            updateCurrentMessage(data, false)
         } else if (['end', 'end_cover'].includes(data.type)) {
-            if (msgClosedRef.current && !['tool', 'flow', 'knowledge'].includes(data.category)) {
+            const stoppedAnswer = stopRequested.current && data.category === 'answer'
+            if (!stoppedAnswer && msgClosedRef.current && !['tool', 'flow', 'knowledge'].includes(data.category)) {
                 // 无未闭合的消息，先创建（补一条start）  工具类除外
                 console.log('重复end,新建消息 :>> ');
                 createWsMsg(data)
             }
             updateCurrentMessage({
                 ...data,
+                ...(stoppedAnswer ? { stopped: true } : {}),
                 end: true,
                 thought: data.intermediate_steps || '',
                 messageId: data.message_id,
                 noAccess: false,
                 liked: 0,
                 create_time: formatDate(new Date(), 'yyyy-MM-ddTHH:mm:ss')
-            }, data.type === 'end_cover' && data.category === 'anwser')
+            }, data.type === 'end_cover')
 
             if (!msgClosedRef.current) msgClosedRef.current = true
         } else if (data.type === "close") {
@@ -267,6 +258,7 @@ export default function ChatInput({ clear, form, inputForm, wsUrl, onBeforSend, 
             if (!showWhenLocked && inputLock.locked) return console.error('弹窗已锁定，消息无法发送')
             const { send, message } = e.detail
             inputRef.current.value = message
+            inputRef.current.dispatchEvent(new Event('input', { bubbles: true }))
             if (send) handleSendClick()
         }
         eventTarget.addEventListener('userResendMsgEvent', handleCustomEvent)
@@ -275,20 +267,31 @@ export default function ChatInput({ clear, form, inputForm, wsUrl, onBeforSend, 
         }
     }, [inputLock.locked, showWhenLocked, voice.busy])
 
-    return <div className="absolute bottom-0 w-full z-10">
+    const handleStop = () => {
+        if (stop.disable || stopRequested.current) return
+        stopRequested.current = true
+        setStop({ show: true, disable: true })
+        setAutogenStop(false)
+        sendWsMsg({ action: 'stop' })
+    }
+
+    return <div className="relative w-full shrink-0 z-10">
         {formShow && <div className="relative"><div className="absolute left-0 border bottom-2 bg-background-login px-4 py-2 rounded-md w-[50%] min-w-80 z-40">{inputForm}</div></div>}
-        <ConversationComposer inputRef={inputRef} canExecute inputDisabled={inputLock.locked} busy={audioOpening || voice.busy}
+        <ConversationComposer inputRef={inputRef} canExecute inputDisabled={inputLock.locked} busy={audioOpening || voice.busy || (!!assistantId && draft.busy)}
+            hasAttachments={!!assistantId && draft.hasAttachments} attachments={assistantId && draft.controls}
+            onAttach={assistantId ? draft.open : undefined} onPaste={assistantId ? draft.onPaste : undefined}
+            onDropFiles={assistantId ? draft.files : undefined}
             showStop={stop.show} stopDisabled={stop.disable}
-            labels={{ send: t('shared:app_chat.send'), stop: t('shared:app_chat.stop'), restart: t('chat.runNewWorkflow') }}
+            labels={{ attach: t('shared:app_chat.attach'), send: t('shared:app_chat.send'), stop: t('shared:app_chat.stop'), restart: t('chat.runNewWorkflow') }}
             placeholder={inputLock.locked ? inputLock.reason : t('chat.inputPlaceholder')} hint={appConfig.dialogTips}
-            onSend={handleSendClick} onStop={() => { if (!stop.disable) { setStop({ show: true, disable: true }); sendWsMsg({ action: 'stop' }); } }}
+            onSend={handleSendClick} onStop={handleStop}
             onInput={event => voice.handleEdit(event.currentTarget.value)} onCompositionStart={voice.compositionStart} onCompositionEnd={voice.compositionEnd}
             voice={linsightConfig?.asr_model?.id ? <SpeechToTextComponent inline key={chatId} {...voice.props} disabled={inputLock.locked}
                 realtime={!!linsightConfig.asr_model.realtime} modelId={linsightConfig.asr_model.id} /> : undefined}
-            leadingActions={<div className="flex absolute left-0 top-4 z-10">
+            leadingActions={<div className="bisheng-composer-leading flex items-center">
                 {clear && <Button size="small" variant="text" color="default" disabled={inputLock.locked} onClick={() => onClickClear?.()}><Outlined.Delete size={16} /></Button>}
                 {form && <Button size="small" variant="text" color="default" disabled={!showWhenLocked && inputLock.locked} onClick={() => setFormShow(!formShow)}><Outlined.Upload size={16} /></Button>}
             </div>} />
-        {autogenStop && <Button variant="outlined" color="default" onClick={() => { if (!stop.disable) { setStop({ show: true, disable: true }); setAutogenStop(false); sendWsMsg({ action: 'stop' }); } }}><Outlined.PlayerPause size={16} />{t('shared:app_chat.stop')}</Button>}
+        {autogenStop && <Button variant="outlined" color="default" onClick={handleStop}><Outlined.PlayerPause size={16} />{t('shared:app_chat.stop')}</Button>}
     </div>;
 }

@@ -56,6 +56,16 @@ class AssistantKnowledgeEmbeddingUnavailableError(BaseErrorCode):
     Msg: str = 'Assistant onboarding failed: the embedding model for knowledge base "{knowledge_name}" is unavailable. Please check its configuration.'
 
 
+class AssistantNativeToolsUnsupportedError(BaseErrorCode):
+    Code: int = 10426
+    Msg: str = "The selected model does not support native tool calling. Select a model with tool calling in the assistant settings."
+
+
+class AssistantLoopLimitError(BaseErrorCode):
+    Code: int = 10427
+    Msg: str = "This turn reached the tool execution step limit. Narrow the task and try again."
+
+
 # Other errors
 class AssistantOtherError(BaseErrorCode):
     Code: int = 10499

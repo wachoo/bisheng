@@ -1,5 +1,6 @@
 """Controlled assistant Web turns against a private in-memory SQLite database."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime
 from types import SimpleNamespace
@@ -13,7 +14,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from bisheng.api.services.assistant_agent import AssistantAgent
-from bisheng.common.board_observation import BoardObservation
+from bisheng.assistant.domain.services.assistant_turn import current_assistant_turn
+from bisheng.common.board_observation import BoardObservation, current_observation
 from bisheng.common.chat.client import ChatClient
 from bisheng.common.chat.types import WorkType
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum, StatusEnum
@@ -226,6 +228,38 @@ class LocalWebRuntimeTests(IsolatedAsyncioTestCase):
 
         client.gpts_agent.run = respond
         return client
+
+    async def test_attachment_turn_delivers_the_registered_file_and_keeps_attachment_text_out_of_the_title(self):
+        client = self.web_chat_client()
+        link = "/tmp-dir/" + "a" * 32 + ".docx"
+        output = {"exitcode": 0, "file_list": [link]}
+
+        async def respond(prompt, history, callbacks):
+            self.assertIn("attached fixture", prompt)
+            board = current_observation.get()
+            self.assertIn(board, callbacks)
+            board.record_outputs(output)
+            self.assertEqual(board.register_outputs([link]), "Delivery recorded.")
+            turn = current_assistant_turn.get()
+            turn.record_executor_result(output)
+            turn.record_token("", "thinking")
+            return [AIMessage(content="[report](output/report.docx)")]
+
+        client.gpts_agent.run = respond
+        with patch("bisheng.common.chat.client.save_message_citations", AsyncMock()):
+            await client.handle_gpts_message({"inputs": {
+                "input": "write a report",
+                "assistant_attachments": [{"kind": "paste", "name": "input", "content": "attached fixture"}],
+            }})
+            await asyncio.gather(*client.background_tasks)
+        client.generate_session_title.assert_awaited_once_with("write a report")
+        end = next(call for call in client.send_response.await_args_list if call.args[:2] == ("answer", "end"))
+        self.assertEqual(end.args[2], f"[report]({link})")
+        self.assertEqual(end.kwargs["assistant_timeline"], [{"type": "reasoning", "text": "thinking"}])
+        self.assertIsNone(current_assistant_turn.get())
+        self.assertIsNone(current_observation.get())
+        summary = await self.query()
+        self.assertEqual((summary["file_outputs"], summary["successful_tasks"]), (1, 1))
 
     async def test_real_turn_handler_counts_both_outcomes_and_excludes_preview(self):
         client = self.web_chat_client()

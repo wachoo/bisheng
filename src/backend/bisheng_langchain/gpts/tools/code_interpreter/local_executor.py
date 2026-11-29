@@ -469,8 +469,17 @@ class LocalExecutor(BaseExecutor):
         all_file_list = []
         stage_notices = ""
         for i, code_block in enumerate(code_blocks):
-            lang, code = code_block
+            declared_lang, code = code_block
             lang = self.infer_lang(code)
+            if self.assistant_skill_outputs and lang == UNKNOWN and (
+                declared_lang in ("py", "python") or re.match(r"\s*(?:from [\w.]+ import |import \w+)", code)
+            ):
+                # A broken Python script must not fall through to the shell.
+                try:
+                    compile(code, "<assistant>", "exec")
+                except SyntaxError as error:
+                    return {"exitcode": 1, "log": f"Python SyntaxError on line {error.lineno}: {error.msg}\n{error.text or ''}", "file_list": []}
+
             code = self.insert_set_font_code(code)
             # Knowledge images are written BEFORE run_with_dir takes its pre-snapshot, so
             # they count as inputs, never as deliverables to harvest.

@@ -6,6 +6,7 @@ import LabelShow from "@/components/bs-comp/cardComponent/LabelShow";
 import { PermissionDialog } from "@/components/bs-comp/permission/PermissionDialog";
 import { hasResourceAction,useResourceActions } from "@/components/bs-comp/permission/useResourceActions";
 import AppTempSheet from "@/components/bs-comp/sheets/AppTempSheet";
+import type { AssistantRuntimeDriver } from '@/types/assistant';
 import { LoadingIcon } from "@/components/bs-icons/loading";
 import { Outlined } from "bisheng-icons";
 
@@ -256,7 +257,7 @@ export default function Apps() {
                 const detail = await getAssistantDetailApi(String(item.id), 'v1');
                 if (!detail) return;
                 const newName = `${detail.name}-${generateUUID(5)}`;
-                const created = await createAssistantsApi(newName, detail.prompt || '', detail.logo || '');
+                const created = await createAssistantsApi(newName, detail.prompt || '', detail.logo || '', detail.runtime_driver ?? 'legacy');
                 if (!created?.id) return;
                 await saveAssistanttApi({
                         ...detail,
@@ -380,8 +381,8 @@ export default function Apps() {
     }
 
     const createAppModalRef = useRef(null)
-    const handleCreateApp = async (type, tempId = 0, item?: any) => {
-        createAppModalRef.current.open(type, tempId);
+    const handleCreateApp = (type: AppType, tempId?: number, driver?: AssistantRuntimeDriver) => {
+        createAppModalRef.current.open(type, tempId, driver);
     }
 
     const { selectLabel, setSelectLabel, filteredOptions, allOptions, refetchLabels } = useQueryLabels(t)
@@ -429,7 +430,7 @@ export default function Apps() {
                     </div>
                     : <div className="mt-6 flex gap-2 flex-wrap pb-20">
                         {canCreateApp && (
-                            <AppTempSheet onSelect={handleCreateApp} onCustomCreate={handleCreateApp}>
+                            <AppTempSheet onSelect={handleCreateApp}>
                                 <CardComponent<FlowType>
                                     data={null}
                                     type='assist'

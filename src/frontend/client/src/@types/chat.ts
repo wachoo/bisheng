@@ -8,6 +8,7 @@ export interface FlowData {
   };
   description: string;
   flow_type: number;
+  runtime_driver?: 'legacy' | 'workstation';
   guide_word: null | string; // Assuming it can be null or string
   id: string;
   logo: string;

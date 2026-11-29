@@ -1,4 +1,7 @@
 {
+  "assistantV2": "Smart Assistant 2.0",
+  "customAssistantV2": "Custom Smart Assistant 2.0",
+  "assistantV2UsesTools": "Use authorized tools and skills across multiple steps in one conversation turn.",
   "customAssistant": "Custom Assistant",
   "createAppWithNoCode": "Create applications with no code by describing roles and tasks",
   "assistantCanUseSkillsAndTools": "The assistant can use multiple skills and tools",

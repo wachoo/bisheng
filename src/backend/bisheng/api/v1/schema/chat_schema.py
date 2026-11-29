@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from bisheng.database.models.message import ChatMessage, ChatMessageQuery
 from bisheng.database.models.session import MessageSession
@@ -64,6 +64,7 @@ class SSEResponse(BaseModel):
 
 
 class ChatMessageHistoryResponse(ChatMessageQuery):
+    citation_ids: list[str] = Field(default_factory=list)
     user_name: str | None = None
     flow_name: str | None = None
 

@@ -1,8 +1,9 @@
 from collections.abc import Sequence
 from datetime import datetime
 from enum import Enum
+from typing import Literal
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, Text, and_, func, or_, text
+from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text, and_, func, or_, text
 from sqlmodel import Field, col, select
 
 from bisheng.common.models.base import SQLModelSerializable
@@ -12,12 +13,18 @@ from bisheng.database.models.role_access import AccessType, RoleAccess
 from bisheng.utils import generate_uuid
 
 
+AssistantRuntimeDriver = Literal["legacy", "workstation"]
+
+
 class AssistantStatus(Enum):
     OFFLINE = 1
     ONLINE = 2
 
 
 class AssistantBase(SQLModelSerializable):
+    runtime_driver: AssistantRuntimeDriver = Field(
+        default="legacy", sa_column=Column(String(16), nullable=False, server_default="legacy")
+    )
     id: str | None = Field(
         default_factory=generate_uuid, nullable=False, primary_key=True, description="Uniqueness quantificationID"
     )
@@ -49,6 +56,7 @@ class AssistantBase(SQLModelSerializable):
             comment="F017: Root resource shared to all children (mirrors FGA shared_with tuples)",
         ),
     )
+    skill_ids: list[int] | None = Field(default=None, sa_column=Column(JsonType, nullable=True))
     knowledge_auth: bool = Field(
         default=False,
         sa_column=Column(

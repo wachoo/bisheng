@@ -4,6 +4,7 @@ import { FlowIcon, HelperIcon } from "@/components/bs-icons/app";
 import { readTempsDatabase } from "@/controllers/API";
 import { showApiError } from "@/controllers/request";
 import { AppType, AppTypeToNum } from "@/types/app";
+import type { AssistantRuntimeDriver } from '@/types/assistant';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -12,17 +13,30 @@ import CardComponent from "../cardComponent";
 import AppAvator from "../cardComponent/avatar";
 
 /** 应用模板选择 */
-export default function AppTempSheet({ children, onCustomCreate, onSelect }) {
+interface AppTempSheetProps {
+    children: React.ReactNode;
+    onSelect: (type: AppType, templateId?: number, driver?: AssistantRuntimeDriver) => void;
+}
+
+const categories = [
+    { value: AppType.FLOW, label: 'workflow', Icon: FlowIcon },
+    { value: 'legacy', label: 'assistant', Icon: HelperIcon },
+    { value: 'workstation', label: 'assistantV2', Icon: HelperIcon },
+] as const;
+
+export default function AppTempSheet({ children, onSelect }: AppTempSheetProps) {
     const [open, setOpen] = useState(false)
-    const [type, setType] = useState<AppType>(AppType.FLOW)
+    const [category, setCategory] = useState<AppType.FLOW | AssistantRuntimeDriver>(AppType.FLOW);
+    const type = category === AppType.FLOW ? AppType.FLOW : AppType.ASSISTANT;
+    const driver = category === AppType.FLOW ? undefined : category;
     const { t } = useTranslation('flow')
     const createDesc = useMemo(() => {
         const descs = {
             [AppType.ASSISTANT]: {
-                title: t('customAssistant'),
+                title: t(driver === 'workstation' ? 'customAssistantV2' : 'customAssistant'),
                 desc: <>
                     <p>{t('createAppWithNoCode')}</p>
-                    <p>{t('assistantCanUseSkillsAndTools')}</p>
+                    <p>{t(driver === 'workstation' ? 'assistantV2UsesTools' : 'assistantCanUseSkillsAndTools')}</p>
                 </>
             },
             [AppType.FLOW]: {
@@ -31,7 +45,7 @@ export default function AppTempSheet({ children, onCustomCreate, onSelect }) {
             }
         }
         return descs[type]
-    }, [type, t])
+    }, [type, driver, t])
 
     const [keyword, setKeyword] = useState(' ')
     const [templates, setTemplates] = useState([]);
@@ -73,20 +87,14 @@ export default function AppTempSheet({ children, onCustomCreate, onSelect }) {
                     <SearchInput value={keyword} placeholder={t('search')} onChange={(e) => setKeyword(e.target.value)} className={"my-6"} />
                     {/* type */}
                     <div className="mt-4">
-                        <div
-                            className={`flex items-center gap-2 px-4 py-2 rounded-md cursor-pointer hover:bg-muted-foreground/10 transition-all duration-200 mb-2 ${type === AppType.FLOW && 'bg-muted-foreground/10'}`}
-                            onClick={() => setType(AppType.FLOW)}
-                        >
-                            <FlowIcon />
-                            <span>{t('workflow')}</span>
-                        </div>
-                        <div
-                            className={`flex items-center gap-2 px-4 py-2 rounded-md cursor-pointer hover:bg-muted-foreground/10 transition-all duration-200 mb-2 ${type === AppType.ASSISTANT && 'bg-muted-foreground/10'}`}
-                            onClick={() => setType(AppType.ASSISTANT)}
-                        >
-                            <HelperIcon />
-                            <span>{t('assistant')}</span>
-                        </div>
+                        {categories.map(({ value, label, Icon }) => (
+                            <button key={value} type="button" aria-pressed={category === value}
+                                className={`flex w-full items-center gap-2 px-4 py-2 rounded-md cursor-pointer hover:bg-muted-foreground/10 transition-all duration-200 mb-2 ${category === value ? 'bg-muted-foreground/10' : ''}`}
+                                onClick={() => setCategory(value)}>
+                                <Icon />
+                                <span>{t(label)}</span>
+                            </button>
+                        ))}
                     </div>
                     {/* Hosted app: not a template category — a shortcut to the
                         "write your own code and deploy it" tutorial. Opens in a new
@@ -116,7 +124,7 @@ export default function AppTempSheet({ children, onCustomCreate, onSelect }) {
                         data={null}
                         title={createDesc.title}
                         description={createDesc.desc}
-                        onClick={() => { onCustomCreate(type); setOpen(false) }}
+                        onClick={() => { onSelect(type, undefined, driver); setOpen(false) }}
                     ></CardComponent>
                     {
                         options.map((flow, i) => (
@@ -128,7 +136,7 @@ export default function AppTempSheet({ children, onCustomCreate, onSelect }) {
                                 description={flow.description}
                                 type="sheet"
                                 footer={null}
-                                onClick={() => { onSelect(type, flow.id); setOpen(false) }}
+                                onClick={() => { onSelect(type, flow.id, driver); setOpen(false) }}
                             />
                         ))
                     }

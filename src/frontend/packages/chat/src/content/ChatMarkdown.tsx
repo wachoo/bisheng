@@ -14,6 +14,7 @@ import type { Pluggable, Plugin } from 'unified';
 import { preprocessLaTeX } from './latex';
 import { langSubset } from './languages';
 import { artifactPlugin, rehypeBr, remarkCitationPlugin } from './plugins';
+import { remarkAssistantOutputLinks } from './assistantOutputLinks';
 import { transformPrivateCitations } from './citationMarkers';
 import { MarkdownServicesContext, useMarkdownServices } from './MarkdownServices';
 import { CitationText } from './CitationText';
@@ -23,6 +24,7 @@ import type { ChatCitation, ChatCitationPayload, CitationDocumentPreviewState, C
 
 export interface ChatMarkdownProps {
   content: string;
+  assistantOutputLinks?: boolean;
   services: MarkdownServices;
   webContent?: ChatCitationPayload[];
   citations?: ChatCitation[] | null;
@@ -43,7 +45,7 @@ function MarkdownLink({ href = '', children }: { href?: string; children?: React
     void services.onLinkClick?.(href, event);
   }}>{children}</a>;
 }
-function ChatMarkdownContent({ content, webContent, citations, messageId, onOpenCitationPanel }: Omit<ChatMarkdownProps, 'services'>) {
+function ChatMarkdownContent({ content, webContent, citations, messageId, onOpenCitationPanel, assistantOutputLinks }: Omit<ChatMarkdownProps, 'services'>) {
   const services = useMarkdownServices();
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [documentPreview, setDocumentPreview] = useState<CitationDocumentPreviewState | null>(null);
@@ -61,6 +63,7 @@ function ChatMarkdownContent({ content, webContent, citations, messageId, onOpen
   }, [citations, content, messageId, onOpenCitationPanel, services.isMobileLayout, webContent]);
   const handleClose = useCallback((key: string) => setActiveKey(current => current === key ? null : current), []);
   const remarkPlugins: Pluggable[] = [supersub, remarkGfm, remarkDirective, artifactPlugin, [remarkMath, { singleDollarTextMath: CLIENT_MARKDOWN_DEFAULTS.singleDollarTextMath }], remarkCitationPlugin];
+  if (assistantOutputLinks && transformedContent.includes('output/')) remarkPlugins.push(remarkAssistantOutputLinks);
   // These existing client plugins use older unified typings; their runtime contract is unchanged.
   const rehypePlugins: Pluggable[] = [rehypeSlug, rehypeBr, [rehypeKatex as unknown as Plugin, { output: CLIENT_MARKDOWN_DEFAULTS.mathOutput }], [rehypeHighlight as unknown as Plugin, { detect: CLIENT_MARKDOWN_DEFAULTS.highlightDetect, ignoreMissing: CLIENT_MARKDOWN_DEFAULTS.highlightIgnoreMissing, subset: langSubset }]];
   let citationSequence = 0;

@@ -12,6 +12,7 @@
 *.toml text eol=lf
 *.cfg  text eol=lf
 *.ini  text eol=lf
+src/frontend/packages/diagram-runtime/assets/*.min.js text eol=lf
 
 # Windows 脚本保留 CRLF
 *.bat  text eol=crlf

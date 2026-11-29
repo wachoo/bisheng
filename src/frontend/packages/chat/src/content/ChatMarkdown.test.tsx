@@ -4,6 +4,68 @@ import { ChatMarkdown } from './ChatMarkdown';
 import type { MarkdownServices } from './types';
 import { useMarkdownServices } from './MarkdownServices';
 afterEach(cleanup);
+
+const wordDownload = '/tmp-dir/67dec13bdffd4aa9bc35646eb06137a9.docx?X-Amz-Signature=fixture';
+const sheetDownload = '/tmp-dir/76100000000000000000000000000000.xlsx?X-Amz-Signature=fixture';
+const localWord = '[工作日志.docx](output/工作日志.docx)';
+const appendedWord = `[下载 Word 文档](${wordDownload})`;
+
+it('renders a historical workstation answer as one signed link and handles the same streaming transition', () => {
+  const api = services();
+  const { container, rerender } = render(<ChatMarkdown services={api} assistantOutputLinks content={localWord} />);
+  expect(container.textContent).toContain('工作日志.docx');
+  expect(screen.queryByRole('link')).toBeNull();
+  const answer = localWord + '\n\n' + appendedWord;
+  rerender(<ChatMarkdown services={api} assistantOutputLinks content={answer} />);
+  expect(screen.getAllByRole('link')).toHaveLength(1);
+  expect(screen.getByRole('link', { name: '工作日志.docx' }).getAttribute('href')).toBe(wordDownload);
+  expect(container.textContent).not.toContain('下载 Word 文档');
+  rerender(<ChatMarkdown services={api} content={answer} />);
+  expect(screen.getAllByRole('link')).toHaveLength(2);
+});
+
+it('matches unique formats independently and leaves repeated formats unmapped', () => {
+  const api = services();
+  const base = [localWord, '[表格](./output/表格.xlsx)', appendedWord, `[下载XLSX文件](${sheetDownload})`].join('\n\n');
+  const { rerender } = render(<ChatMarkdown services={api} assistantOutputLinks content={base} />);
+  expect(screen.getByRole('link', { name: '工作日志.docx' }).getAttribute('href')).toBe(wordDownload);
+  expect(screen.getByRole('link', { name: '表格' }).getAttribute('href')).toBe(sheetDownload);
+  const second = wordDownload.replace('67de', '1234');
+  const ambiguous = base + '\n\n[另一份](output/other.docx)\n\n' + `[下载 Word 文档](${second})`;
+  rerender(<ChatMarkdown services={api} assistantOutputLinks content={ambiguous} />);
+  expect(screen.queryByRole('link', { name: '工作日志.docx' })).toBeNull();
+  expect(screen.getByText('另一份')).toBeTruthy();
+  expect(screen.getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([sheetDownload, wordDownload, second]);
+});
+
+it('keeps example code, quotations and unrelated links while demoting unverified local references', () => {
+  const example = '[example](output/demo.docx)';
+  const source = [
+    `\`${example}\``, `\`\`\`text\n${example}\n\`\`\``, '> ' + example,
+    '[real](https://example.test/output/demo.docx)', '[manual][doc]', '[doc]: /output/demo.docx',
+    '[1](#source)', '[unrelated](/tmp-dir/report.docx)',
+  ].join('\n\n');
+  const { container } = render(<ChatMarkdown services={services()} assistantOutputLinks content={source} />);
+  expect(container.querySelector('code')?.textContent).toContain(example);
+  expect(container.querySelector('code.hljs.language-text')?.textContent).toContain(example);
+  expect(container.querySelector('blockquote a')?.getAttribute('href')).toBe('output/demo.docx');
+  expect(screen.getByRole('link', { name: 'real' }).getAttribute('href')).toBe('https://example.test/output/demo.docx');
+  expect(screen.getByRole('link', { name: '1' }).getAttribute('href')).toBe('#source');
+  expect(screen.queryByRole('link', { name: 'manual' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'unrelated' }).getAttribute('href')).toBe('/tmp-dir/report.docx');
+});
+
+it('preserves a download that predates the local alias and renders citations alongside it', () => {
+  const citationId = 'knowledgesearch_af2df1b';
+  const content = [appendedWord, localWord, `Source ${citationId}:12`].join('\n\n');
+  const { container } = render(<ChatMarkdown services={services()} assistantOutputLinks content={content}
+    citations={[{ citationId, type: 'rag', sourcePayload: { items: [{ itemId: '12' }] } }]} />);
+  expect(screen.getByRole('link', { name: '下载 Word 文档' }).getAttribute('href')).toBe(wordDownload);
+  expect(screen.queryByRole('link', { name: '工作日志.docx' })).toBeNull();
+  expect(screen.getByText('1')).toBeTruthy();
+  expect(container.textContent).not.toContain(citationId);
+});
+
 it('owns an isolated client-style scope and preserves the client code bar and double-click selection', () => {
   const { container } = render(<ChatMarkdown services={services()} content={'Inline `value`\n\n```javascript\nconst value = 1;\n```'} />);
   expect(container.querySelector('.bs-mkdown.bisheng-chat-markdown')).toBeTruthy();

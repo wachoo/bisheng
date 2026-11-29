@@ -64,6 +64,8 @@
   "10423": "Inference model not configured",
   "10424": "Profile optimization model not configured",
   "10425": "Assistant onboarding failed: the embedding model for knowledge base \"{knowledge_name}\" is unavailable. Please check its configuration.",
+  "10426": "The model configured for this assistant does not support native tool calling. Select a model that supports tool calling in the assistant settings.",
+  "10427": "The assistant reached the step limit for this request and stopped. Break the task into smaller steps and send one at a time.",
   "10499": "Assistant service error",
   "10500": "Skill version not found",
   "10501": "Cannot delete version in use",

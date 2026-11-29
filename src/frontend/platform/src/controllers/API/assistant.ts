@@ -1,4 +1,4 @@
-import { AssistantDetail } from '@/types/assistant';
+import type { AssistantDetail, AssistantRuntimeDriver } from '@/types/assistant';
 import axios from "../request";
 
 export interface AssistantItemDB {
@@ -27,12 +27,13 @@ export const createAssistantsApi = async (
     name: string,
     prompt: string,
     url: string,
+    runtimeDriver: AssistantRuntimeDriver = 'legacy',
 ): Promise<{ id: string; model_name?: string }> => {
     if (url) {
         // logo保存相对路径
         url = url.replace('/bisheng', '')
     }
-    return await axios.post<unknown, { id: string; model_name?: string }>(`/api/v1/assistant`, { name, prompt, logo: url })
+    return await axios.post<unknown, { id: string; model_name?: string }>(`/api/v1/assistant`, { name, prompt, logo: url, runtime_driver: runtimeDriver })
 };
 
 // 获取助手详情

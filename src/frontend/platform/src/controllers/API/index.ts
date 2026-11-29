@@ -1,4 +1,5 @@
 // @ts-strict-ignore
+import { readCitationFailure } from "@/controllers/citationFailure";
 import { getCitationAccessScope } from "../citationScope";
 import { AppNumType, AppType } from "@/types/app";
 import originAxios, { type AxiosRequestConfig } from "axios";
@@ -43,13 +44,10 @@ export function getCitationUnresolvedReason(citationId: string): CitationUnresol
   return citationReasonCache[citationCacheKey(citationId)];
 }
 
-function citationRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-}
 const citationRequestOptions: AxiosRequestConfig & { silent: boolean } = { silent: true };
 function citationReasonFromPayload(payload: unknown): CitationUnresolvedReason {
-  const record = citationRecord(payload);
-  const reason = citationRecord(record.data).reason ?? record.reason;
+  const record = readCitationFailure(payload);
+  const reason = record.data?.reason ?? record.reason;
   if (reason === "expired") {
     return "expired";
   }
@@ -107,11 +105,10 @@ async function readCitationDetail(citationId: string, scope: string): Promise<Ch
     citationDetailMemoryCache[citationCacheKey(citationId, scope)] = detail;
     return detail;
   } catch (error: unknown) {
-    const failure = citationRecord(error);
+    const failure = readCitationFailure(error);
     if (failure.citationForbidden || failure.citationExpired) throw error;
-    const envelope = citationRecord(citationRecord(failure.response).data);
-    const status = failure.status_code || envelope.status_code;
-    if (status === 404) throwCitationResolveError(citationId, envelope, scope);
+    const envelope = failure.status_code != null ? failure : failure.response?.data;
+    if (envelope?.status_code === 404) throwCitationResolveError(citationId, envelope, scope);
     throw error;
   }
 }

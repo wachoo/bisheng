@@ -1,6 +1,7 @@
 // @ts-strict-ignore
 import { useEffect, useRef, useState } from "react";
 import { useRecoilState, useRecoilValue } from "recoil";
+import type { AssistantAttachment } from '@bisheng/chat';
 import { FLOW_TYPES } from ".";
 import { SkillMethod } from "./appUtils/skillMethod";
 import { chatFileState, chatIdState, currentChatState, runningState, submitDataState, tabsState, bishengConfState } from "./store/atoms";
@@ -27,7 +28,7 @@ export const FileTypes = {
     MEDIA: ['.MP3', '.WAV', '.M4A', '.AAC', '.FLAC', '.OGG', '.MP4', '.MOV', '.AVI', '.MKV', '.WEBM'],
 }
 
-export const useAreaText = () => {
+export const useAreaText = (restoreAttachments: (items: AssistantAttachment[]) => void) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null)
     const [_, setSubmitDataState] = useRecoilState(submitDataState)
     const [__, setRunningState] = useRecoilState(runningState)
@@ -48,7 +49,7 @@ export const useAreaText = () => {
     }
 
     // 发送输入(引导词)
-    const handleSendClick = (msg = '') => {
+    const handleSendClick = (msg = '', attachments: AssistantAttachment[] = []) => {
         if (!msg && textareaRef.current?.value.trim() === "" && chatFile.length === 0) return
         const message = msg || textareaRef.current?.value || ""
 
@@ -65,7 +66,7 @@ export const useAreaText = () => {
             setSubmitDataState({
                 input: message,
                 action: ActionType.SKILL_INPUT,
-                data
+                data: attachments.length ? { ...data, inputs: { ...data.inputs, assistant_attachments: attachments } } : data
             })
         }
         if (textareaRef.current) {
@@ -197,9 +198,12 @@ export const useAreaText = () => {
                     break;
                 case EVENT_TYPE.RE_ENTER:
                     if (event.detail.autoSend) {
-                        handleSendClick(event.detail.text)
+                        handleSendClick(event.detail.text, event.detail.attachments)
                     } else if (textareaRef.current) {
+                        restoreAttachments(event.detail.attachments || [])
                         textareaRef.current.value = event.detail.text
+                        textareaRef.current.dispatchEvent(new Event('input', { bubbles: true }))
+                        textareaRef.current.focus()
                     }
                     break;
                 // case EVENT_TYPE.RETRY:

@@ -762,6 +762,37 @@ def _text_cites_registered_id(text: str, known_ids: set[str]) -> bool:
     return False
 
 
+# Assistant models sometimes copy a chunk key as a whitespace-delimited word
+# at the end of a claim, omitting both private-use delimiters. Match only that
+# shape. Consume Markdown literals first to leave examples and links verbatim.
+_BARE_ASSISTANT_CITATION = re.compile(
+    r"^[ \t]*(?P<fence>`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*(?P=fence)[`~]*[ \t]*$|\Z)"
+    r"|^(?: {4}|\t)[^\n]*"
+    r"|(?P<ticks>`+)[\s\S]*?(?P=ticks)"
+    r"|<(?P<tag>code|pre|a)\b[^>]*>[\s\S]*?</(?P=tag)>"
+    r"|\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])?"
+    rf"|{CITATION_START_MARKER}[^{CITATION_END_MARKER}]*{CITATION_END_MARKER}"
+    r"|(?<!\S)(?P<key>(?:knowledgesearch|websearch)_[0-9a-f]+:[0-9]+)(?=[ \t]*\r?$)",
+    re.MULTILINE | re.IGNORECASE,
+)
+
+
+def restore_bare_assistant_citations(text: str, items: list[CitationRegistryItemSchema]) -> str:
+    """Wrap only a bare source and item pair actually retrieved in this run."""
+    if not items or not text or "search_" not in text:
+        return text
+    keys = {f"{item.citationId}:{chunk.itemId}" for item in items for chunk in item.sourcePayload.items}
+    keys.update(f"{item.citationId}:{item.itemId}" for item in items if item.itemId is not None)
+
+    def restore(match: re.Match[str]) -> str:
+        key = match.group("key")
+        if key in keys:
+            return f"{CITATION_START_MARKER}{key}{CITATION_END_MARKER}"
+        return match.group(0)
+
+    return _BARE_ASSISTANT_CITATION.sub(restore, text)
+
+
 def strip_unregistered_citation_markers(text: str, items: list[CitationRegistryItemSchema]) -> str:
     """Drop citation markers whose ids were never registered.
 
@@ -1011,6 +1042,15 @@ async def persist_linsight_report_citations(
     if message_id and isinstance(message_id, int):
         await save_message_citations(message_id=message_id, items=items, chat_id=chat_id)
     return items
+
+
+async def history_citation_ids_by_message(message_ids: list[int]) -> dict[int, list[str]]:
+    """Return ordered source identifiers; the detail resolver enforces current access."""
+    if not message_ids:
+        return {}
+    async with get_async_db_session() as session:
+        records = await MessageCitationRepositoryImpl(session).find_by_message_ids_grouped(message_ids)
+    return {message_id: [record.citation_id for record in rows] for message_id, rows in records.items()}
 
 
 async def save_message_citations(

@@ -11,6 +11,7 @@ import { Switch } from '@bisheng/ui';
 import { getGuestLinkApi, GuestLinkKind, GuestLinkSettings, patchGuestLinkApi } from '@/controllers/API/guestLink';
 import { showApiError } from '@/controllers/request';
 import { copyText } from '@/utils';
+import { getWorkspaceClientUrl } from '@/utils/workspaceUrl';
 import { Outlined } from 'bisheng-icons';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -277,19 +278,21 @@ const NoLoginLink = ({ type, noLogin = false }) => {
 
   const [embed, setEmbed] = useState(false)
   const url = useMemo(() => {
-    const loginUrl = `${location.origin}${__APP_ENV__.BASE_URL}/workspace/chat/${type}/auth/${id}`
-    const noLoginUrl = `${location.origin}${__APP_ENV__.BASE_URL}/workspace/chat/${type === API_TYPE.SKILL ? '' : type + '/'}${id}`
-    return noLogin ? noLoginUrl : loginUrl;
+    const path = noLogin
+      ? `/chat/${type === API_TYPE.SKILL ? '' : type + '/'}${id}`
+      : `/chat/${type}/auth/${id}`
+    return new URL(getWorkspaceClientUrl(path), location.origin).href
   }, [type, noLogin, id])
 
   const embedCode = useMemo(() => {
+    const platformBase = location.origin + (__APP_ENV__.BASE_URL || '').replace(/\/$/, '')
     if (embed) return `<script
-  src="${location.origin}/iframe.js"
+  src="${platformBase}/iframe.js"
   id="chatbot-iframe-script"
   data-bot-src="${url}"
   data-drag="true"
-  data-open-icon="${location.origin}/assets/user.png"
-  data-close-icon="${location.origin}/logo-small-dark.png"
+  data-open-icon="${platformBase}/assets/user.png"
+  data-close-icon="${platformBase}/assets/bisheng/logo-small-dark.png"
   defer
 ></script>
 <script>console.log("chat ready")</script>

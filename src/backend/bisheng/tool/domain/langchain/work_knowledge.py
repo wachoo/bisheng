@@ -11,7 +11,7 @@ from bisheng.knowledge.domain.repositories.implementations.knowledge_document_ve
 from bisheng.knowledge.domain.schemas.work_retrieval import WorkRetrievalRequest
 from bisheng.knowledge.domain.services.knowledge_space_chat_service import KnowledgeSpaceChatService
 from bisheng.knowledge.domain.services.space_flow_retrieval import abuild_scoped_login_user
-from bisheng.knowledge.domain.services.work_retrieval import retrieve_workspace_chunks
+from bisheng.knowledge.domain.services.work_retrieval import retrieve_workspace_documents, workspace_chunk_payload
 from bisheng.utils.async_utils import run_async_safe
 
 
@@ -26,7 +26,9 @@ class WorkKnowledgeSearch(BaseTool):
     user_id: int = Field(exclude=True, gt=0)
     tenant_id: int = Field(exclude=True, gt=0)
 
-    async def _arun(self, query: str, space_ids: list[int]) -> dict:
+    return_citation_documents: bool = Field(default=False, exclude=True)
+
+    async def retrieve_hits(self, query: str, space_ids: list[int]):
         request = WorkRetrievalRequest(query=query, space_ids=space_ids)
         if get_current_tenant_id() != self.tenant_id:
             raise PermissionError("Knowledge retrieval tenant context changed.")
@@ -36,7 +38,14 @@ class WorkKnowledgeSearch(BaseTool):
         async with get_async_db_session() as session:
             service = KnowledgeSpaceChatService(request=None, login_user=login_user)
             service.version_repo = KnowledgeDocumentVersionRepositoryImpl(session)
-            return await retrieve_workspace_chunks(service, request)
+            return await retrieve_workspace_documents(service, request)
 
-    def _run(self, query: str, space_ids: list[int]) -> dict:
+    async def _arun(self, query: str, space_ids: list[int]):
+        hits = await self.retrieve_hits(query, space_ids)
+        if not self.return_citation_documents:
+            return workspace_chunk_payload(hits)
+        return [doc.model_copy(update={"metadata": {**doc.metadata, "knowledge_id": space_id, "access_scope": "per_user"}})
+                for space_id, doc in hits]
+
+    def _run(self, query: str, space_ids: list[int]):
         return run_async_safe(self._arun(query, space_ids), timeout=120)

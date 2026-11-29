@@ -1,4 +1,7 @@
 {
+  "assistantV2": "スマートアシスタント2.0",
+  "customAssistantV2": "カスタムスマートアシスタント2.0",
+  "assistantV2UsesTools": "1回の質問に対して、許可されたツールとスキルを複数のステップで使用できます。",
   "customAssistant": "カスタムアシスタント",
   "createAppWithNoCode": "役割とタスクを記述してノーコードでアプリを作成",
   "assistantCanUseSkillsAndTools": "アシスタントは複数のスキルとツールを使用できます",

@@ -13,11 +13,10 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import tool
-from langgraph.prebuilt import ToolNode, create_react_agent
 
+from bisheng.core.ai.agent_loop import build_workstation_loop, handle_agent_tool_error
 from bisheng.workstation.domain.services.chat_service import (
     _extract_tool_error,
-    _handle_agent_tool_error,
     _is_nested_tool_event,
 )
 
@@ -56,12 +55,14 @@ class _FakeToolCallingModel(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=msg)])
 
 
-async def test_agent_survives_tool_error():
+async def test_agent_survives_tool_error(monkeypatch):
     """A failing tool yields an error ToolMessage and the agent still finishes."""
-    tool_node = ToolNode([_boom], handle_tool_errors=_handle_agent_tool_error)
-    agent = create_react_agent(_FakeToolCallingModel(), tool_node)
+    from unittest.mock import AsyncMock
 
-    result = await agent.ainvoke({"messages": [("user", "search something")]})
+    monkeypatch.setattr("bisheng.core.ai.agent_loop.get_agent_max_iterations", AsyncMock(return_value=8))
+    agent, config = await build_workstation_loop(_FakeToolCallingModel(), [_boom], None)
+
+    result = await agent.ainvoke({"messages": [("user", "search something")]}, config=config)
     msgs = result["messages"]
 
     tool_msgs = [m for m in msgs if isinstance(m, ToolMessage)]
@@ -75,7 +76,7 @@ async def test_agent_survives_tool_error():
 
 
 def test_handle_agent_tool_error_returns_string():
-    msg = _handle_agent_tool_error(Exception("boom"))
+    msg = handle_agent_tool_error(Exception("boom"))
     assert isinstance(msg, str)
     assert "boom" in msg
 

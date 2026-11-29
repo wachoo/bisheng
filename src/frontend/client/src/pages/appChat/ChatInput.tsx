@@ -1,13 +1,15 @@
 // @ts-strict-ignore
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useRecoilState, useRecoilValue } from "recoil";
-import { ConversationComposer } from '@bisheng/chat';
+import request from '~/api/request';
+import { FLOW_TYPES } from '.';
+import { ConversationComposer, useAssistantAttachments } from '@bisheng/chat';
 import SpeechToTextComponent from "~/components/Voice/SpeechToText";
 import { useRecordingAudioLoading } from "~/components/Voice/textToSpeechStore";
 import { useVoiceModels } from "~/hooks/useVoice";
 import { useLocalize } from "~/hooks";
 import InputFiles from "./components/InputFiles";
-import { bishengConfState, currentRunningState } from "./store/atoms";
+import { bishengConfState, currentRunningState, currentChatState, chatIdState } from "./store/atoms";
 import { useAreaText } from "./useAreaText";
 import DragDropOverlay from "~/components/Chat/Input/Files/DragDropOverlay";
 import { useFileDropAndPaste } from "./useFileDropAndPaste";
@@ -15,13 +17,23 @@ import { useFileDropAndPaste } from "./useFileDropAndPaste";
 export default function ChatInput({ readOnly, v }) {
     const [bishengConfig] = useRecoilState(bishengConfState);
     const { inputDisabled, error: inputMsg, showUpload, showStop, showReRun } = useRecoilValue(currentRunningState);
-    // useAreaText
-    const { accepts, inputRef, setChatFiles, handleRestart, handleSendClick, handleStopClick } = useAreaText();
+    const chatState = useRecoilValue(currentChatState);
 
+    const localize = useLocalize();
+    const chatId = useRecoilValue(chatIdState);
+    const assistantId = chatState?.flow?.flow_type === FLOW_TYPES.ASSISTANT && chatState.flow.runtime_driver === 'workstation' ? chatState.flow.id : undefined;
+    const draft = useAssistantAttachments(assistantId ? assistantId + '/' + chatId : undefined, async (file, ocr, checkVision) => {
+        const body = new FormData();
+        body.append('file', file);
+        body.append('ocr', String(ocr));
+        body.append('check_vision', String(checkVision));
+        const response = await request.postMultiPart('/api/v1/assistant/' + assistantId + '/chat-attachments', body);
+        return response.data;
+    }, key => localize('shared:app_chat.assistantFiles.' + key));
+    const { accepts, inputRef, setChatFiles, handleRestart, handleSendClick, handleStopClick } = useAreaText(draft.restore);
     const [fileUploading, setFileUploading] = useState(false);
     const [fileCount, setFileCount] = useState(0);
     const [audioOpening] = useRecordingAudioLoading();
-    const localize = useLocalize();
     const { data: modelData } = useVoiceModels();
     const showVoice = modelData?.asr_model?.id;
 
@@ -29,7 +41,7 @@ export default function ChatInput({ readOnly, v }) {
 
     // handle drop and paste
     const { isDragging, handlePaste } = useFileDropAndPaste({
-        enabled: showUpload && !readOnly && !inputDisabled,
+        enabled: !assistantId && showUpload && !readOnly && !inputDisabled,
         onFilesReceived: (files) => {
             inputFilesRef.current?.upload(files);
         }
@@ -49,17 +61,25 @@ export default function ChatInput({ readOnly, v }) {
     }, [inputDisabled]);
 
     return <ConversationComposer inputRef={inputRef} canExecute={!readOnly} inputDisabled={inputDisabled}
-        busy={fileUploading || audioOpening} hasAttachments={fileCount > 0} showStop={showStop}
+        busy={fileUploading || audioOpening || (!!assistantId && draft.busy)} hasAttachments={fileCount > 0 || (!!assistantId && draft.hasAttachments)} showStop={showStop}
         showRestart={showReRun && !inputMsg.code && !showStop}
         labels={{ attach: localize('shared:app_chat.attach'), send: localize('shared:app_chat.send'), stop: localize('com_ui_stop'), restart: localize('com_ui_restart') }}
         placeholder={placholder} hint={bishengConfig?.dialog_tips}
-        onSend={() => { handleSendClick(); setFileCount(0); }} onStop={handleStopClick} onRestart={handleRestart}
-        onAttach={showUpload ? () => inputFilesRef.current?.openPicker() : undefined} attachmentDisabled={audioOpening}
-        onPaste={handlePaste} overlay={isDragging ? <DragDropOverlay /> : undefined}
+        onSend={() => {
+            if (assistantId && draft.hasAttachments) {
+                const question = inputRef.current?.value.trim() || localize('shared:app_chat.assistantFiles.prompt');
+                if (!draft.canSend(question)) return;
+                handleSendClick(question, draft.values);
+                draft.clear();
+            } else { handleSendClick(); setFileCount(0); }
+        }} onStop={handleStopClick} onRestart={handleRestart}
+        onAttach={assistantId ? draft.open : showUpload ? () => inputFilesRef.current?.openPicker() : undefined} attachmentDisabled={audioOpening}
+        onPaste={assistantId ? draft.onPaste : handlePaste} onDropFiles={assistantId ? draft.files : undefined}
+        overlay={isDragging ? <DragDropOverlay /> : undefined}
         voice={showVoice ? <SpeechToTextComponent disabled={inputDisabled || readOnly || showStop} onChange={text => {
             if (inputRef.current) { inputRef.current.value += text; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); }
         }} /> : undefined}
-        attachments={showUpload ? <InputFiles hideTrigger ref={inputFilesRef} v={v} showVoice={showVoice} accepts={accepts}
+        attachments={assistantId ? draft.controls : showUpload ? <InputFiles hideTrigger ref={inputFilesRef} v={v} showVoice={showVoice} accepts={accepts}
             disabled={readOnly || audioOpening || inputDisabled} size={bishengConfig?.uploaded_files_maximum_size || 50}
             onChange={files => {
                 if (files === null) { setFileUploading(true); return; }

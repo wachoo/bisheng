@@ -164,7 +164,7 @@ function EditAssistantContent() {
                     <div className="text-md font-medium leading-none p-4 shadow-sm">{t('build.assistantConfiguration')}</div>
                     <div className="flex h-[calc(100vh-120px-var(--license-banner-h,0px))]">
                         <Prompt canEdit={canEdit}></Prompt>
-                        <Setting></Setting>
+                        <Setting key={assistantState.id} />
                     </div>
                 </div>
                 <div className="w-[40%] h-full bg-[#fff] dark:bg-background-main relative">

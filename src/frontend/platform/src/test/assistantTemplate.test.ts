@@ -14,7 +14,7 @@ describe('assistant template instantiation', () => {
       id: 'source', user_id: 99, tenant_id: 3, model_name: 'source-model', knowledge_list: [4],
     }, { name: 'My assistant', desc: 'New description', url: '' }, draft);
     expect(id).toBe('new');
-    expect(api.create).toHaveBeenCalledWith('My assistant', '', '');
+    expect(api.create).toHaveBeenCalledWith('My assistant', '', '', 'legacy');
     const saved = api.save.mock.calls[0][0];
     expect(saved).toMatchObject({ id: 'new', name: 'My assistant', desc: 'New description',
       model_name: 'default-model', prompt, temperature: 0.3, guide_question: ['Question'],

@@ -20,19 +20,15 @@ function display(value: number | string | null) {
 
 export function ResearchReportDetail({
   year,
-  month,
   view,
   subjectTab,
-  cutoff,
 }: {
   year: number;
-  month: number;
   view: ReportView;
   subjectTab: boolean;
-  cutoff: string;
 }) {
   const { t } = useTranslation("researchReport");
-  const query = useResearchReport("lead", year, month);
+  const query = useResearchReport("lead", year);
   const [tab, setTab] = useState<"projects" | "subjects">(subjectTab ? "subjects" : "projects");
   if (query.isError)
     return (
@@ -76,7 +72,7 @@ export function ResearchReportDetail({
       <div className="al-panel-head">
         <h3>{t("views." + view)}</h3>
         <span className="al-caption">
-          {t(report.source === "direct" ? "asOf" : report.source === "legacy" ? "legacy" : "empty", {
+          {t(report.source, {
             year,
             month: report.source_month,
           })}
@@ -117,7 +113,7 @@ export function ResearchReportDetail({
                   <td>{t(s.ai ? "yes" : "no")}</td>
                   <td>{s.start}</td>
                   <td>{s.end || "—"}</td>
-                  <td>{t(s.end && s.end <= cutoff ? "closed" : "active")}</td>
+                  <td>{t(s.end && s.end <= report.cutoff ? "closed" : "active")}</td>
                 </tr>
               ))}
               {!subjects.length && (

@@ -17,9 +17,10 @@ from bisheng.company_board.domain.repositories import asset_context as repo
 from bisheng.company_board.domain.repositories import asset_projection, ledger, supplement
 from bisheng.company_board.domain.services import asset_context as service
 from bisheng.core.context.tenant import current_tenant_id, set_current_tenant_id
-from bisheng.knowledge.domain.models.knowledge import Knowledge
 from bisheng.database.models.assistant import Assistant
 from bisheng.database.models.audit_log import AuditLog
+from bisheng.knowledge.domain.models.knowledge import Knowledge
+from bisheng.linsight.domain.models.linsight_skill import LinsightSkill
 
 
 class AssetContextTest(unittest.IsolatedAsyncioTestCase):
@@ -27,7 +28,7 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
         self.token = set_current_tenant_id(3)
         self.engine = create_async_engine("sqlite+aiosqlite://")
         async with self.engine.begin() as db:
-            for model in (BoardLedger, BoardSupplement, Assistant, Knowledge, AuditLog):
+            for model in (BoardLedger, BoardSupplement, Assistant, Knowledge, AuditLog, LinsightSkill):
                 await db.run_sync(model.__table__.create)
 
         @asynccontextmanager
@@ -170,6 +171,7 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
     async def test_asset_http_roundtrip_without_board_menu(self):
         from fastapi import FastAPI
         from httpx import ASGITransport, AsyncClient
+
         from bisheng.common.dependencies.user_deps import UserPayload
         from bisheng.company_board.api.asset_context import router
 
@@ -197,6 +199,28 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(UnAuthorizedError):
             await service.save_asset_context(self.user, 3, self.key, self.form(topic=self.topic))
         self.assertEqual(await repo.latest_bindings(3), {})
+
+    async def test_only_the_tenant_skill_can_be_reassigned_by_a_tenant_admin(self):
+        async with self.session() as db:
+            db.add(LinsightSkill(id=27, tenant_id=3, name="standards", description="采购标准", object_path="test"))
+            db.add(LinsightSkill(id=28, tenant_id=3, name="personal", description="个人", object_path="test", owner_user_id=17))
+            await db.commit()
+
+        with patch.object(service, "check_tenant_admin", new_callable=AsyncMock) as check_admin:
+            check_admin.return_value = False
+            with self.assertRaises(UnAuthorizedError):
+                await service.save_asset_context(self.user, 3, "skill:27", self.form(topic=self.topic))
+            check_admin.return_value = True
+            self.assertEqual(
+                await service.save_asset_context(self.user, 3, "skill:27", self.form(topic=self.topic)),
+                {"revision": 1},
+            )
+            context = await service.read_asset_context(self.user, 3, "skill:27", self.day.year)
+            self.assertEqual(context["topic"], self.topic)
+            with self.assertRaises(UnAuthorizedError):
+                await service.save_asset_context(self.user, 3, "skill:28", self.form(topic=self.topic))
+            with self.assertRaises(UnAuthorizedError):
+                await service.save_asset_context(self.user, 4, "skill:27", self.form(topic=self.topic))
 
     def test_case_revisions_do_not_move_usage_and_switch_closes_the_previous_scene(self):
         import json

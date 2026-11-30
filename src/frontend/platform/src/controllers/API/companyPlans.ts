@@ -5,7 +5,7 @@ export interface PlanItem {
   kind: PlanKind;
   id: string;
   name: string;
-  version: string;
+  version: string | null;
   is_featured?: boolean;
   topic_id?: string;
   department_id?: number | null;
@@ -28,7 +28,7 @@ export interface PlanData {
   assets: { id: string; kind: string; name: string }[];
   departments: { id: number; name: string }[];
   knowledge_progress: { id: string; completed: number }[];
-  default_topic: string;
+  default_topic: string | null;
 }
 interface ItemInput {
   id: string | null;

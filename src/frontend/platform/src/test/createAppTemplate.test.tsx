@@ -49,8 +49,8 @@ it.each([
     renderModal(driver, templateId);
     if (templateId) await screen.findByDisplayValue('Shared-fixed');
     else fireEvent.change(screen.getByRole('textbox', { name: /build_assistantName/ }), { target: { value: 'Blank' } });
-    fireEvent.click(screen.getByRole('button', { expanded: false }));
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'research' } });
+    fireEvent.click(await screen.findByRole('combobox', { name: 'assetContext.topic' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Research' }));
     const submit = screen.getByRole('button', { name: 'create' });
     fireEvent.click(submit);
     await screen.findByRole('alert');
@@ -64,6 +64,28 @@ it.each([
         '/api/v1/company-boards/asset-context/assistant%3Acreated',
         { year: 2026, topic: 'research', revision: 0 },
     ]));
+});
+
+it('changes the topic of a published workflow that cannot save changes to its details', async () => {
+    api.board.get.mockResolvedValue({
+        year: 2026, default_topic: 'general', topic: 'general', revision: 4, categories: [],
+        topics: [{ id: 'general', name: 'General' }, { id: 'research', name: 'Research' }],
+    });
+    api.board.put.mockResolvedValue({ revision: 5 });
+    const onSave = vi.fn().mockRejectedValue(new Error('Workflow is online'));
+    const ref = createRef<ComponentRef<typeof CreateApp>>();
+    render(<CreateApp ref={ref} onSave={onSave} />);
+    act(() => { ref.current!.edit(AppType.FLOW, { id: 'existing', name: 'Workflow', description: '', logo: '' }); });
+    const topic = await screen.findByRole('combobox', { name: 'assetContext.topic' });
+    expect(topic).toHaveTextContent('General');
+    fireEvent.click(topic);
+    fireEvent.click(await screen.findByRole('option', { name: 'Research' }));
+    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.board.put).toHaveBeenCalledWith('/api/v1/company-boards/asset-context/flow%3Aexisting', {
+        year: 2026, revision: 4, topic: 'research',
+    });
+    expect(onSave).not.toHaveBeenCalled();
 });
 
 it.each(['legacy', 'workstation'] as const)('creates a %s assistant from the same template regardless of the source driver', async driver => {

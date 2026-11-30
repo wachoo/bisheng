@@ -53,7 +53,6 @@ class ResearchSubject(BaseModel):
 class ResearchReportInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     year: int = Field(ge=2000, le=2100)
-    month: int = Field(ge=1, le=12)
     revision: int = Field(ge=0)
     metrics: ReportMetrics
     subjects: list[ResearchSubject] = Field(max_length=5000)

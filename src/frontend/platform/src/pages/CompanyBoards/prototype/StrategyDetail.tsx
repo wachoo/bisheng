@@ -175,6 +175,11 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
   const top = (id: string | null) => topics.find((t) => t.id === id)?.name || "—";
   const asset = (id: string | null) => data.assets.find((a) => a.id === id);
   const assetName = (id: string | null) => asset(id)?.name || id || "—";
+  const releaseTopicName = (release: (typeof workers)[number]) => {
+    const assigned = asset(release.asset_key)?.topic_id;
+    const historical = () => scenes.find(scene => scene.id === release.parent_id)?.parent_id ?? null;
+    return top(assigned === undefined ? historical() : assigned);
+  };
   const kindLabel = (id: string | null) => kinds.find((k) => k.kind === asset(id)?.kind)?.label || "—";
   const topicSelect = (
     <Options
@@ -273,7 +278,7 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
       </Panel>
     );
   if (isReportView(route))
-    return <ResearchReportDetail year={data.year} month={Number(period.slice(5, 7))} view={route} subjectTab={arg === "subject"} cutoff={data.cutoff} />;
+    return <ResearchReportDetail year={data.year} view={route} subjectTab={arg === "subject"} />;
   if (route === "case") {
     const c = registers.find((r) => r.kind === "case" && r.id === arg && r.date <= data.cutoff);
     if (!c) return <Panel name="专题代表案例">当前期间未登记该案例</Panel>;
@@ -622,7 +627,7 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
       (r) =>
         (route === "annual" || Number(r.effective_date?.slice(5, 7)) === Number(arg)) &&
         (department === "all" || String(r.department_id) === department) &&
-        match(assetName(r.asset_key), dept(r.department_id)),
+        match(assetName(r.asset_key), dept(r.department_id), releaseTopicName(r)),
     );
     return (
       <>
@@ -641,28 +646,10 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
               kindLabel(r.asset_key),
               dept(r.department_id),
               r.effective_date,
-              top(scenes.find((s) => s.id === r.parent_id)?.parent_id || null),
+              releaseTopicName(r),
             ])}
           />
         </Panel>
-        {route === "annual" && (
-          <Panel name="按投产月份查看">
-            {Array.from({ length: Number(period.slice(5, 7)) }, (_, i) => (
-              <span key={i}>
-                {link(
-                  "strategy:month:" + (i + 1),
-                  i + 1 + " 月新增数字员工",
-                  i +
-                    1 +
-                    "月 · " +
-                    workers.filter((w) => Number(w.effective_date?.slice(5, 7)) === i + 1).length +
-                    " 位",
-                )}
-                　
-              </span>
-            ))}
-          </Panel>
-        )}
       </>
     );
   }

@@ -26,16 +26,18 @@ import { useNavigate } from "react-router-dom";
 import { assistantRoleExample } from "./assistant/editAssistant/roleExample";
 import { instantiateAssistantTemplate, type AssistantTemplateDraft } from './assistantTemplate';
 
-type ModalProps = {};
+interface ModalProps {
+    onSave?: (details: { name: string; description: string; logo: string; viewUrl?: string }) => void | Promise<void>;
+}
 type ModalRef = {
     open: (type: AppType, tempId?: number, driver?: AssistantRuntimeDriver) => void;
-    edit: (type: string, appId: string) => void;
+    edit: (type: AppType, asset: { id: string; name: string; description?: string; logo?: string }) => void;
 };
 
 const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
     ({ onSave, loca }, ref) => {
         const [open, setOpen] = useState(false);
-        const [formData, setFormData] = useState({
+        const [formData, setFormData] = useState<{ url: string; name: string; desc: string; viewUrl?: string }>({
             url: '',
             name: '',
             desc: '',
@@ -48,6 +50,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
         const generation = useRef(0);
         const assistantDraft = useRef<AssistantTemplateDraft>({});
         const assetContext = useRef<AssetContextHandle>(null);
+        const initialEditForm = useRef(formData);
         const submitting = useRef(false);
         const { t } = useTranslation('flow');
         const { appConfig } = useContext(locationContext);
@@ -79,16 +82,18 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
                 setOpen(true);
                 setAppId('');
             },
-            edit(type: AppType, flow: any) {
+            edit(type, asset) {
                 ++generation.current;
                 assistantDraft.current = {};
                 setType(type);
                 setIsEditMode(true);
-                fetchDetails(type, flow);
+                const details = { url: asset.logo ?? '', name: asset.name, desc: asset.description ?? '' };
+                initialEditForm.current = details;
+                setFormData(details);
                 setErrors({});
                 setOpen(true);
                 tempDataRef.current = null;
-                setAppId(flow.id);
+                setAppId(asset.id);
             },
         }));
 
@@ -125,14 +130,6 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
                 if (request === generation.current) setTemplateLoading(false);
             }
         }
-
-        const fetchDetails = async (type: AppType, flow: any) => {
-            setFormData({
-                url: flow.logo,
-                name: flow.name,
-                desc: flow.description,
-            });
-        };
 
         const validateField = (name: string, value: string) => {
             switch (name) {
@@ -184,13 +181,19 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
             const request = generation.current;
             try {
             if (isEditMode) {
+                const initial = initialEditForm.current;
+                const detailsChanged = formData.name !== initial.name || formData.desc !== initial.desc ||
+                    formData.url !== initial.url || formData.viewUrl !== initial.viewUrl;
                 await assetContext.current.persist(appType === AppType.ASSISTANT ? "assistant" : "flow", async () => {
-                    await onSave({
-                    name: formData.name,
-                    description: formData.desc,
-                    logo: formData.url,
-                    viewUrl: formData.viewUrl,
-                    });
+                    if (detailsChanged) {
+                        await onSave?.({
+                            name: formData.name,
+                            description: formData.desc,
+                            logo: formData.url,
+                            viewUrl: formData.viewUrl,
+                        });
+                        initialEditForm.current = formData;
+                    }
                     return appId;
                 });
                 setOpen(false);
@@ -312,8 +315,8 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
                             <Textarea id="desc" name="desc" placeholder={appType === AppType.ASSISTANT ? assistantRoleExample() : t('enterWorkflowDescription')} maxLength={1000} value={formData.desc} onChange={handleChange} textareaClassName={"mt-3 min-h-32 pt-3"} showCount />
                             {errors.desc && <p className="bisheng-tip mt-1">{errors.desc}</p>}
                         </div>
+                        <AssetContextFields ref={assetContext} assetKey={isEditMode ? (appType === AppType.ASSISTANT ? "assistant:" : "flow:") + appId : undefined} />
                     </div>
-                    <AssetContextFields ref={assetContext} assetKey={isEditMode ? (appType === AppType.ASSISTANT ? "assistant:" : "flow:") + appId : undefined} />
                     {/* Workflow Security Review */}
                     <div className={isEditMode ? '' : 'hidden'}>
                         {appConfig.isPro && <Accordion type="multiple" className="w-full">

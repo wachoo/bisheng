@@ -14,7 +14,7 @@ router = APIRouter()
 async def get_research_report(
     board: Literal["lead", "manage"],
     year: int = Query(ge=2000, le=2100),
-    month: int = Query(ge=1, le=12),
+    month: int | None = Query(default=None, ge=1, le=12),
     user: UserPayload = Depends(UserPayload.get_login_user),
 ):
     return resp_200(await read_report(user, board, year, month))

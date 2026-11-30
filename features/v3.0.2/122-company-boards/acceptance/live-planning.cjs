@@ -110,14 +110,14 @@ async function main() {
       console.log("场景", saved.name, saved.id, saved.department_id, saved.support_department_ids, saved.completed_date);
     }
     const path = root + "/research-report";
-    const read = board => api(path + "?board=" + board + "&year=" + year + "&month=" + month);
+    const read = board => api(path + "?board=" + board + "&year=" + year);
     const report = await read("manage");
     const subject = "物资采购合同条款结构化识别";
     const subjectId = "7ec78b17-26e8-45bd-a2ea-2b04ff961126";
     if (report.source === "empty" && !report.subjects.length) {
       const metrics = {projects:3, ai_projects:2, active_ai_projects:1, budget:24, spending:2, outstanding:3,
         valued_scenes:1, labor_value:2, direct_savings:1, equivalent_days:3, equivalent_value:0.24};
-      await api(path, {year,month,revision:report.revision,metrics,subjects:[{
+      await api(path, {year,revision:report.revision,metrics,subjects:[{
         id:subjectId,name:subject,project:topics[0][0],ai:true,start:day}]});
     }
     const published = await read("lead");
@@ -126,7 +126,7 @@ async function main() {
       assert.equal(Number(published.metrics.ai_projects),2);
       console.log("科研经营看板",published.metrics,published.subjects.length);
     } else {
-      console.log("月份已有其他报表，保留现有数据。");
+      console.log("该年度已有报表数据，保留现有数据。");
     }
   } finally { await ctx.dispose(); }
 }

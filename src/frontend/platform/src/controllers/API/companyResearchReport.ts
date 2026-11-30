@@ -22,13 +22,13 @@ export interface ResearchSubject {
 
 export interface ResearchReportInput {
   year: number;
-  month: number;
   revision: number;
   metrics: ResearchMetrics;
   subjects: ResearchSubject[];
 }
 export interface ResearchReport extends ResearchReportInput {
-  source: "empty" | "legacy" | "direct";
+  source: "empty" | "legacy" | "monthly" | "annual";
+  cutoff: string;
   source_month: number | null;
   history: {
     month: number;
@@ -39,11 +39,11 @@ export interface ResearchReport extends ResearchReportInput {
 
 const endpoint = "/api/v1/company-boards/research-report";
 
-export function useResearchReport(board: "lead" | "manage", year: number, month: number, enabled = true) {
+export function useResearchReport(board: "lead" | "manage", year: number, enabled = true) {
   const { user } = useContext(userContext);
   return useQuery({
-    queryKey: ["company-boards", "research-report", user?.tenant_id, user?.user_id, board, year, month],
-    queryFn: () => request.get<unknown, ResearchReport>(endpoint, { params: { board, year, month } }),
+    queryKey: ["company-boards", "research-report", user?.tenant_id, user?.user_id, board, year],
+    queryFn: () => request.get<unknown, ResearchReport>(endpoint, { params: { board, year } }),
     enabled,
   });
 }

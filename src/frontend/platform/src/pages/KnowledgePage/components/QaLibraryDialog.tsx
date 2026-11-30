@@ -27,6 +27,7 @@ export function QaLibraryDialog({ datalist, open, onOpenChange, onLoadEnd, mode 
     const { t } = useTranslation('knowledge')
     const { user } = useContext(userContext)
     const assetContext = useRef<AssetContextHandle>(null);
+    const savedDetails = useRef<{ name: string; description: string; modelId: string | number } | null>(null);
     const expectedTenant = useRef<number | null>(null)
     const wasOpen = useRef(false)
     useEffect(() => {
@@ -77,6 +78,7 @@ export function QaLibraryDialog({ datalist, open, onOpenChange, onLoadEnd, mode 
 
     useEffect(() => {
         if (!open) {
+            savedDetails.current = null;
             setModelId('');
             setIsSubmitting(false);
             setIsModelChanged(false);
@@ -91,6 +93,10 @@ export function QaLibraryDialog({ datalist, open, onOpenChange, onLoadEnd, mode 
         }
         const name = nameRef.current!.value || '';
         let desc = descRef.current!.value || '';
+        const details = { name, description: desc, modelId };
+        const previous = savedDetails.current;
+        const detailsChanged = !currentLib || name !== (previous?.name ?? currentLib.name) ||
+            desc !== (previous?.description ?? currentLib.description ?? '') || modelId !== (previous?.modelId ?? currentLib.model ?? '');
 
         const defaultDescPrefix = t('defaultDescPrefix');
         const defaultDescSuffix = t('defaultDescSuffix');
@@ -141,13 +147,16 @@ export function QaLibraryDialog({ datalist, open, onOpenChange, onLoadEnd, mode 
 
             } else {
                 await assetContext.current!.persist("knowledge", async () => {
-                    await updateKnowledge({
-                    model_id: modelId,
-                    model_type: "embedding",
-                    knowledge_id: currentLib!.id,
-                    knowledge_name: name,
-                    description: desc
-                    });
+                    if (detailsChanged) {
+                        await updateKnowledge({
+                            model_id: modelId,
+                            model_type: "embedding",
+                            knowledge_id: currentLib!.id,
+                            knowledge_name: name,
+                            description: desc
+                        });
+                        savedDetails.current = details;
+                    }
                     return currentLib!.id;
                 });
                 notification.open({ type: "success", description: String(t('updateSuccess') ?? '') });
@@ -223,7 +232,7 @@ export function QaLibraryDialog({ datalist, open, onOpenChange, onLoadEnd, mode 
                 </div>
                 <AssetContextFields knowledge ref={assetContext} assetKey={mode === "edit" && currentLib ? "knowledge:" + currentLib.id : undefined} />
                 <DialogFooter>
-                    <DialogClose>
+                    <DialogClose asChild>
                         <Button variant="outlined" color="default">{t('cancel')}</Button>
                     </DialogClose>
                     {mode === 'create' ? (

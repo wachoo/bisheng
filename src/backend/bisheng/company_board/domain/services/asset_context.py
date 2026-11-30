@@ -14,7 +14,6 @@ from bisheng.company_board.domain.repositories.asset_context import (
     effective_topic,
     latest_bindings,
     legacy_assignments,
-    options_from_rows,
     write_binding,
 )
 from bisheng.company_board.domain.repositories.catalog import load_catalog
@@ -51,8 +50,9 @@ async def category_options(tenant, year):
 
 
 async def options(tenant, year):
-    result = options_from_rows(tenant, year, await list_ledger(tenant, year))
+    result = await binding_options(tenant, year, await list_ledger(tenant, year))
     result.pop("scenes", None)
+    result.pop("deleted")
     result["categories"] = await category_options(tenant, year)
     return result
 
@@ -105,7 +105,7 @@ async def attach_asset_topics(tenant, year, cutoff, assets, rows):
         asset["topic_id"] = ident
         if asset["kind"] == "knowledge" and key in by_key:
             asset["knowledge_category_id"] = json.loads(by_key[key].payload).get("knowledge_category_id")
-        if ident not in known:
+        if ident is not None and ident not in known:
             rows.append(
                 {
                     "kind": "topic",
@@ -149,7 +149,7 @@ async def read_asset_context(user, tenant, key, year):
     binding = (await latest_bindings(tenant, key=key)).get(key)
     prior = {} if binding else await legacy_context(tenant, key, year, plan)
     topic, name = (prior["topic"], prior["topic_name"]) if prior else effective_topic(binding, opts)
-    if all(t["id"] != topic for t in opts["topics"]):
+    if topic is not None and all(t["id"] != topic for t in opts["topics"]):
         opts["topics"].append({"id": topic, "name": name})
     meta = json.loads(binding.payload) if binding else {}
     if key.startswith("knowledge:") and "knowledge_category_id" not in meta:
@@ -190,7 +190,7 @@ async def save_asset_context(user, tenant, key, data):
         old_topic, old_name = prior["topic"], prior["topic_name"]
     if (old or prior) and old_topic == topic:
         name = name or old_name
-    if not name:
+    if topic is not None and not name:
         raise BoardLedgerInvalidError(msg="请选择当前年度中已有的专题")
     category_id = str(data.knowledge_category_id) if data.knowledge_category_id else None
     if category_id and not key.startswith("knowledge:"):
@@ -211,6 +211,6 @@ async def save_asset_context(user, tenant, key, data):
         payload.pop("knowledge_category_name", None)
     if old_topic != topic:
         payload["scenes"] = []
-    payload.update(topic=topic, topic_name=name)
+    payload.update(topic=topic, topic_name=name or "")
     revision = await write_binding(tenant, key, user.user_id, data.revision, day, payload)
     return {"revision": revision}

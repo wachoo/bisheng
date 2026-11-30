@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { EmptyStateIllustration, StateView } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
+import { useTranslation } from "react-i18next";
 import "./leaderViews.css";
 import { useResearchReport } from "@/controllers/API/companyResearchReport";
 import type { BoardAsset } from "@/controllers/API/companyBoards";
@@ -19,9 +20,11 @@ function valuation(metrics: ReturnType<typeof aggregation>, registers: Prototype
   let hours = 0,
     value = 0;
   for (const output of metrics.outputs) {
+    const outputDay = output.output_day;
+    if (outputDay === null) return { hours: null, value: null };
     const valid = rates.filter(
       (r) =>
-        r.date <= output.output_day &&
+        r.date <= outputDay &&
         r.fields.category === output.output_category &&
         r.fields.unit === output.kind,
     );
@@ -347,11 +350,6 @@ export default function Impact(props: PrototypeViewProps) {
                     <div data-alert={!!m.abnormal}>
                       <strong>{fmt(m.abnormal)}</strong>
                       <span>{t("异常资产")}</span>
-                      {!!m.unknown && (
-                        <small className="al-caption">
-                          {t("未监测")} {m.unknown}
-                        </small>
-                      )}
                     </div>
                   </div>
                 </button>
@@ -429,6 +427,7 @@ export function ImpactDetail(props: PrototypeDetailProps) {
   const { target, data, open, period } = props;
   const t = useText(),
     query = useBoardTrends(data, props.board);
+  const { t: researchText } = useTranslation("researchReport");
   const [mode, setMode] = useState(() =>
       target.startsWith("labor") && new URLSearchParams(window.location.search).get("laborMode") === "equiv"
         ? "equiv"
@@ -444,7 +443,7 @@ export function ImpactDetail(props: PrototypeDetailProps) {
   const maxMonth = data.month || 12;
   const selected = scope === "year" ? 0 : Number(scope) || maxMonth;
   const needEquivalent = route === "labor" && mode === "equiv";
-  const report = useResearchReport("lead", data.year, selected || maxMonth, needEquivalent);
+  const report = useResearchReport("lead", data.year, needEquivalent);
   const series = query.data,
     point = selected ? series?.months[selected - 1] : series?.year,
     totals = aggregation(point);
@@ -541,12 +540,19 @@ export function ImpactDetail(props: PrototypeDetailProps) {
       unit = t(days ? "工作日" : "小时");
     const val = (m: ReturnType<typeof aggregation>) =>
       estimate ? valuation(m, props.registers).hours : m.hours === null ? null : days ? m.hours / 8 : m.hours;
-    const direct = estimate && report.data?.source === "direct" ? report.data : null;
+    const annual = estimate && report.data &&
+      (report.data.source === "annual" || report.data.source === "monthly") ? report.data : null;
+    const history = estimate ? report.data?.history ?? [] : [];
+    const hasHistory = history.length > 0;
+    const historical = history.find((entry) => entry.month === selected);
+    const direct = selected ? historical : annual?.metrics;
     const legacy = valuation(totals, props.registers);
     const asNumber = (v: string | number | null | undefined) => v == null ? null : Number(v);
-    const equivalentDays = direct ? asNumber(direct.metrics.equivalent_days) : legacy.hours === null ? null : legacy.hours / 8;
-    const equivalentValue = direct ? asNumber(direct.metrics.equivalent_value) : legacy.value === null ? null : legacy.value / 10000;
-    const sourceNote = direct ? t("科研与经营") + " · " + data.year + "-" + String(direct.source_month).padStart(2, "0") : t("等效人工工作量");
+    const equivalentDays = direct ? asNumber(direct.equivalent_days) : legacy.hours === null ? null : legacy.hours / 8;
+    const equivalentValue = direct ? asNumber(direct.equivalent_value) : legacy.value === null ? null : legacy.value / 10000;
+    const sourceNote = historical
+      ? researchText("monthly", { year: data.year, month: historical.month })
+      : annual && researchText(annual.source, { year: data.year, month: annual.source_month });
 
     const modeText = t(estimate ? "等效人工工作量" : days ? "作业工作日" : "实际执行工时");
     return (
@@ -571,10 +577,10 @@ export function ImpactDetail(props: PrototypeDetailProps) {
         </div>
         <div className="al-stats">
           <Metric
-            name={t(direct ? "截至所选月年累计" : selected ? "所选月累计" : "年度累计")}
+            name={t(historical ? "截至所选月年累计" : selected ? "所选月累计" : "年度累计")}
             value={fmt(direct ? equivalentDays === null ? null : equivalentDays * 8 : val(totals))}
             unit={unit}
-            note={direct ? sourceNote : modeText}
+            note={direct && sourceNote ? sourceNote : modeText}
           />
           {estimate ? (
             <>
@@ -588,7 +594,7 @@ export function ImpactDetail(props: PrototypeDetailProps) {
                 name={t("等效工作量价值")}
                 value={fmt(equivalentValue)}
                 unit={t("万元")}
-                note={direct ? sourceNote : t("按交付日生效参数估算")}
+                note={direct && sourceNote ? sourceNote : t("按交付日生效参数估算")}
               />
             </>
           ) : (
@@ -607,22 +613,22 @@ export function ImpactDetail(props: PrototypeDetailProps) {
             to={"deliveries:" + (selected || "year")}
           />
         </div>
-        <Panel title={t(direct ? "截至各月累计等效工时" : estimate ? "月度等效工作量（估算）" : "月度作业趋势")}>
+        <Panel title={hasHistory ? researchText("historyTrend") : t(estimate ? "月度等效工作量（估算）" : "月度作业趋势")}>
           <Chart
             name={modeText}
             unit={unit}
             period={period}
             cutoff={data.cutoff}
             selected={selected}
-            values={direct ? months.map((_, i) => {
-              const days = asNumber(direct.history?.find((entry) => entry.month === i + 1)?.equivalent_days);
+            values={hasHistory ? months.map((_, i) => {
+              const days = asNumber(history.find((entry) => entry.month === i + 1)?.equivalent_days);
               return days === null ? null : days * 8;
             }) : months.map((m) => val(m))}
           />
         </Panel>
         <div className="al-info">
-          {t(
-            direct ? "年度累计值按填报月份展示，每人天按 8 小时折算。" : estimate
+          {hasHistory ? researchText("historyExplanation") : t(
+            estimate
               ? "按交付日匹配成果类别、文件或版本单位、折算工时与小时单价。缺少分类或有效参数时暂缺估值。"
               : "成功和失败任务均累计主动工作时间，扣除排队、暂停、人工等待和纯工具等待。每个工作日按 8 小时折算。",
           )}

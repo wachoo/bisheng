@@ -1,10 +1,8 @@
 import { createUuid } from "@/util/uuid";
-import { Button, Checkbox, Input, Select } from "@bisheng/ui";
+import { Button, Checkbox, Input } from "@bisheng/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useSelectLabels } from "@/components/bs-comp/formFields/useSelectLabels";
 import {
   metricGroups,
   saveResearchReport,
@@ -48,8 +46,6 @@ function ReportEditor({ report, onSaved }: { report: ResearchReport; onSaved: ()
       onSaved();
     },
   });
-  const current = currentBoardMonth();
-  const through = new Date(Date.UTC(report.year, report.month, 0)).toISOString().slice(0, 10);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const total = countValue(metrics.projects),
@@ -65,14 +61,14 @@ function ReportEditor({ report, onSaved }: { report: ResearchReport; onSaved: ()
                 !s.project.trim() ||
                 !s.start ||
                 (s.end && s.end < s.start) ||
-                s.start > through ||
+                s.start > report.cutoff ||
                 (s.end && s.end < report.year + "-01-01"),
             )
           ? "invalidSubject"
           : "";
     setError(errorKey);
     if (errorKey) return;
-    mutation.mutate({ year: report.year, month: report.month, revision: report.revision, metrics, subjects });
+    mutation.mutate({ year: report.year, revision: report.revision, metrics, subjects });
   }
   return (
     <form onSubmit={submit} className="space-y-5">
@@ -143,13 +139,7 @@ function ReportEditor({ report, onSaved }: { report: ResearchReport; onSaved: ()
                   required={k !== "end"}
                   type={k === "start" || k === "end" ? "date" : "text"}
                   maxLength={160}
-                  max={
-                    k === "start"
-                      ? current === through.slice(0, 7)
-                        ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date())
-                        : through
-                      : undefined
-                  }
+                  max={k === "start" ? report.cutoff : undefined}
                   min={k === "end" ? row.start || undefined : undefined}
                   value={row[k] ?? ""}
                   onChange={(e) =>
@@ -202,7 +192,7 @@ function ReportEditor({ report, onSaved }: { report: ResearchReport; onSaved: ()
         color="primary"
         variant="solid"
         loading={mutation.isLoading}
-        disabled={mutation.isLoading || (!dirty && report.source_month === report.month)}
+        disabled={mutation.isLoading || (!dirty && report.source === "annual")}
       >
         {t("save")}
       </Button>
@@ -212,58 +202,32 @@ function ReportEditor({ report, onSaved }: { report: ResearchReport; onSaved: ()
 
 export function ResearchOperationsForm({ year }: { year: number }) {
   const { t } = useTranslation("researchReport");
-  const labels = useSelectLabels();
-  const [thisYear, thisMonth] = currentBoardMonth().split("-").map(Number);
-  const lastMonth = year === thisYear ? thisMonth : 12;
-  const [params, setParams] = useSearchParams();
-  const requested = Number(params.get("month"));
-  const month =
-    Number.isInteger(requested) && requested >= 1 && requested <= lastMonth ? requested : lastMonth;
-  const [saved, setSaved] = useState("");
-  const report = useResearchReport("manage", year, month, year <= thisYear);
+  const thisYear = Number(currentBoardMonth().slice(0, 4));
+  const [saved, setSaved] = useState(false);
+  const report = useResearchReport("manage", year, year <= thisYear);
   if (year > thisYear) return <p className="text-sm text-text-2">{t("futureYear")}</p>;
   return (
     <section className="cb-panel space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <label htmlFor="research-month">{t("month")}</label>
-        <Select
-          {...labels}
-          id="research-month"
-          className="w-28"
-          value={String(month)}
-          options={Array.from({ length: lastMonth }, (_, i) => ({
-            value: String(i + 1),
-            label: t("monthName", { month: i + 1 }),
-          }))}
-          onChange={(v) => {
-            if (v === null) return;
-            setSaved("");
-            const next = new URLSearchParams(params);
-            next.set("month", String(v));
-            setParams(next);
-          }}
-        />
-        {report.data && (
-          <p className="text-sm text-text-2">
-            {t(
-              report.data.source === "direct" ? "asOf" : report.data.source === "legacy" ? "legacy" : "empty",
-              { year, month: report.data.source_month },
-            )}
-          </p>
-        )}
-      </div>
+      {report.data && (
+        <p className="text-sm text-text-2">
+          {t(report.data.source === "monthly" ? "draftFromMonth" : report.data.source, {
+            year,
+            month: report.data.source_month,
+          })}
+        </p>
+      )}
       {report.isError ? (
         <Button onClick={() => void report.refetch()}>{t("retry")}</Button>
       ) : report.data ? (
         <ReportEditor
-          key={[year, month, report.data.revision].join("-")}
+          key={report.data.revision}
           report={report.data}
-          onSaved={() => setSaved(year + "-" + month)}
+          onSaved={() => setSaved(true)}
         />
       ) : (
         <p role="status">{t("loading")}</p>
       )}
-      {saved === year + "-" + month && (
+      {saved && (
         <p role="status" className="text-sm text-text-2">
           {t("saved")}
         </p>

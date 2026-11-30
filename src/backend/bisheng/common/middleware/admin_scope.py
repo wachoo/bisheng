@@ -27,6 +27,8 @@ from bisheng.utils.http_middleware import (
     _extract_http_access_token,
 )
 
+_ASSET_CONTEXT = "/api/v1/company-boards/asset-context"
+
 MANAGEMENT_API_PREFIXES: tuple[str, ...] = (
     "/api/v1/skill/template",
     "/api/v1/llm",
@@ -49,6 +51,7 @@ MANAGEMENT_API_PREFIXES: tuple[str, ...] = (
     "/api/v1/flows",
     "/api/v1/assistant",
     "/api/v1/apps",
+    _ASSET_CONTEXT,
     "/api/v1/approval/admin",
     "/api/v1/audit",
     "/api/v1/app-runtime-audit",
@@ -79,6 +82,7 @@ _EXPECTED_SCOPE_WRITES = (
     (frozenset({"PUT", "DELETE"}), r"/api/v1/workflow/versions/[^/]+"),
     (frozenset({"DELETE"}), r"/api/v1/flows/[^/]+"),
     (frozenset({"POST", "PUT"}), r"/api/v1/assistant"),
+    (frozenset({"PUT"}), _ASSET_CONTEXT + r"/[^/]+"),
     (frozenset({"POST"}), r"/api/v1/assistant/(?:delete|status|flow|tool)"),
     # Bare /knowledge/upload only stages a temporary file for shared chat/workflow callers.
     (frozenset({"POST"}), r"/api/v1/knowledge/(?:create|copy|qa/copy|upload/[^/]+|tags|file/tags(?:/batch)?)"),
@@ -133,10 +137,14 @@ class AdminScopeMiddleware(BaseHTTPMiddleware):
         try:
             is_super = await _check_is_global_super(user_id)
             scope = await resolve_management_scope(user_id, is_super=is_super, for_write=writing)
-            if writing:
-                require_expected_management_tenant(request.headers.get("X-Management-Tenant"), scope)
             old_header = request.headers.get("X-Service-Account-Tenant")
             new_header = request.headers.get("X-Management-Tenant")
+            # Older same-tenant asset editors did not send a tenant snapshot.
+            legacy_own_asset_write = (
+                path.startswith(_ASSET_CONTEXT + "/") and scope.source == "own" and new_header is None
+            )
+            if writing and not legacy_own_asset_write:
+                require_expected_management_tenant(new_header, scope)
             if path.startswith("/api/v1/service-accounts") and new_header is not None:
                 if (old_header is not None and new_header != old_header) or new_header != str(scope.tenant_id):
                     raise ServiceAccountManagementScopeChangedError()

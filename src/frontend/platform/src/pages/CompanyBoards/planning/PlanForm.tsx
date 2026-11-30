@@ -67,14 +67,13 @@ function PlanSheet({ year, kind }: Props) {
   const annual = kind === "annual";
 
   const addTopic = () => setEditing({ kind: "topic" });
-  const toggleStar = (row?: PlanItem) => {
-    const pressed = !!row?.is_featured;
-    const name = row?.name ?? t("defaultTopicName");
-    const label = t(pressed ? "unfeature" : "feature", { name });
+  const toggleStar = (row: PlanItem) => {
+    const pressed = !!row.is_featured;
+    const label = t(pressed ? "unfeature" : "feature", { name: row.name });
     return <button type="button" aria-label={label} title={label} aria-pressed={pressed}
       disabled={action.isLoading} className={`inline-flex h-8 w-8 items-center justify-center rounded text-xl hover:bg-gray-100 ${pressed ? "text-amber-500" : "text-gray-500"}`}
-      onClick={() => action.mutate({kind:"topic", id:row?.id ?? null, name:row?.name ?? "AI先锋行动",
-        version:row?.version ?? null, is_featured:!pressed})}>{pressed ? "★" : "☆"}</button>;
+      onClick={() => action.mutate({kind:"topic", id:row.id, name:row.name,
+        version:row.version, is_featured:!pressed})}>{pressed ? "★" : "☆"}</button>;
   };
   const dependentScenes = scenes.filter(row => row.topic_id === removing?.id);
 
@@ -172,12 +171,6 @@ function PlanSheet({ year, kind }: Props) {
             </Button>
           )}
         </div>
-        {annual && !topics.some(r => r.id === data.default_topic) && (
-          <section className="plan-topic">
-            <div className="flex items-center gap-1">{toggleStar()}<h3>{t("defaultTopicName")}</h3></div>
-            <TopicRepresentativeEditor year={year} topicId={data.default_topic} />
-          </section>
-        )}
         {annual ? (
           topics.length ? (
             topics.map((topic) => {
@@ -192,12 +185,10 @@ function PlanSheet({ year, kind }: Props) {
                       </span>
                     </div>
                     <div className="plan-actions">
-                      {topic.id === data.default_topic ? <span title={t("defaultHint")} tabIndex={0}>
-                        <Button disabled variant="text">{t("removeTopic")}</Button>
-                      </span> : <Button variant="text"
+                      <Button variant="text"
                         aria-label={t("removeNamed", {name:topic.name})} onClick={() => setRemoving(topic)}>
                         {t("removeTopic")}
-                      </Button>}
+                      </Button>
                       <Button variant="text" onClick={() => setEditing({ kind: "topic", item: topic })}>
                         {t("editTopic")}
                       </Button>
@@ -227,7 +218,9 @@ function PlanSheet({ year, kind }: Props) {
           })}>{t("removeTopic")}</Button>}</>}>
         {dependentScenes.length ? <><p>{t("moveScenesFirst")}</p>{dependentScenes.map(row =>
           <Button key={row.id} variant="text" onClick={() => {setRemoving(null); setEditing({kind:"scene", item:row});}}>
-            {t("editNamed", {name:row.name})}</Button>)}</> : <p>{t("removeHint")}</p>}
+            {t("editNamed", {name:row.name})}</Button>)}</> : (
+          <p>{t(data.default_topic && data.default_topic !== removing.id ? "removeHint" : "removeUnassignedHint")}</p>
+        )}
       </Modal>}
     </div>
   );

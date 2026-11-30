@@ -82,7 +82,7 @@ def project(bindings, options, by_key, records, kinds, history):
                     }
                 )
         scenes = payload["scenes"]
-        if payload["case_name"] and (not kinds or "case" in kinds):
+        if topic is not None and payload["case_name"] and (not kinds or "case" in kinds):
             result.append(
                 {
                     **base,

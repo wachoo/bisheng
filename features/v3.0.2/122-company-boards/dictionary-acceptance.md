@@ -58,4 +58,4 @@ node "$checks/drilldown.cjs"
 
 第三个命令使用前端模拟接口，覆盖监控的翻页、反馈搜索、草稿恢复、处置及执行明细权限。另在当前本机后端容器运行 `/app/.venv/bin/python -m unittest discover -s /app/test/company_board -p 'test_*.py'`，72 个公司看板测试全部通过。加载本次新增的模型回执用例后，在同版隔离容器再跑，73 个测试全部通过。[模型回执测试](../../../src/backend/test/company_board/test_runtime_observation.py)隔离测试临时提供模型响应、身份或时钟，按案例保留生产业务代码、消息和事件持久化、汇总查询；运行范围详见各任务。
 
-需要重放写入时，使用[建设计划、首发与科研月报](acceptance/planning-report-scenarios.py)、[场景归因、改评与跨月处置](acceptance/scene-feedback-observer.py)和[真实文件交付与失败工时](acceptance/delivery-observer.py)。前两组使用临时 SQLite。交付实验使用独立对象存储，脚本开头提供了从仓库根目录启动、验证和清理测试容器的 PowerShell 命令。三组都不依赖本机共享看板的累计值。共享本地环境的对话测试每次会新增消息，复跑时用操作前后差值验收。[工作台与助手对话回放](acceptance/live-chat.md)
+需要重放写入时，使用[建设计划、首发与科研年报](acceptance/planning-report-scenarios.py)、[场景归因、改评与跨月处置](acceptance/scene-feedback-observer.py)和[真实文件交付与失败工时](acceptance/delivery-observer.py)。前两组使用临时 SQLite。交付实验使用独立对象存储，脚本开头提供了从仓库根目录启动、验证和清理测试容器的 PowerShell 命令。三组都不依赖本机共享看板的累计值。共享本地环境的对话测试每次会新增消息，复跑时用操作前后差值验收。[工作台与助手对话回放](acceptance/live-chat.md)

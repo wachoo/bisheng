@@ -36,6 +36,7 @@ export function requiresManagementScope(method: string, raw: string): boolean {
     [['PUT','DELETE'], /^\/api\/v1\/workflow\/versions\/[^/]+$/],
     [['DELETE'], /^\/api\/v1\/flows\/[^/]+$/],
     [['POST','PUT'], /^\/api\/v1\/assistant$/],
+    [['PUT'], /^\/api\/v1\/company-boards\/asset-context\/[^/]+$/],
     [['POST'], /^\/api\/v1\/assistant\/(?:delete|status|flow|tool)$/],
     // Temporary uploads are shared; only knowledge-scoped uploads are management writes.
     [['POST'], /^\/api\/v1\/knowledge\/(?:create|copy|qa\/copy|upload\/[^/]+|tags|file\/tags(?:\/batch)?)$/],

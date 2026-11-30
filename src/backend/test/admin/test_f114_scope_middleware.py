@@ -22,7 +22,7 @@ def scoped_client(monkeypatch):
     app = FastAPI()
     app.add_middleware(middleware.AdminScopeMiddleware)
 
-    @app.api_route("/{path:path}", methods=["GET", "POST", "PATCH", "DELETE"])
+    @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def echo(request: Request, path: str):
         return {
             "scope": get_admin_scope_tenant_id(),
@@ -78,6 +78,24 @@ def test_matching_form_pins_the_scope(scoped_client):
     assert response.status_code == 200
     assert response.json()["scope"] == 3
     assert resolver.await_args.kwargs["for_write"] is True
+
+
+def test_asset_topic_editor_reads_and_writes_in_selected_tenant(scoped_client):
+    client, resolver, _super_check = scoped_client
+    path = "/api/v1/company-boards/asset-context/app:target"
+    assert client.get(path).json()["scope"] == 3
+    assert client.put(path).json()["status_code"] == 19703
+    assert client.put(path, headers={"X-Management-Tenant": "2"}).json()["status_code"] == 19704
+    assert client.put(path, headers={"X-Management-Tenant": "3"}).json()["scope"] == 3
+    assert resolver.await_args.kwargs["for_write"] is True
+
+
+def test_asset_topic_editor_accepts_old_same_tenant_clients(scoped_client):
+    from bisheng.admin.application.tenant_scope import EffectiveManagementScope
+
+    client, resolver, _super_check = scoped_client
+    resolver.return_value = EffectiveManagementScope(2, "own", None)
+    assert client.put("/api/v1/company-boards/asset-context/knowledge:99").json()["scope"] == 2
 
 
 @pytest.mark.parametrize(

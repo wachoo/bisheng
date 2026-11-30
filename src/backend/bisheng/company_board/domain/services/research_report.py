@@ -4,7 +4,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from bisheng.common.errcode.company_board import BoardLedgerInvalidError
-from bisheng.company_board.domain.repositories.research_report import latest_report, save_report
+from bisheng.company_board.domain.repositories.research_report import ANNUAL_KIND, latest_report, save_report
 from bisheng.company_board.domain.repositories.supplement import list_supplements
 from bisheng.company_board.domain.schemas.research_report import ReportMetrics
 from bisheng.company_board.domain.services.boards import require_access, tenant_for
@@ -73,26 +73,33 @@ def legacy_values(rows, cutoff):
     return result, subjects
 
 
-def _cutoff(year, month):
+def _cutoff(year, month=None):
     today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    if year > today.year:
+        raise BoardLedgerInvalidError(msg="请选择当前年度或历史年度")
+    if month is None:
+        return min(today, date(year, 12, 31))
     if date(year, month, 1) > today:
         raise BoardLedgerInvalidError(msg="请选择当前月份或历史月份")
     return min(today, date(year, month, monthrange(year, month)[1]))
 
 
-async def read_report(user, board, year, month):
+async def read_report(user, board, year, month=None):
     await require_access(user, board)
     cutoff = _cutoff(year, month)
     tenant = tenant_for(user)
-    snapshot = await latest_report(tenant, cutoff)
-    if snapshot and snapshot[0].year == year:
-        as_of, revision, metrics, subjects, history = snapshot
+    snapshot = await latest_report(tenant, cutoff, annual=month is None)
+    period = {"year": year, "cutoff": cutoff.isoformat()}
+    if month is not None:
+        period["month"] = month
+    if snapshot and snapshot[1].year == year:
+        kind, as_of, revision, metrics, subjects, history = snapshot
+        annual_report = kind == ANNUAL_KIND
         return {
-            "year": year,
-            "month": month,
-            "source": "direct",
-            "source_month": as_of.month,
-            "revision": revision if as_of.month == month else 0,
+            **period,
+            "source": "annual" if annual_report else "monthly" if month is None else "direct",
+            "source_month": None if annual_report else as_of.month,
+            "revision": revision if annual_report or as_of.month == month else 0,
             "metrics": metrics,
             "subjects": subjects,
             "history": history,
@@ -100,16 +107,18 @@ async def read_report(user, board, year, month):
     historical = await list_supplements(tenant, cutoff, LEGACY_KINDS)
     metrics, subjects = legacy_values(historical, cutoff)
     if snapshot:
+        kind, as_of, _, _, previous_subjects, _ = snapshot
+        if kind == ANNUAL_KIND:
+            as_of = date(as_of.year, 12, 31)
         # A closed year's report carries forward ongoing subjects only.
-        carried = {s["id"]: s for s in snapshot[3] if not s.get("end") or s["end"] >= f"{year}-01-01"}
+        carried = {s["id"]: s for s in previous_subjects if not s.get("end") or s["end"] >= f"{year}-01-01"}
         # Later legacy subjects may have been entered before the company adopted reporting.
-        subjects = [s for s in subjects if s["start"] > snapshot[0].isoformat() and s["id"] not in carried] + list(
+        subjects = [s for s in subjects if s["start"] > as_of.isoformat() and s["id"] not in carried] + list(
             carried.values()
         )
     source = "legacy" if any(v is not None for v in metrics.values()) else "empty"
     return {
-        "year": year,
-        "month": month,
+        **period,
         "source": source,
         "source_month": None,
         "revision": 0,
@@ -121,8 +130,8 @@ async def read_report(user, board, year, month):
 
 async def write_report(user, report):
     await require_access(user, "manage")
-    cutoff = _cutoff(report.year, report.month)
+    cutoff = _cutoff(report.year)
     if any(s.start > cutoff or (s.end and s.end.year < report.year) for s in report.subjects):
-        raise BoardLedgerInvalidError(msg="课题实施期间需与本年度截至填报月的期间重叠")
+        raise BoardLedgerInvalidError(msg="课题须在填报年度开始至统计截止日之间实施")
     await save_report(tenant_for(user), user.user_id, report)
-    return await read_report(user, "manage", report.year, report.month)
+    return await read_report(user, "manage", report.year)

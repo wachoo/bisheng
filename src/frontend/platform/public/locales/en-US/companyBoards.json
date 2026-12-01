@@ -63,7 +63,6 @@
   "forms": {
     "annual": "Annual delivery plan",
     "knowledge": "Knowledge integration plan",
-    "research": "Research and operations",
     "assetMoved": "Edit the topic, linked scenarios, and case study when creating or editing an asset."
   },
   "navigation": {
@@ -84,8 +83,6 @@
       "bytes": "The table exceeds 24 KB. Shorten or remove some cells.",
       "quote": "Check that quoted cells are complete."
     },
-    "labor": "Equivalent labor",
-    "budgetlink": "Active project budgets",
     "title": "Dashboard registers",
     "all": "All registers",
     "denied": "You do not have permission to manage these registers.",
@@ -109,7 +106,6 @@
       "release": "Planned asset releases",
       "collection": "Annual knowledge collection plan",
       "project": "Research projects",
-      "subject": "Research topics",
       "expense": "Project payments and refunds",
       "receivable": "Contract receivables",
       "receipt": "Receipt allocations",
@@ -117,8 +113,7 @@
       "case": "Initiative case studies",
       "collection-meta": "Knowledge categories",
       "asset-profile": "Asset profiles",
-      "scene-asset": "Scenario asset links",
-      "value-rate": "Deliverable valuation rates"
+      "scene-asset": "Scenario asset links"
     },
     "uses": {
       "scene-team": "Records each supporting department and its participation period for the annual scenario register.",
@@ -128,7 +123,6 @@
       "release": "Records a planned asset and its publishing department. First release determines annual builds, monthly additions and contribution rankings.",
       "collection": "Counts planned collections. A linked knowledge base and verification date mark a collection as connected.",
       "project": "Supplies project totals, AI share and active AI project budgets; groups topics, payments and receivables.",
-      "subject": "Records project topics and their AI classification to calculate the AI topic share.",
       "expense": "Positive amounts are payments and negative amounts are refunds, included on their transaction date.",
       "receivable": "Records each contractual due date and amount. Allocated receipts reduce the annual outstanding balance.",
       "receipt": "Allocates each receipt to a contract milestone and reduces its balance on the receipt date.",
@@ -136,8 +130,7 @@
       "case": "Supplies the featured case, inputs, sample outputs and linked assets on the strategy board.",
       "collection-meta": "Groups knowledge connection progress by business category such as procurement, finance or legal.",
       "asset-profile": "Supplies business direction for the asset overview and descriptions or Skill rules for asset details.",
-      "scene-asset": "Links assets to scenarios for a validity period, supplying initiative asset lists and scenario details.",
-      "value-rate": "Sets hours and hourly rates per deliverable category and unit to value recorded outputs."
+      "scene-asset": "Links assets to scenarios for a validity period, supplying initiative asset lists and scenario details."
     },
     "parents": {
       "asset": "Asset",
@@ -186,7 +179,6 @@
     "dates": {
       "scene-team": "Support start date",
       "project": "Project start date",
-      "subject": "Topic start date",
       "expense": "Payment or refund date",
       "receivable": "Contract due date",
       "receipt": "Receipt date",
@@ -194,8 +186,7 @@
       "case": "Case publication date",
       "collection-meta": "Category effective date",
       "asset-profile": "Profile effective date",
-      "scene-asset": "Link effective date",
-      "value-rate": "Rate effective date"
+      "scene-asset": "Link effective date"
     }
   },
   "legacyGoal": "Historical target (read-only)",

@@ -20,7 +20,7 @@ const receipt={id:runId,asset_id:named.id,started_at:start,ended_at:end,status:'
   output:'核对输出摘录',own:true,issue:{comment},active_seconds:80,department_id:304};
 const trend=(a)=>({kind:'employee',asset_id:a.id,department_id:304,successful:a.successful||a.success,failed:0,
   cancelled:0,entered:0,timed:a.success,active_seconds:a.success*80,linked:a.success,negative:a===named?1:0,tokens:1000,
-  rounds:1,output_category:null,output_day:null});
+  rounds:1,output_category:null});
 const measures=staff.map(trend);
 const point={month:5,rows:measures,files_known:true};
 const series={months:Array.from({length:12},(_,i)=>({...point,month:i+1,rows:i===4?measures:[]})),year:point,last90:point};

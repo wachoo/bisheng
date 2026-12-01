@@ -21,11 +21,10 @@ PYTHONPATH and the config environment variable pointing to an empty YAML map.
 import json
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
@@ -240,31 +239,14 @@ class PlanningReportScenarios(unittest.IsolatedAsyncioTestCase):
         evidence("T03", departments=owners, first_published=first_day, built=plan["built"],
                  observed_runs=board["runtime"]["observed_runs"], trend_rows=month["rows"])
 
-    async def test_t10_annual_research_revisions(self):
-        year = self.year - 1
-        subject = {"id": str(uuid4()), "name": "到货验收信息识别", "project": "供应链数字化",
-                   "ai": True, "start": date(year, 1, 1).isoformat()}
-
-        async def report(revision, projects, days, value):
-            return await self.request("PUT", "research-report", data={
-                "year": year, "revision": revision, "subjects": [subject],
-                "metrics": {"projects": projects, "equivalent_days": days, "equivalent_value": value},
-            })
-
-        initial = await report(0, 5, 3, "0.24")
-        revised = await report(1, 8, 5, "0.4")
-        self.assertEqual((initial["revision"], revised["revision"]), (1, 2))
-        self.assertEqual((initial["metrics"]["projects"], revised["metrics"]["projects"]), (5, 8))
-        params = {"board": "lead", "year": year}
-        annual = await self.request("GET", "research-report", params=params)
-        self.assertEqual(annual, revised)
-        self.assertEqual((annual["source"], annual["source_month"], annual["cutoff"]), ("annual", None, f"{year}-12-31"))
-        self.assertEqual(annual["subjects"], [{**subject, "end": None}])
-        self.assertEqual(annual["history"], [])
-        month = await self.request("GET", "research-report", params={**params, "month": 12})
-        self.assertEqual(month["source"], "empty")
-        self.assertIsNone(month["metrics"]["equivalent_days"])
-        evidence("T10", annual=annual, historical_month=month["source"])
+    async def test_t10_retired_research_routes(self):
+        for method, route in (
+            ("GET", "research-report"), ("PUT", "research-report"),
+            ("GET", "research-subjects"), ("PUT", "research-subjects"),
+        ):
+            with self.subTest(method=method, route=route):
+                response = await self.client.request(method, route, params={"year": self.year, "board": "lead"})
+                self.assertEqual(response.status_code, 404, response.text)
 
 
 if __name__ == "__main__":

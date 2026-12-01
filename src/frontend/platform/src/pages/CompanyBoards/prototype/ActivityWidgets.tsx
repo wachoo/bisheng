@@ -1,6 +1,8 @@
+import { Button } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/bs-ui/popover";
 import { fmt } from "./ActivityData";
 import "./ActivityMobile.css";
 
@@ -37,9 +39,9 @@ export function TrendNotice({ retry }: { retry: () => unknown }) {
   const t = useText();
   return (
     <div role="alert" className="al-info">
-      {t("运行趋势读取失败。")}{" "}
+      {t("chartLoadFailed")}{" "}
       <button className="al-link" onClick={() => void retry()}>
-        {t("重试")}
+        {t("chartRetry")}
       </button>
     </div>
   );
@@ -103,14 +105,16 @@ export function Metric({
   to,
   open,
   detailTitle,
+  help,
 }: {
   name: string;
   value: string;
   unit?: string;
-  note: string;
+  note?: ReactNode;
   to?: string;
   open?: OpenTarget;
   detailTitle?: string;
+  help?: { label: string; content: string };
 }) {
   const Icon = metricIcons[to as keyof typeof metricIcons];
   const inner = (
@@ -118,13 +122,25 @@ export function Metric({
       <div className="al-stat-label">
         {Icon && <span className="al-metric-icon"><Icon aria-hidden /></span>}
         <span>{name}</span>
+        {help && !to && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button type="button" variant="text" size="small" iconOnly aria-label={help.label}>
+                <Outlined.Question aria-hidden />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" aria-label={help.label} className="w-72 max-w-[calc(100vw-2rem)] p-3 text-sm">
+              {help.content}
+            </PopoverContent>
+          </Popover>
+        )}
         {to && <Outlined.ArrowRightUp className="al-arrow" aria-hidden />}
       </div>
       <div className="al-stat-value" data-unavailable={value === "—" || undefined}>
         {value}
         <small>{unit}</small>
       </div>
-      <div className="al-stat-note">{note}</div>
+      {note && <div className="al-stat-note">{note}</div>}
     </>
   );
   return to && open ? (
@@ -139,15 +155,20 @@ export function Table({
   heads,
   rows,
   pageSize = 12,
+  pagination,
 }: {
   heads: string[];
   rows: ReactNode[][];
   pageSize?: number;
+  pagination?: { page: number; total: number; setPage: (page: number) => void };
 }) {
   const t = useText();
-  const [page, setPage] = useState(1);
-  const last = Math.max(1, Math.ceil(rows.length / pageSize));
-  const here = Math.min(page, last);
+  const [localPage, setLocalPage] = useState(1);
+  const total = pagination?.total ?? rows.length;
+  const last = Math.max(1, Math.ceil(total / pageSize));
+  const here = pagination?.page ?? Math.min(localPage, last);
+  const setPage = pagination?.setPage ?? setLocalPage;
+  const visibleRows = pagination ? rows : rows.slice((here - 1) * pageSize, here * pageSize);
   return (
     <>
       <div className="al-table-wrap">
@@ -160,8 +181,8 @@ export function Table({
             </tr>
           </thead>
           <tbody>
-            {rows.length ? (
-              rows.slice((here - 1) * pageSize, here * pageSize).map((row, i) => (
+            {visibleRows.length ? (
+              visibleRows.map((row, i) => (
                 <tr key={i}>
                   {row.map((v, j) => (
                     <td key={j}>{v}</td>
@@ -171,27 +192,27 @@ export function Table({
             ) : (
               <tr>
                 <td colSpan={heads.length} className="al-empty">
-                  {t("没有匹配的记录")}
+                  {t("chartEmpty")}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
-      {last > 1 && (
+      {(pagination || last > 1) && (
         <div className="al-paging">
           <span>
-            {t("共")} {rows.length} {t("条")}
+            {t("chartTotalPrefix")} {total} {t("chartRows")}
           </span>
           <div>
             <button className="al-button" disabled={here === 1} onClick={() => setPage(here - 1)}>
-              {t("上一页")}
+              {t("chartPrevious")}
             </button>
             <span>
               {here} / {last}
             </span>
-            <button className="al-button" disabled={here === last} onClick={() => setPage(here + 1)}>
-              {t("下一页")}
+            <button className="al-button" disabled={here >= last} onClick={() => setPage(here + 1)}>
+              {t("chartNext")}
             </button>
           </div>
         </div>
@@ -204,11 +225,12 @@ type ChartProps = {
   unit: string;
   name: string;
   selected: number;
-  period: string;
-  cutoff: string;
+  firstMonth?: number;
+  cutoff?: string;
+  period?: string;
   line?: { values: (number | null)[]; name: string; unit: string; percent?: boolean };
 };
-export function Chart({ values, unit, name, selected, period, cutoff, line }: ChartProps) {
+export function Chart({ values, unit, name, selected, line, firstMonth = 1 }: ChartProps) {
   const t = useText();
   const width = 540,
     bottom = 139,
@@ -224,7 +246,7 @@ export function Chart({ values, unit, name, selected, period, cutoff, line }: Ch
     rightMin = line?.percent && (line?.values || []).every((n) => n === null || n >= 80) ? 80 : 0;
   const y = (n: number) => bottom - ((n - rightMin) / Math.max(1, rightMax - rightMin)) * height;
   const x = (i: number) => (i + 0.5) * step;
-  const short = (n: number) => (n >= 10000 ? fmt(n / 10000) + t("万") : fmt(n));
+  const short = (n: number) => (n >= 10000 ? fmt(n / 10000) + t("chartTenThousand") : fmt(n));
   const prop = line?.values
     .map((n, i) => (n === null ? "" : (i === 0 || line.values[i - 1] === null ? "M" : "L") + x(i) + " " + y(n)))
     .join(" ");
@@ -247,17 +269,14 @@ export function Chart({ values, unit, name, selected, period, cutoff, line }: Ch
       ) : (
         <div className="al-chart-topline">
           <span>
-            {t("单位")}：{unit}
-          </span>
-          <span>
-            {period.slice(0, 4)}.01 — {cutoff.slice(5).replace("-", ".")}
+            {t("chartUnit")}：{unit}
           </span>
         </div>
       )}
       {empty ? (
-        <div className="al-chart al-chart-empty" role="img" aria-label={name + " · " + t("暂无可核对数据")}>
+        <div className="al-chart al-chart-empty" role="img" aria-label={name + " · " + t("chartUnknown")}>
           <Outlined.Dashboard aria-hidden />
-          <span>{t("暂无可核对数据")}</span>
+          <span>{t("chartUnknown")}</span>
         </div>
       ) : (
         <div className={line ? "al-chart al-combo-chart" : "al-chart"}>
@@ -287,8 +306,8 @@ export function Chart({ values, unit, name, selected, period, cutoff, line }: Ch
                     opacity={selected === 0 || i + 1 === selected ? 1 : 0.42}
                   >
                     <title>
-                      {i + 1}
-                      {t("月")} · {name} {fmt(v)} {unit}
+                      {firstMonth + i}
+                      {t("chartMonth")} · {name} {fmt(v)} {unit}
                     </title>
                   </rect>
                 ),
@@ -315,8 +334,8 @@ export function Chart({ values, unit, name, selected, period, cutoff, line }: Ch
                         strokeWidth="1.5"
                       >
                         <title>
-                          {i + 1}
-                          {t("月")} · {line.name} {fmt(n)} {line.unit}
+                          {firstMonth + i}
+                          {t("chartMonth")} · {line.name} {fmt(n)} {line.unit}
                         </title>
                       </circle>
                     ),
@@ -327,8 +346,8 @@ export function Chart({ values, unit, name, selected, period, cutoff, line }: Ch
             <div className="al-x-axis">
               {values.map((_, i) => (
                 <span key={i}>
-                  {i + 1}
-                  {t("月")}
+                  {firstMonth + i}
+                  {t("chartMonth")}
                 </span>
               ))}
             </div>
@@ -343,11 +362,6 @@ export function Chart({ values, unit, name, selected, period, cutoff, line }: Ch
               ))}
             </div>
           )}
-        </div>
-      )}
-      {!line && (
-        <div className="al-chart-note">
-          {t("数据截至")} {cutoff}
         </div>
       )}
     </>

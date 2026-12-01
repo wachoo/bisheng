@@ -6,6 +6,8 @@ import { aggregation, fmt, pct, kinds, kindNames } from "./ActivityData";
 import { Table, Link, Options, useText } from "./ActivityWidgets";
 import type { PrototypeDetailProps } from "./types";
 
+export const TOTAL_ASSET_DIRECTORY = "activity-catalog";
+
 function Card({ title, caption, children }: { title: string; caption?: string; children: ReactNode }) {
   return (
     <article className="va-card">
@@ -43,9 +45,9 @@ export default function Directory({
     return <p className="al-empty">{planText("departmentUnavailable")}</p>;
   const dates = new Map(
     data.ledger
-      .filter((r) => r.kind === "release" && r.asset_key && r.effective_date && r.effective_date <= data.cutoff)
-      .sort((a, b) => b.effective_date.localeCompare(a.effective_date))
-      .map((r) => [r.asset_key!, r.effective_date!]),
+      .flatMap((r) => r.kind === "release" && r.asset_key && r.effective_date && r.effective_date <= data.cutoff
+        ? [[r.asset_key, r.effective_date] as const] : [])
+      .sort(([, a], [, b]) => b.localeCompare(a)),
   );
   for (const a of data.assets)
     if (a.published_at && a.published_at <= data.cutoff) dates.set(a.id, a.published_at);
@@ -60,34 +62,47 @@ export default function Directory({
       (!scopedDepartment || a.department_id?.toString() === scopedDepartment));
   const scoped = pool.filter(
     (a) =>
-      (filter === "all" || filter === a.kind || (owners.has(a.department_id) && filter === "department:" + a.department_id)) &&
-      [a.name, owners.get(a.department_id), a.id, a.kind === "knowledge" ? a.knowledge_category_name : profiles.get(a.id)]
+      (filter === "all" || filter === a.kind ||
+        (a.department_id != null && owners.has(a.department_id) && filter === "department:" + a.department_id)) &&
+      [a.name, a.department_id == null ? "" : owners.get(a.department_id),
+        a.id, a.kind === "knowledge" ? a.knowledge_category_name : profiles.get(a.id)]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
   const entries = scoped
-    .map((a) => ({ a, metric: aggregation(point, a.id), uses: aggregation(point, a.id).uses(a.kind) }))
+    .map((a) => {
+      const metric = aggregation(point, a.id);
+      return { a, metric, uses: metric.uses(a.kind) };
+    })
     .sort((a, b) =>
       isNew
         ? (dates.get(b.a.id) || "").localeCompare(dates.get(a.a.id) || "") ||
           a.a.name.localeCompare(b.a.name, "zh-CN")
         : (b.uses ?? -1) - (a.uses ?? -1) || a.a.name.localeCompare(b.a.name, "zh-CN"),
     );
+  const showRanking = !isNew && category !== null;
+  let rank = 0;
   const table = (
     <div className="va-body">
       <Table
-        heads={["资产名称", "资产类型", "归属部门", "首次正式发布日期"].map(t)}
-        rows={entries.map(({ a }) => [
-          <Link to={"asset:" + a.id} open={open} title={a.name} />,
-          t(kindNames[a.kind]),
-          a.department_id != null ? (
-            <Link to={"department:" + a.department_id + "?view=published"} open={open} title={owners.get(a.department_id) || "—"} />
-          ) : (
-            "—"
-          ),
-          dates.get(a.id) || "—",
-        ])}
+        heads={[
+          ...(showRanking ? ["排名"] : []), "资产名称", "资产类型", "归属部门", "首次正式发布日期",
+          ...(showRanking ? ["使用次数", "好评率"] : []),
+        ].map(t)}
+        rows={entries.map(({ a, uses, metric }, i) => {
+          if (!i || uses !== entries[i - 1].uses) rank = i + 1;
+          return [
+            ...(showRanking ? [uses === null ? "—" : rank] : []),
+            <Link to={"asset:" + a.id} open={open} title={a.name} />,
+            t(kindNames[a.kind]),
+            a.department_id != null ? (
+              <Link to={"department:" + a.department_id + "?view=published"} open={open} title={owners.get(a.department_id) || "—"} />
+            ) : "—",
+            dates.get(a.id) || "—",
+            ...(showRanking ? [fmt(uses), <span title={fmt(metric.ratings) + " " + t("条回复")}>{pct(metric.rating)}</span>] : []),
+          ];
+        })}
       />
     </div>
   );
@@ -195,10 +210,10 @@ export default function Directory({
   const distribution = [...groups]
     .map(([name, r]) => ({ name, n: r.length, uses: usage(r) }))
     .sort((a, b) => (b.uses ?? -1) - (a.uses ?? -1) || b.n - a.n);
-  const top = entries.filter((r) => r.uses > 0).slice(0, 3),
+  const top = entries.filter((r) => (r.uses ?? 0) > 0).slice(0, 3),
     ids = new Set(entries.map((r) => r.a.id));
   const totalMetrics = aggregation(
-    point ? { ...point, rows: point.rows.filter((r) => ids.has(r.asset_id)) } : undefined,
+    point ? { ...point, rows: point.rows.filter((r) => r.asset_id !== null && ids.has(r.asset_id)) } : undefined,
   );
   const failures = totalMetrics.rows.filter((r) => r.kind === category).reduce((s, r) => s + r.failed, 0);
   const labels = { employee: "高频数字员工", knowledge: "知识库热度", skill: "常用 Skill", tool: "常用工具" };
@@ -260,6 +275,7 @@ export default function Directory({
         </div>
         <Card title={t(kindNames[category]) + " · " + t("明细")} caption={fmt(entries.length) + " " + t("项")}>
           {table}
+          <p className="al-caption">{t("replyRatingScope")}</p>
         </Card>
       </section>
     </>

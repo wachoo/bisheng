@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { PrototypeViewProps } from "./types";
 import { getMonitoring, type MonitorSnapshot } from "@/controllers/API/companyMonitoring";
 import { userContext } from "@/contexts/userContext";
-import type { AssetKind, BoardOverview, CompanyBoard } from "@/controllers/API/companyBoards";
-import { getActivityTrends, type TrendPeriod, type TrendRow } from "@/controllers/API/activityTrends";
+import { getBoardOverview, type AssetKind, type BoardOverview, type CompanyBoard } from "@/controllers/API/companyBoards";
+import { getActivityTrends, getEmployeeUsage, type TrendPeriod, type TrendRow } from "@/controllers/API/activityTrends";
 
 export const kinds: AssetKind[] = ["employee", "knowledge", "skill", "tool"];
 export const kindNames = { employee: "数字员工", knowledge: "知识库", skill: "Skill", tool: "工具/MCP" };
@@ -14,25 +14,25 @@ export const kindColors = {
   skill: "var(--al-slate)",
   tool: "var(--al-amber)",
 };
+export const topicColors = ["var(--al-blue)", "var(--al-teal)", "var(--al-slate)", "var(--al-amber)"];
 
 export function sceneAssets(props: PrototypeViewProps, sceneIds: Set<string>) {
   const { data, registers } = props;
   const inherited = new Set([...sceneIds].filter(id => !data.scene_asset_links?.[id]));
   const ids = new Set(
-    data.ledger
-      .filter(
-        (r) =>
-          r.kind === "release" &&
-          inherited.has(r.parent_id) &&
-          r.effective_date &&
-          r.effective_date <= data.cutoff &&
-          r.asset_key,
-      )
-      .map((r) => r.asset_key),
+    data.ledger.flatMap((r) =>
+      r.kind === "release" &&
+      r.parent_id &&
+      inherited.has(r.parent_id) &&
+      r.effective_date &&
+      r.effective_date <= data.cutoff &&
+      r.asset_key ? [r.asset_key] : [],
+    ),
   );
   for (const r of registers)
     if (
       r.kind === "scene-asset" &&
+      r.parent_id &&
       inherited.has(r.parent_id) &&
       r.date <= data.cutoff &&
       (!r.fields.end || r.fields.end >= data.cutoff) &&
@@ -43,6 +43,23 @@ export function sceneAssets(props: PrototypeViewProps, sceneIds: Set<string>) {
     for (const key of data.scene_asset_links?.[scene] ?? []) ids.add(key);
   }
   return ids;
+}
+
+export function associatedAssets(props: PrototypeViewProps, topic: string) {
+  const scenes = props.data.ledger.filter((row) => row.kind === "scene" && row.parent_id === topic);
+  const ids = sceneAssets(props, new Set(scenes.map((scene) => scene.id)));
+  for (const asset of props.data.assets) if (asset.topic_id === topic) ids.add(asset.id);
+  return ids;
+}
+
+export function useEmployeeUsage(scope: string, enabled: boolean) {
+  const { user } = useContext(userContext);
+  return useQuery({
+    queryKey: ["company-boards", "employee-usage", user?.user_id, user?.tenant_id, scope],
+    queryFn: () => getEmployeeUsage(scope),
+    enabled,
+    staleTime: 60000,
+  });
 }
 export function useTopicMonitoring(props: PrototypeViewProps, enabled: boolean) {
   const { user } = useContext(userContext);
@@ -55,11 +72,25 @@ export function useTopicMonitoring(props: PrototypeViewProps, enabled: boolean) 
   });
 }
 
-export function useBoardTrends(data: BoardOverview, board: CompanyBoard) {
+export function useBoardOverview(board: CompanyBoard, year: number, month: number, enabled: boolean) {
   const { user } = useContext(userContext);
   return useQuery({
-    queryKey: ["company-boards", "trends", user?.user_id, user?.tenant_id, board, data.year, data.month],
-    queryFn: () => getActivityTrends(board, data.year, data.month || 12),
+    queryKey: ["company-boards", "overview", user?.user_id, user?.tenant_id, board, year, month],
+    queryFn: () => getBoardOverview(board, year, month),
+    enabled,
+  });
+}
+
+export function useBoardTrends(
+  { year, month }: Pick<BoardOverview, "year" | "month">,
+  board: CompanyBoard,
+  enabled = true,
+) {
+  const { user } = useContext(userContext);
+  return useQuery({
+    queryKey: ["company-boards", "trends", user?.user_id, user?.tenant_id, board, year, month],
+    queryFn: () => getActivityTrends(board, year, month || 12),
+    enabled,
     staleTime: 60000,
   });
 }
@@ -74,15 +105,18 @@ export function aggregation(period?: TrendPeriod, asset?: string, department = "
     group: TrendRow[],
     field: keyof Pick<
       TrendRow,
-      "successful" | "entered" | "failed" | "timed" | "active_seconds" | "negative" | "linked"
+      "successful" | "entered" | "failed" | "timed" | "active_seconds" | "eligible_replies" | "rated_positive" | "rated_negative"
     >,
   ) => group.reduce((total, row) => total + row[field], 0);
   const employees = rows.filter((r) => r.kind === "employee");
   const success = count(employees, "successful"),
     failed = count(employees, "failed"),
     timed = count(employees, "timed");
-  const linked = count(employees, "linked"),
-    negative = count(employees, "negative");
+  // Company totals count each reply at the employee level, even if several assets assisted it.
+  const ratedRows = asset ? rows : employees;
+  const ratings = count(ratedRows, "eligible_replies");
+  const explicitPositive = count(ratedRows, "rated_positive");
+  const negativeRatings = count(ratedRows, "rated_negative");
   const hasEvents = rows.length > 0;
   const files =
     period?.files_known && hasEvents
@@ -105,7 +139,7 @@ export function aggregation(period?: TrendPeriod, asset?: string, department = "
   const attempts = success + failed;
   const healthy = attempts ? success / attempts : null;
   const metered = rows.filter((r) => r.tokens !== null);
-  const tokens = metered.length ? metered.reduce((sum, r) => sum + r.tokens, 0) : null;
+  const tokens = metered.length ? metered.reduce((sum, r) => sum + (r.tokens ?? 0), 0) : null;
   const rounds = employees.length ? employees.reduce((sum, r) => sum + r.rounds, 0) : null;
   const outputs = rows.filter((r) => (r.kind === "file" || r.kind === "version") && r.successful > 0);
   return {
@@ -122,9 +156,16 @@ export function aggregation(period?: TrendPeriod, asset?: string, department = "
     hours: timed ? count(employees, "active_seconds") / 3600 : null,
     timed,
     timerCoverage: attempts ? timed / attempts : null,
-    rating: success && linked === success ? (success - negative) / success : null,
+    rating: replyApprovalRate(ratings, negativeRatings),
+    ratings,
+    explicitPositive,
+    defaultPositive: ratings - explicitPositive - negativeRatings,
+    negativeRatings,
     health: healthy === null ? "未监测" : healthy >= 0.98 ? "正常" : healthy >= 0.95 ? "关注" : "异常",
   };
+}
+export function replyApprovalRate(eligibleReplies: number, negatives: number) {
+  return eligibleReplies > 0 ? (eligibleReplies - negatives) / eligibleReplies : null;
 }
 export function monthlyReleases(data: BoardOverview) {
   return data.ledger.filter(
@@ -135,6 +176,20 @@ export function monthlyReleases(data: BoardOverview) {
       r.effective_date.slice(0, 7) === data.cutoff.slice(0, 7),
   );
 }
+export const HOURS_PER_PERSON_DAY = 8;
+export const EFFICIENCY_YUAN_PER_PERSON_DAY = 2000;
+
+export function personDaysForHours(hours: number | null) {
+  return hours === null ? null : hours / HOURS_PER_PERSON_DAY;
+}
+
+export function formatLaborEfficiency(personDays: number | null, locale: string | undefined) {
+  return personDays === null ? "—" : new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(personDays * EFFICIENCY_YUAN_PER_PERSON_DAY);
+}
+
 export function fmt(n: number | null | undefined, digits = 2) {
   return n == null || !Number.isFinite(n)
     ? "—"

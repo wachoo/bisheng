@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Segmented } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -13,13 +13,15 @@ import {
 import { userContext } from "@/contexts/userContext";
 import {
   getBoardAccess,
-  getBoardOverview,
   type CompanyBoard,
 } from "@/controllers/API/companyBoards";
 import { getBoardRegisters } from "@/controllers/API/companyRegisters";
-import { currentBoardMonth, resolveBoardMonth } from "./boardPeriod";
+import { currentBoardMonth, formatBoardMonth, resolveBoardMonth } from "./boardPeriod";
 import Activity, { ActivityDetail } from "./prototype/Activity";
+import { useBoardOverview } from "./prototype/ActivityData";
+import { TOTAL_ASSET_DIRECTORY } from "./prototype/ActivityDirectory";
 import Impact, { ImpactDetail } from "./prototype/Impact";
+import { ProductionDetail } from "./prototype/ProductionDetail";
 import Monitor from "./prototype/Monitor";
 import { MonitorDetail } from "./prototype/MonitorDetail";
 import Strategy, { StrategyDetail } from "./prototype/Strategy";
@@ -41,44 +43,41 @@ const leadViews = [
 interface LeadViewMenuProps {
   view: string;
   onChange: (view: string) => void;
-  periodPicker?: ReactNode;
 }
 
-function LeadViewMenu({ view, onChange, periodPicker }: LeadViewMenuProps) {
+function LeadViewMenu({ view, onChange }: LeadViewMenuProps) {
   const { t } = useTranslation("companyBoards");
   const [header, setHeader] = useState<HTMLElement | null>(null);
-  const [periodSlot, setPeriodSlot] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     setHeader(document.getElementById("leadboard-header-menu"));
-    setPeriodSlot(document.getElementById("leadboard-period-slot"));
   }, []);
-  return (
-    <>
-      {header && createPortal(
-        <Segmented
-          size="large"
-          className="rounded-full [&>span[aria-hidden]]:rounded-full"
-          aria-label={t("leadTitle")}
-          value={view}
-          onChange={onChange}
-          options={leadViews.map(({ view, icon: Icon }) => ({
-            value: view, label: t(view), icon: <Icon aria-hidden="true" />,
-          }))}
-        />,
-        header,
-      )}
-      {periodSlot && periodPicker && createPortal(periodPicker, periodSlot)}
-    </>
+  return header && createPortal(
+    <Segmented
+      size="large"
+      className="rounded-full [&>span[aria-hidden]]:rounded-full"
+      aria-label={t("leadTitle")}
+      value={view}
+      onChange={onChange}
+      options={leadViews.map(({ view, icon: Icon }) => ({
+        value: view, label: t(view), icon: <Icon aria-hidden="true" />,
+      }))}
+    />,
+    header,
   );
 }
 
 type Step = { target: string; title: string };
-function getSteps(params: URLSearchParams, defaultTitle: string): Step[] {
+function getSteps(params: URLSearchParams, defaultTitle: string, directoryTitle: string): Step[] {
   const targets = params.getAll("detail");
   const labels = params.getAll("title");
   return targets
     .filter(Boolean)
-    .map((target, i) => ({ target, title: labels[i] || defaultTitle }));
+    .map((target, i) => {
+      if (target === "strategy:assets:all" || target === TOTAL_ASSET_DIRECTORY + ":all")
+        target = TOTAL_ASSET_DIRECTORY;
+      if (target === "strategy:highvalue") return { target, title: defaultTitle };
+      return { target, title: target === TOTAL_ASSET_DIRECTORY ? directoryTitle : labels[i] || defaultTitle };
+    });
 }
 function Detail(props: PrototypeDetailProps) {
   const { t } = useTranslation("companyBoards");
@@ -100,8 +99,6 @@ function Detail(props: PrototypeDetailProps) {
   if (
     [
       "applications",
-      "labor",
-      "deliveries",
       "ratings",
       "topic-register",
       "topic-scenes",
@@ -125,7 +122,7 @@ function Detail(props: PrototypeDetailProps) {
   return <p className="al-empty">{t("navigation.unknownDetail")}</p>;
 }
 export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
-  const { t } = useTranslation(["companyBoards","boardPlans"]);
+  const { t, i18n } = useTranslation(["companyBoards", "boardPlans", "activityCharts"]);
   const { user } = useContext(userContext);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate(),
@@ -143,18 +140,18 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
     queryFn: getBoardAccess,
   });
   const allowed = !!access.data?.[board];
-  const overview = useQuery({
-    queryKey: ["company-boards", "overview", ...identity, board, year, month],
-    queryFn: () => getBoardOverview(board, year, month),
-    enabled: allowed,
-  });
+  const directoryTitle = t("activityCharts:assetDirectoryTitle");
+  const steps = getSteps(params, t("navigation.detail"), directoryTitle);
+  const active = steps[steps.length - 1];
+  const production = board === "lead" && active && /^(labor|deliveries)(:|$)/.test(active.target);
+  const loadOverview = allowed && !production;
+  const overview = useBoardOverview(board, year, month, loadOverview);
   const rows = useQuery({
     queryKey: ["company-boards", "registers", ...identity, board, year, month],
     queryFn: () => getBoardRegisters(board, year, month),
-    enabled: allowed,
+    enabled: loadOverview,
   });
-  const steps = getSteps(params, t("navigation.detail")),
-    active = steps[steps.length - 1];
+  const detailPeriodChanged = board === "lead" && location.state?.boardDetailPeriodChanged === true;
   const viewport = useRef<HTMLDivElement>(null);
   const positions = useRef(new Map<string, number>());
   const parents = useRef(
@@ -177,8 +174,13 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
   function open(target: string, title: string) {
     saveScroll();
     const next = new URLSearchParams(params);
+    if (/^(labor|deliveries)(:|$)/.test(target)) {
+      const kind = target.split(":")[0];
+      next.delete(kind + "-range");
+      next.delete(kind + "-page");
+    }
     next.append("detail", target);
-    next.append("title", title);
+    next.append("title", target === TOTAL_ASSET_DIRECTORY ? directoryTitle : title);
     parents.current.set(key + "|" + target, {
       idx: window.history.state?.idx ?? 0,
       search: location.search,
@@ -187,7 +189,7 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
     setParams(next);
   }
   function back() {
-    const parent = parents.current.get(key);
+    const parent = detailPeriodChanged ? undefined : parents.current.get(key);
     if (parent) {
       focus.current = parent.focus;
       const distance = (window.history.state?.idx ?? 0) - parent.idx;
@@ -204,22 +206,32 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
     const next = new URLSearchParams(params);
     next.delete("detail");
     next.delete("title");
+    if (production) {
+      const kind = active.target.split(":")[0];
+      next.delete(kind + "-range");
+      next.delete(kind + "-page");
+    }
+    if (detailPeriodChanged && steps.length === 1) next.delete("period");
     steps.slice(0, -1).forEach((s) => {
       next.append("detail", s.target);
       next.append("title", s.title);
     });
-    setParams(next, { replace: true });
+    setParams(next, { replace: true, state: steps.length > 1 ? location.state : null });
   }
   function changePeriod(value: string) {
     if (
       !/^\d{4}-(0[1-9]|1[0-2])$/.test(value) ||
       value > today ||
-      value < "2000-01"
+      value < "2000-01" ||
+      value === period
     )
       return;
     const next = new URLSearchParams(params);
     next.set("period", value);
-    setParams(next, { replace: true });
+    const state = board === "lead" && active
+      ? { ...location.state, boardDetailPeriodChanged: true }
+      : location.state;
+    setParams(next, { replace: true, state });
   }
   const picker = (
     <label className="al-month-picker">
@@ -266,7 +278,7 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
     impact: Impact,
     monitor: Monitor,
   }[current.view];
-  const failed = [access, overview, rows].find((q) => q.isError);
+  const failed = (production ? [access] : [access, overview, rows]).find(q => q.isError);
   const monitorDepartment = params.get("om-department");
   return (
     <div ref={viewport} className="company-board-screen" onScroll={saveScroll}>
@@ -278,8 +290,7 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
         {board === "lead" && allowed && (
           <LeadViewMenu
             view={current.view}
-            periodPicker={!active && current.view !== "strategy" ? picker : null}
-            onChange={(view) => setParams({ view, period })}
+            onChange={(view) => setParams({ view })}
           />
         )}
         <main className="al-main">
@@ -290,6 +301,13 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
                 {t("retry")}
               </button>
             </div>
+          ) : production && allowed ? (
+            <section id="al-detail" aria-live="polite">
+              <button type="button" className="al-link al-detail-back" data-back onClick={back}>
+                ← {t(steps.length > 1 ? "navigation.backOne" : "navigation.backHome")}
+              </button>
+              <ProductionDetail key={active.target} target={active.target} period={period} open={open} />
+            </section>
           ) : !props ? (
             <p role="status" className="al-empty">
               {access.data && !allowed
@@ -314,6 +332,11 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
                 hidden={!!active}
                 key={[...identity, board, current.view, period].join("/")}
               >
+                {board === "lead" && period !== today && (
+                  <time className="lv-board-period" dateTime={period}>
+                    {formatBoardMonth(period, i18n.resolvedLanguage)}
+                  </time>
+                )}
                 <Home {...props} />
               </div>
               <section id="al-detail" hidden={!active} aria-live="polite">

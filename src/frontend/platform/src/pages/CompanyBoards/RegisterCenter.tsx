@@ -7,18 +7,15 @@ import { userContext } from "@/contexts/userContext";
 import { getBoardAccess } from "@/controllers/API/companyBoards";
 import { currentBoardMonth } from "./boardPeriod";
 import { PlanForm } from "./planning/PlanForm";
-import { ResearchOperationsForm } from "./ResearchOperationsForm";
 import "./boards.css";
 import "./registers.css";
 
-const sections = ["annual", "knowledge", "research"] as const;
+const sections = ["annual", "knowledge"] as const;
 type Section = (typeof sections)[number];
 const legacySection: Record<string, Section> = {
   case: "annual", goal: "annual", topic: "annual", scene: "annual", release: "annual",
   "scene-team": "annual",
   collection: "knowledge", "collection-meta": "knowledge",
-  project: "research", subject: "research", expense: "research", receivable: "research",
-  receipt: "research", estimate: "research", "value-rate": "research",
 };
 const assetKinds = [ "scene-asset", "asset-profile"];
 
@@ -60,8 +57,7 @@ export default function RegisterCenter() {
             <nav className="br-sections" aria-label={t("registers.title")}>
               {sections.map((item) => <Link key={item} aria-current={section === item ? "page" : undefined} to={href(item)}>{t("forms." + item)}</Link>)}
             </nav>
-            {section === "research" ? <ResearchOperationsForm key={year} year={year} /> :
-              section ? <PlanForm key={section + year} year={year} kind={section} /> :
+            {section ? <PlanForm key={section + year} year={year} kind={section} /> :
                 <p role="status" className="cb-panel">{t(assetKinds.includes(kind ?? "") ? "forms.assetMoved" : "registers.unknown")}</p>}
           </>
         )}

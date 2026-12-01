@@ -20,10 +20,13 @@ async function report(page, endpoint, board, selected = period) {
 
 async function verifyCloud(page) {
   const overview = await report(page, "overview", "lead");
-  const trends = await report(page, "trends", "lead");
-  const counts = new Map();
-  for (const row of trends.months[month - 1].rows.filter(r => r.kind === "employee"))
-    counts.set(row.asset_id, (counts.get(row.asset_id) || 0) + row.successful);
+  const response = await page.request.get(base + "/api/v1/company-boards/employee-usage", {
+    params: { scope: "all" },
+  });
+  assert.equal(response.status(), 200, "employee-usage");
+  const cumulative = await response.json();
+  assert.equal(cumulative.status_code, 200, "employee-usage");
+  const counts = new Map(cumulative.data.map(row => [row.asset_id, row.successful]));
   await page.goto(base + "/leadboard?view=impact&period=" + period);
   const buttons = page.locator("[data-bubble-topic]");
   const dots = page.locator(".al-bubble");
@@ -160,7 +163,7 @@ async function verifyAssetDetails(page) {
       const expected = [];
       if (employee) {
         const sum = field => rows.reduce((n, r) => n + r[field], 0);
-        const rating = sum("linked") === success ? rate(success - sum("negative"), success) : "—";
+        const rating = rate(sum("eligible_replies") - sum("rated_negative"), sum("eligible_replies"));
         expected.push(display(known ? attempts : null), display(sum("timed") ? sum("active_seconds") / 3600 : null),
           rating, rate(success, attempts));
       } else {

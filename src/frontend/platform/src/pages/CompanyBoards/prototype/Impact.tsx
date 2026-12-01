@@ -1,208 +1,26 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { EmptyStateIllustration, StateView } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
 import { useTranslation } from "react-i18next";
 import "./leaderViews.css";
-import { useResearchReport } from "@/controllers/API/companyResearchReport";
 import type { BoardAsset } from "@/controllers/API/companyBoards";
 import type { MonitorSnapshot } from "@/controllers/API/companyMonitoring";
 import { health } from "./MonitorParts";
-import type { TrendPeriod } from "@/controllers/API/activityTrends";
-import { aggregation, fmt, pct, sceneAssets, useBoardTrends, useTopicMonitoring } from "./ActivityData";
+import { aggregation, associatedAssets, fmt, formatLaborEfficiency, pct, personDaysForHours, topicColors, useBoardTrends, useTopicMonitoring } from "./ActivityData";
 import { Chart, Link, Metric, Panel, Table, TrendNotice, useText } from "./ActivityWidgets";
+import { EmployeeUsageCloud } from "./EmployeeUsageCloud";
 import type { PrototypeDetailProps, PrototypeViewProps } from "./types";
 
-const categories = ["document", "image", "page", "other"] as const;
-const categoryNames = { document: "文档", image: "图片", page: "前端页面", other: "其他" };
-function valuation(metrics: ReturnType<typeof aggregation>, registers: PrototypeViewProps["registers"]) {
-  if (metrics.deliveries === null) return { hours: null, value: null };
-  const rates = registers.filter((r) => r.kind === "value-rate").sort((a, b) => b.date.localeCompare(a.date));
-  let hours = 0,
-    value = 0;
-  for (const output of metrics.outputs) {
-    const outputDay = output.output_day;
-    if (outputDay === null) return { hours: null, value: null };
-    const valid = rates.filter(
-      (r) =>
-        r.date <= outputDay &&
-        r.fields.category === output.output_category &&
-        r.fields.unit === output.kind,
-    );
-    if (!valid.length || valid[0].date === valid[1]?.date) return { hours: null, value: null };
-    const labor = output.successful * Number(valid[0].fields.hours);
-    hours += labor;
-    value += labor * Number(valid[0].fields.hourly);
-  }
-  return { hours, value };
-}
-
-function associatedAssets(props: PrototypeViewProps, topic: string) {
-  const ids = sceneAssets(
-    props,
-    new Set(props.data.ledger.filter((s) => s.kind === "scene" && s.parent_id === topic).map((s) => s.id)),
-  );
-  for (const asset of props.data.assets) if (asset.topic_id === topic) ids.add(asset.id);
-  return ids;
-}
-const colors = ["var(--al-blue)", "var(--al-teal)", "var(--al-slate)", "var(--al-amber)"];
-
-type Dot = { x: number; y: number; r: number };
-/** Areas are normalized to the busiest visible employee, independent of the number of employees. */
-function bubblePositions(values: number[], width: number, height: number): Dot[] {
-  if (!values.length || width < 24 || height < 24) return [];
-  const gap = 10;
-  const maxRadius = Math.min(84, width * 0.36, height * 0.42);
-  const maxUses = values[0]; // Callers order employees by descending usage.
-  const rows: { dots: Dot[]; width: number; height: number }[] = [];
-  let row = { dots: [] as Dot[], width: 0, height: 0 };
-  for (const uses of values) {
-    const r = Math.max(5, maxRadius * Math.sqrt(uses / maxUses));
-    if (row.dots.length && row.width + gap + 2 * r > width - 2 * gap) {
-      rows.push(row);
-      row = { dots: [], width: 0, height: 0 };
-    }
-    const left = row.width + (row.dots.length ? gap : 0);
-    row.dots.push({ x: left + r, y: 0, r });
-    row.width = left + r * 2;
-    row.height = Math.max(row.height, 2 * r);
-  }
-  rows.push(row);
-  const usedHeight = rows.reduce((sum, line) => sum + line.height + gap, -gap);
-  let top = Math.max(gap, (height - usedHeight) / 2);
-  return rows.flatMap(line => {
-    const left = (width - line.width) / 2;
-    const dots = line.dots.map(dot => ({ ...dot, x: left + dot.x, y: top + line.height / 2 }));
-    top += line.height + gap;
-    return dots;
-  });
-}
-
-function Cloud({ props, point }: { props: PrototypeViewProps; point?: TrendPeriod }) {
-  const t = useText();
-  const [topic, setTopic] = useState("all"),
-    [hover, setHover] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  const [scrollTop, setScrollTop] = useState(0);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const ob = new ResizeObserver(() => setSize({ width: el.clientWidth, height: el.clientHeight }));
-    ob.observe(el);
-    return () => ob.disconnect();
-  }, []);
-  const topics = props.data.ledger.filter((r) => r.kind === "topic");
-  const associations = new Map(topics.map((r) => [r.id, associatedAssets(props, r.id)]));
-  const employees = props.data.assets.filter(
-    (r) => r.kind === "employee" && (topic === "all" || associations.get(topic)?.has(r.id)),
-  );
-  const data = employees
-    .map((asset) => ({ asset, metrics: aggregation(point, asset.id) }))
-    .filter((r) => r.metrics.success && r.metrics.success > 0)
-    .sort((a, b) => (b.metrics.success || 0) - (a.metrics.success || 0) || a.asset.id.localeCompare(b.asset.id));
-  const dots = bubblePositions(
-    data.map((r) => r.metrics.success || 0),
-    size.width,
-    size.height,
-  );
-  const activeIndex = data.findIndex((r) => r.asset.id === hover);
-  const active = data[activeIndex];
-  const activeDot = dots[activeIndex];
-  const visibleY = (activeDot?.y ?? 0) - scrollTop;
-  const name = (asset: BoardAsset) =>
-    topics
-      .filter((r) => associations.get(r.id)?.has(asset.id))
-      .map((r) => r.name)
-      .join("、") || "—";
-  return (
-    <>
-      <div className="al-cloud-toolbar">
-        <div className="al-bubble-filters" aria-label={t("专题")}>
-          {[{ id: "all", name: t("全部") }, ...topics].map((r, i) => (
-            <button
-              key={r.id}
-              data-bubble-topic={r.id}
-              aria-pressed={topic === r.id}
-              onClick={() => setTopic(r.id)}
-            >
-              {i > 0 && <i className="al-dot" style={{ background: colors[(i - 1) % 4] }} />}
-              {r.name}
-            </button>
-          ))}
-        </div>
-        <span className="al-caption">
-          {employees.length} {t("名数字员工")}
-        </span>
-      </div>
-      <div className="al-cloud-wrap">
-        <div className="al-cloud" ref={box} onScroll={event => setScrollTop(event.currentTarget.scrollTop)}
-          data-ready="true" role="group" aria-label={t("数字员工使用气泡云")}>
-          {!data.length && (
-            <StateView
-              size="panel"
-              className="lv-cloud-empty"
-              image={<EmptyStateIllustration />}
-              title={t(employees.length ? "本月暂无已记录的成功执行" : "当前范围没有数字员工")}
-            />
-          )}
-          {dots.map((p, i) => {
-            const { asset, metrics } = data[i];
-            const color = topics.findIndex((topic) => associations.get(topic.id)?.has(asset.id));
-            const title = asset.name + " · " + fmt(metrics.success) + " " + t("次");
-            const fullLabel = p.r >= 38;
-            return (
-              <button
-                key={asset.id}
-                className="al-bubble"
-                data-app={asset.id}
-                data-uses={metrics.success}
-                data-full-label={fullLabel || undefined}
-                style={
-                  {
-                    left: p.x,
-                    top: p.y,
-                    width: p.r * 2,
-                    height: p.r * 2,
-                    "--bubble-color": colors[Math.max(0, color) % 4],
-                    "--bubble-font": (fullLabel ? Math.min(17, p.r * 0.25) : Math.max(10, Math.min(25, p.r * 0.72))) + "px",
-                  } as CSSProperties
-                }
-                aria-label={title}
-                onMouseEnter={() => setHover(asset.id)}
-                onFocus={() => setHover(asset.id)}
-                onMouseLeave={() => setHover(null)}
-                onBlur={() => setHover(null)}
-                onClick={() => props.open("asset:" + asset.id, asset.name)}
-              >
-                {p.r >= 9 && (
-                  <span className="al-bubble-name">{fullLabel ? asset.name : Array.from(asset.name)[0]}</span>
-                )}
-                {fullLabel && p.r >= 46 && <span className="lv-bubble-count">{fmt(metrics.success)} {t("次")}</span>}
-              </button>
-            );
-          })}
-        </div>
-        {active && activeDot && (
-          <div className="al-bubble-tooltip" role="status" style={{
-            left: Math.max(4, Math.min(size.width - 216, activeDot.x - 104)),
-            top: visibleY + activeDot.r + 78 <= size.height
-              ? visibleY + activeDot.r + 4
-              : Math.max(4, visibleY - activeDot.r - 70),
-          }}>
-            <b>{active.asset.name}</b>
-            <span>
-              {name(active.asset)} · {fmt(active.metrics.success)} {t("次")} · {t("好评率")}{" "}
-              {pct(active.metrics.rating)}
-            </span>
-          </div>
-        )}
-      </div>
-      <div className="al-cloud-legend">
-        <span>{t("气泡大小 · 使用次数")}</span>
-        <span>{props.period}</span>
-      </div>
-    </>
-  );
+function deliveryBreakdown(metrics: ReturnType<typeof aggregation>, t: (key: string) => string) {
+  if (metrics.deliveries === null) return undefined;
+  const counts = { document: 0, image: 0, page: 0, other: 0, unclassified: 0 };
+  const labels = { document: "文档", image: "图片", page: "前端页面", other: "其他", unclassified: "未归类" };
+  for (const row of metrics.outputs) counts[row.output_category ?? "unclassified"] += row.successful;
+  return (Object.keys(counts) as (keyof typeof counts)[])
+    .filter(key => counts[key] > 0)
+    .sort((a, b) => counts[b] - counts[a])
+    .slice(0, 3)
+    .map(key => t(labels[key]) + " " + fmt(counts[key]))
+    .join(" · ");
 }
 
 function topicSummary(props: PrototypeViewProps, id: string, snapshot?: MonitorSnapshot) {
@@ -218,7 +36,8 @@ function topicSummary(props: PrototypeViewProps, id: string, snapshot?: MonitorS
   };
 }
 export default function Impact(props: PrototypeViewProps) {
-  const { data, period, open } = props;
+  const { data, open } = props;
+  const { i18n } = useTranslation();
   const t = useText();
   const query = useBoardTrends(data, props.board),
     series = query.data;
@@ -230,6 +49,9 @@ export default function Impact(props: PrototypeViewProps) {
   const totals = aggregation(series?.year),
     point = series?.months[month - 1],
     current = aggregation(point);
+  const personDays = personDaysForHours(totals.hours);
+  const efficiencyText = formatLaborEfficiency(personDays, i18n.resolvedLanguage)
+    + (personDays === null ? "" : " " + t("currencyYuan"));
   const months = Array.from({ length: month }, (_, i) => aggregation(series?.months[i]));
   const target = (id: string) => () =>
     open(
@@ -256,26 +78,24 @@ export default function Impact(props: PrototypeViewProps) {
       observer.disconnect();
     };
   }, [topics.length]);
-  const title = t("年度累计") + " · " + t("已观测 Web 运行");
   return (
     <section id="al-business" className="al-view" aria-label={t("业务赋能")}>
       {query.isError && <TrendNotice retry={query.refetch} />}
       {monitoring.isError && <TrendNotice retry={monitoring.refetch} />}
       <div className="al-stats">
         <Metric
-          name={t("数字员工完成任务数")}
+          name={t("数字员工服务次数")}
           value={fmt(totals.success)}
           unit={t("次")}
-          note={title + " · " + t("成功执行")}
           open={open}
           to="applications:year"
-          detailTitle={t("年度数字员工任务台账")}
+          detailTitle={t("年度数字员工服务明细")}
         />
         <Metric
           name={t("数字员工总工时")}
           value={fmt(totals.hours)}
           unit={t("小时")}
-          note={t("年度累计 · 有效执行时长")}
+          note={<span className="lv-efficiency">{t("laborEfficiency")} <b>{efficiencyText}</b></span>}
           open={open}
           to="labor:year"
         />
@@ -283,7 +103,7 @@ export default function Impact(props: PrototypeViewProps) {
           name={t("年度交付物产出")}
           value={fmt(totals.deliveries)}
           unit={t("件")}
-          note={t("年度累计 · 文件及项目版本")}
+          note={deliveryBreakdown(totals, t)}
           open={open}
           to="deliveries:year"
           detailTitle={t("交付物产出明细")}
@@ -291,7 +111,15 @@ export default function Impact(props: PrototypeViewProps) {
         <Metric
           name={t("好评率")}
           value={pct(totals.rating)}
-          note={title}
+          note={totals.ratings > 0 && (
+            <span title={fmt(totals.ratings) + " " + t("条回复") + " · " + t("replyRatingScope")}>
+              {[
+                t("explicitPositive") + " " + fmt(totals.explicitPositive),
+                t("defaultPositive") + " " + fmt(totals.defaultPositive),
+                t("negativeReplies") + " " + fmt(totals.negativeRatings),
+              ].join(" · ")}
+            </span>
+          )}
           open={open}
           to="ratings"
           detailTitle={t("业务服务好评率")}
@@ -303,7 +131,7 @@ export default function Impact(props: PrototypeViewProps) {
           title={t("数字员工使用分布")}
           action={<Link to="applications" open={open} title={t("数字员工明细")} />}
         >
-          <Cloud props={props} point={point} />
+          <EmployeeUsageCloud view={props} />
         </Panel>
         <section className="al-panel al-topic-control">
           <div className="al-panel-head">
@@ -334,7 +162,7 @@ export default function Impact(props: PrototypeViewProps) {
                 <button
                   key={r.id}
                   className="al-topic-entry"
-                  style={{ "--topic-color": colors[index % colors.length] } as CSSProperties}
+                  style={{ "--topic-color": topicColors[index % topicColors.length] } as CSSProperties}
                   data-detail={"topic-operations:" + r.id}
                   onClick={() => open("topic-operations:" + r.id, r.name)}
                 >
@@ -376,8 +204,6 @@ export default function Impact(props: PrototypeViewProps) {
             <Chart
               name={t("作业工时")}
               unit={t("小时")}
-              period={period}
-              cutoff={data.cutoff}
               selected={month}
               values={months.map((m) => m.hours)}
               line={{
@@ -406,8 +232,6 @@ export default function Impact(props: PrototypeViewProps) {
             <Chart
               name={t("交付物产出")}
               unit={t("件")}
-              period={period}
-              cutoff={data.cutoff}
               selected={month}
               values={months.map((m) => m.deliveries)}
               line={{
@@ -424,16 +248,10 @@ export default function Impact(props: PrototypeViewProps) {
 }
 
 export function ImpactDetail(props: PrototypeDetailProps) {
-  const { target, data, open, period } = props;
+  const { target, data, open } = props;
   const t = useText(),
     query = useBoardTrends(data, props.board);
-  const { t: researchText } = useTranslation("researchReport");
-  const [mode, setMode] = useState(() =>
-      target.startsWith("labor") && new URLSearchParams(window.location.search).get("laborMode") === "equiv"
-        ? "equiv"
-        : "hours",
-    ),
-    [needle, setNeedle] = useState(""),
+  const [needle, setNeedle] = useState(""),
     [topic, setTopic] = useState("all");
   const [route, scope] = target.split(":");
   const monitoring = useTopicMonitoring(
@@ -442,35 +260,10 @@ export function ImpactDetail(props: PrototypeDetailProps) {
   );
   const maxMonth = data.month || 12;
   const selected = scope === "year" ? 0 : Number(scope) || maxMonth;
-  const needEquivalent = route === "labor" && mode === "equiv";
-  const report = useResearchReport("lead", data.year, needEquivalent);
   const series = query.data,
-    point = selected ? series?.months[selected - 1] : series?.year,
-    totals = aggregation(point);
+    point = selected ? series?.months[selected - 1] : series?.year;
   const months = Array.from({ length: maxMonth }, (_, i) => aggregation(series?.months[i]));
   const topics = data.ledger.filter((r) => r.kind === "topic");
-  const select = (
-    <label className="al-month-picker">
-      <span>{t("统计期间")}</span>
-      <select
-        className="al-select"
-        aria-label={t("选择统计期间")}
-        value={selected}
-        onChange={(e) => open(route + ":" + (Number(e.target.value) || "year"), props.title)}
-      >
-        <option value={0}>
-          {data.year} {t("年累计")}
-        </option>
-        {months.map((_, i) => (
-          <option value={i + 1} key={i}>
-            {i + 1} {t("月")}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-  if (needEquivalent && report.isLoading) return <p role="status" className="al-empty">{t("正在读取看板…")}</p>;
-  if (needEquivalent && report.isError) return <TrendNotice retry={report.refetch} />;
   if (query.isError) return <TrendNotice retry={query.refetch} />;
   if (monitoring.isError) return <TrendNotice retry={monitoring.refetch} />;
   if (route === "ratings")
@@ -489,158 +282,11 @@ export function ImpactDetail(props: PrototypeDetailProps) {
         />
       </Panel>
     );
-  if (route === "deliveries")
-    return (
-      <>
-        {select}
-        <Panel title={t("产出类型")}>
-          <Table
-            heads={[t("交付物类型"), t("数量（件）")]}
-            rows={[
-              ...categories.map((k) => [
-                t(categoryNames[k]),
-                fmt(
-                  totals.deliveries === null
-                    ? null
-                    : totals.outputs.filter((r) => r.output_category === k).reduce((n, r) => n + r.successful, 0),
-                ),
-              ]),
-              [
-                t("待归类文件与版本"),
-                fmt(
-                  totals.deliveries === null
-                    ? null
-                    : totals.outputs.filter((r) => !r.output_category).reduce((n, r) => n + r.successful, 0),
-                ),
-              ],
-              [t("合计"), fmt(totals.deliveries)],
-            ]}
-          />
-        </Panel>
-        <Panel title={t("交付物产出与 Token 消耗")}>
-          <Chart
-            name={t("交付物产出")}
-            unit={t("件")}
-            period={period}
-            cutoff={data.cutoff}
-            selected={selected}
-            values={months.map((m) => m.deliveries)}
-            line={{
-              name: t("Token 消耗"),
-              unit: t("百万 Token"),
-              values: months.map((m) => (m.tokens === null ? null : m.tokens / 1e6)),
-            }}
-          />
-        </Panel>
-      </>
-    );
-  if (route === "labor") {
-    const estimate = mode === "equiv",
-      days = mode === "days",
-      unit = t(days ? "工作日" : "小时");
-    const val = (m: ReturnType<typeof aggregation>) =>
-      estimate ? valuation(m, props.registers).hours : m.hours === null ? null : days ? m.hours / 8 : m.hours;
-    const annual = estimate && report.data &&
-      (report.data.source === "annual" || report.data.source === "monthly") ? report.data : null;
-    const history = estimate ? report.data?.history ?? [] : [];
-    const hasHistory = history.length > 0;
-    const historical = history.find((entry) => entry.month === selected);
-    const direct = selected ? historical : annual?.metrics;
-    const legacy = valuation(totals, props.registers);
-    const asNumber = (v: string | number | null | undefined) => v == null ? null : Number(v);
-    const equivalentDays = direct ? asNumber(direct.equivalent_days) : legacy.hours === null ? null : legacy.hours / 8;
-    const equivalentValue = direct ? asNumber(direct.equivalent_value) : legacy.value === null ? null : legacy.value / 10000;
-    const sourceNote = historical
-      ? researchText("monthly", { year: data.year, month: historical.month })
-      : annual && researchText(annual.source, { year: data.year, month: annual.source_month });
-
-    const modeText = t(estimate ? "等效人工工作量" : days ? "作业工作日" : "实际执行工时");
-    return (
-      <>
-        {select}
-        <div className="al-toolbar">
-          {[
-            ["hours", "实际执行工时"],
-            ["days", "作业工作日"],
-            ["equiv", "等效人工工作量"],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              data-labor={key}
-              className="al-button"
-              aria-pressed={key === mode}
-              onClick={() => setMode(key)}
-            >
-              {t(label)}
-            </button>
-          ))}
-        </div>
-        <div className="al-stats">
-          <Metric
-            name={t(historical ? "截至所选月年累计" : selected ? "所选月累计" : "年度累计")}
-            value={fmt(direct ? equivalentDays === null ? null : equivalentDays * 8 : val(totals))}
-            unit={unit}
-            note={direct && sourceNote ? sourceNote : modeText}
-          />
-          {estimate ? (
-            <>
-              <Metric
-                name={t("等效人工工作日")}
-                value={fmt(equivalentDays)}
-                unit={t("人天")}
-                note={t("8 小时 / 人天")}
-              />
-              <Metric
-                name={t("等效工作量价值")}
-                value={fmt(equivalentValue)}
-                unit={t("万元")}
-                note={direct && sourceNote ? sourceNote : t("按交付日生效参数估算")}
-              />
-            </>
-          ) : (
-            <Metric
-              name={t("工时计量覆盖率")}
-              value={pct(totals.timerCoverage)}
-              note={t("已观测成功和失败任务")}
-            />
-          )}
-          <Metric
-            name={t("同期交付物")}
-            value={fmt(totals.deliveries)}
-            unit={t("件")}
-            note={t("文件及项目版本")}
-            open={open}
-            to={"deliveries:" + (selected || "year")}
-          />
-        </div>
-        <Panel title={hasHistory ? researchText("historyTrend") : t(estimate ? "月度等效工作量（估算）" : "月度作业趋势")}>
-          <Chart
-            name={modeText}
-            unit={unit}
-            period={period}
-            cutoff={data.cutoff}
-            selected={selected}
-            values={hasHistory ? months.map((_, i) => {
-              const days = asNumber(history.find((entry) => entry.month === i + 1)?.equivalent_days);
-              return days === null ? null : days * 8;
-            }) : months.map((m) => val(m))}
-          />
-        </Panel>
-        <div className="al-info">
-          {hasHistory ? researchText("historyExplanation") : t(
-            estimate
-              ? "按交付日匹配成果类别、文件或版本单位、折算工时与小时单价。缺少分类或有效参数时暂缺估值。"
-              : "成功和失败任务均累计主动工作时间，扣除排队、暂停、人工等待和纯工具等待。每个工作日按 8 小时折算。",
-          )}
-        </div>
-      </>
-    );
-  }
   if (route === "topic-register")
     return (
       <Panel
         title={t("建设与运行")}
-        action={<Link open={open} to="strategy:special" title={t("公司建设与经营明细")} />}
+        action={<Link open={open} to="strategy:special" title={t("sceneDevelopmentDetails")} />}
       >
         <Table
           heads={["专题", "年度计划资产", "年度已上线", "本期运行管理资产", "本期异常资产", "未监测"].map(t)}

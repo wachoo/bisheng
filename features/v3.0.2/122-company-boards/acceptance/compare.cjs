@@ -75,27 +75,25 @@ async function checkShell(page, sidebar, viewport, buildHeader, anchor, view) {
 }
 
 async function checkTabHistory(page) {
-  await page.goto(root + "/leadboard");
-  const group = headerGroup(page);
-  await group.getByRole("radio", {name:leadTabs.impact}).click();
-  const month = page.locator('#leadboard-period-slot input[type="month"]');
   const period = "2025-05";
-  await month.fill(period);
-  await page.waitForURL(url => url.searchParams.get("period") === period);
+  await page.goto(root + "/leadboard?view=impact&period=" + period);
+  const group = headerGroup(page);
+  const month = page.locator('#al-home time[datetime="' + period + '"]');
+  await month.waitFor();
   await page.locator('#al-home [data-detail="topic-register"]').click();
   const detail = page.locator("#al-detail > div:visible");
   await detail.getByRole("heading", {name:"专题台账", exact:true}).first().waitFor();
   const detailUrl = page.url();
-  await detail.getByRole("button", {name:"公司建设与经营明细", exact:true}).click();
-  await detail.getByRole("button", {name:/科研项目与课题/}).click();
-  await detail.getByRole("button", {name:"课题", exact:true}).waitFor();
+  await detail.getByRole("button", {name:"场景建设与运行明细", exact:true}).click();
+  await detail.getByRole("button", {name:/^年度场景建设台账/}).click();
+  await detail.getByRole("columnheader", {name:"场景名称", exact:true}).waitFor();
   await detail.locator("[data-back]").click();
   await detail.locator("[data-back]").click();
-  assert.equal(page.url(), detailUrl, "financial drilldown returns to the topics for the selected month");
+  assert.equal(page.url(), detailUrl, "scene drilldown returns to the topics for the selected month");
   await group.getByRole("radio", {name:leadTabs.activity}).click();
   await page.locator("#al-home:visible #al-adoption").waitFor();
   const next = new URL(page.url()).searchParams;
-  assert.equal(next.get("period"), period, "switching view preserves reporting month");
+  assert(!next.has("period"), "switching view returns to the current month");
   assert(!next.has("detail") && !next.has("title"), "new view opens at overview");
   await page.goBack();
   assert.equal(page.url(), detailUrl, "browser back restores the exact drilldown");
@@ -104,7 +102,7 @@ async function checkTabHistory(page) {
   assert(await group.getByRole("radio", {name:leadTabs.impact, checked:true}).isVisible());
   await detail.locator("[data-back]").click();
   await page.locator("#al-home:visible #al-business").waitFor();
-  assert.equal(await month.inputValue(), period);
+  await month.waitFor();
   const ledgerMenu = page.locator('a.navlink[href^="/board-ledger"]');
   await ledgerMenu.click();
   await page.waitForURL(url => url.pathname === "/board-ledger" && url.searchParams.get("year") === period.slice(0, 4));
@@ -141,12 +139,6 @@ async function checkTabHistory(page) {
       await page.waitForLoadState("networkidle");
       assert.equal(await page.locator("#al-home h1:visible").count(),0,anchor + " has no duplicate title row");
       assert.equal(await page.getByRole("button",{name:/专项台账/}).count(),0);
-      if (view === "impact" || view === "activity") {
-        const periodField = page.locator("#leadboard-period-slot input[type=month]");
-        assert(await periodField.isVisible(), "period remains available in the native header");
-        const pickerEnd = await periodField.boundingBox(), tabs = await headerGroup(page).boundingBox();
-        assert(pickerEnd.x + pickerEnd.width <= tabs.x, "month control clears the central navigation");
-      }
       const area=await checkShell(page,sidebar,screen,nativeCenters.get(screen.width),anchor,view);
       await original.setViewportSize({width:Math.round(area.width),height:Math.round(area.height)});
       await frame.locator("#al-home").waitFor();
@@ -169,7 +161,7 @@ async function checkTabHistory(page) {
     await page.goto(root+"/board-ledger");
     const nav=page.getByRole("navigation",{name:"看板填报台账"});
     await nav.waitFor();
-    const titles=["年度建设计划","知识接入计划","科研与经营"];
+    const titles=["年度建设计划","知识接入计划"];
     assert.deepEqual(await nav.getByRole("link").allTextContents(),titles);
     for (const name of titles) {
       await nav.getByRole("link",{name,exact:true}).click();
@@ -181,6 +173,11 @@ async function checkTabHistory(page) {
     await nav.getByRole("link",{name:titles[0]}).click();
     await page.waitForLoadState("networkidle");
     await page.screenshot({path:path.join(out,"registers-local.png")});
+    for (const kind of ["research", "project", "subject"]) {
+      await page.goto(root + "/board-ledger/" + kind);
+      await page.locator("main.br-center").getByRole("status").filter({hasText:"台账地址无效。"}).waitFor();
+      assert.equal(await nav.locator('a[aria-current="page"]').count(), 0);
+    }
     await page.goto(root+"/leadboard");
     await page.locator("#strategy-cockpit .card.hero").waitFor();
     await page.getByRole("button",{name:/主题/}).first().click();
@@ -208,7 +205,7 @@ async function checkTabHistory(page) {
       await page.screenshot({path:path.join(out, anchor + "-dark.png")});
     }
     await page.getByRole("button",{name:/主题/}).first().click();
-    console.log("Three registers, native light/dark theme, page errors:",errors);
+    console.log("Two planning tabs, retired ledger URLs, native light/dark theme, page errors:",errors);
     assert.equal(errors.length,0);
   } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

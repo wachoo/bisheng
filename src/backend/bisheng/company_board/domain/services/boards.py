@@ -75,7 +75,6 @@ def strategic_totals(rows: list[dict], year: int, cutoff: date, knowledge=()) ->
         "knowledge_verified": sum(group["completed"] for group in knowledge),
         "employee_target": goals.get("employee"),
         "scene_target": goals.get("scene"),
-        "knowledge_target": goals.get("knowledge"),
         "knowledge_planned": sum(group["target"] for group in knowledge),
         "knowledge_categories": list(knowledge),
     }
@@ -128,9 +127,7 @@ async def overview(user: UserPayload, board: BoardKind, year: int, month: int | 
         "departments": departments,
         "assets": assets,
         "ledger": rows,
-        "strategy": strategic_totals(rows, year, cutoff, knowledge)
-        if board == "lead"
-        else None,
+        "strategy": strategic_totals(rows, year, cutoff, knowledge) if board == "lead" else None,
         "runtime": runtime,
         "satisfaction": await satisfaction(tenant_id, start - timedelta(hours=8), end - timedelta(hours=8))
         if board == "lead"
@@ -146,7 +143,7 @@ async def ledger_for(user: UserPayload, year: int):
 async def record_entry(user: UserPayload, data: LedgerInput, entry_id: str | None = None, revision: int = 0):
     await require_access(user, "manage")
     if data.kind == "collection":
-        raise BoardLedgerInvalidError(msg="请在知识接入计划维护分类目标，在知识库选择业务分类。")
+        raise BoardLedgerInvalidError(msg="请在知识接入计划维护分类目标。请在知识库选择业务分类。")
     if data.kind == "release":
         raise BoardLedgerInvalidError(msg="资产首次上线由系统记录。")
     if data.kind == "goal" and data.indicator == "knowledge":

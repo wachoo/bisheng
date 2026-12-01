@@ -3,7 +3,6 @@ import type { CompanyBoard } from "./companyBoards";
 
 export type SupplementKind =
   | "project"
-  | "subject"
   | "expense"
   | "receivable"
   | "receipt"
@@ -12,8 +11,7 @@ export type SupplementKind =
   | "collection-meta"
   | "asset-profile"
   | "scene-asset"
-  | "scene-team"
-  | "value-rate";
+  | "scene-team";
 
 export interface SupplementalRow {
   id: string;

@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Kind = Literal[
     "project",
-    "subject",
     "expense",
     "receivable",
     "receipt",
@@ -18,12 +17,10 @@ Kind = Literal[
     "asset-profile",
     "scene-asset",
     "scene-team",
-    "value-rate",
 ]
 # field names stored in the register and their input formats
 FIELDS = {
     "project": {"ai": "flag", "end": "date", "budget": "amount"},
-    "subject": {"ai": "flag", "end": "date"},
     "expense": {"amount": "signed"},
     "receivable": {"amount": "amount", "contract": "text"},
     "receipt": {"amount": "amount"},
@@ -42,10 +39,8 @@ FIELDS = {
     "asset-profile": {"direction": "text", "description": "text", "rules": "text"},
     "scene-asset": {"asset": "text", "end": "date"},
     "scene-team": {"department": "department", "end": "date"},
-    "value-rate": {"category": "category", "unit": "unit", "hours": "amount", "hourly": "amount"},
 }
 PARENTS = {
-    "subject": "project",
     "expense": "project",
     "receivable": "project",
     "receipt": "receivable",
@@ -58,7 +53,6 @@ PARENTS = {
 }
 REQUIRED = {
     "project": ["ai"],
-    "subject": ["ai"],
     "expense": ["amount"],
     "receivable": ["amount", "contract"],
     "receipt": ["amount"],
@@ -67,7 +61,6 @@ REQUIRED = {
     "collection-meta": ["category"],
     "scene-asset": ["asset"],
     "scene-team": ["department"],
-    "value-rate": ["category", "unit", "hours", "hourly"],
 }
 
 
@@ -133,13 +126,8 @@ class SupplementInput(BaseModel):
                     raise ValueError("金额或工时超出有效范围")
             if fmt == "date" and Date.fromisoformat(v) < self.date:
                 raise ValueError("结束日期早于生效日期")
-            enums = {
-                "flag": {"yes", "no"},
-                "category": {"document", "image", "page", "other"},
-                "unit": {"file", "version"},
-            }
-            if fmt in enums and v not in enums[fmt]:
-                raise ValueError("无效的分类或单位")
+            if fmt == "flag" and v not in {"yes", "no"}:
+                raise ValueError("无效的选项")
         if self.date.year != self.year:
             raise ValueError("记录年度须与业务日期一致")
         if self.kind == "asset-profile" and not self.fields:

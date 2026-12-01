@@ -15,6 +15,9 @@ from bisheng.company_board.domain.schemas.supplement import PARENTS
 from bisheng.core.database import get_async_db_session
 
 
+ARCHIVED_REGISTER_KINDS = ("recognition", "research-report", "research-annual", "research-subject", "subject")
+
+
 def public(row):
     return {
         "id": row.id,
@@ -30,7 +33,7 @@ def public(row):
 
 async def list_supplements(tenant, cutoff, kinds=None):
     latest = select(Row.id, func.max(Row.revision).label("revision")).where(
-        Row.tenant_id == tenant, Row.kind != "recognition"
+        Row.tenant_id == tenant, Row.kind.notin_(ARCHIVED_REGISTER_KINDS)
     )
     if kinds is not None:
         included = set(kinds)
@@ -38,7 +41,9 @@ async def list_supplements(tenant, cutoff, kinds=None):
             included.add("asset-binding")
         latest = latest.where(Row.kind.in_(included))
     else:
-        latest = latest.where(Row.kind.notin_(("research-report", "research-annual", "research-subject", "publication-watch", "publication-legacy", "category-plan", "category-list", "scene-links")))
+        latest = latest.where(
+            Row.kind.notin_(("publication-watch", "publication-legacy", "category-plan", "category-list", "scene-links"))
+        )
     if cutoff is not None:
         # The annual contract plan includes instalments due later in the reporting year.
         # Other records only take effect on their business date.

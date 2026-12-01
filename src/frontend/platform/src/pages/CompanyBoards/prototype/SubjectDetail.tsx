@@ -384,7 +384,7 @@ function Asset(
               fmt(m.hours),
               "成功及失败任务的主动工时（小时）",
             )}
-            {wmKpi("好评率", pct(m.rating), "已关联评价的执行")}
+            {wmKpi("好评率", pct(m.rating), fmt(period ? m.ratings : null) + " " + t("条回复"))}
             {wmKpi(
               "执行成功率",
               pct(total ? success / total : null),

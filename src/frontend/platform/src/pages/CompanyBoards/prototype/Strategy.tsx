@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { CaseOutput } from "../CaseOutput";
 import { kinds, strategyRows, strategyTopicAssets } from "./StrategyModel";
 import { aggregation, pct as percentage, useBoardTrends } from "./ActivityData";
+import { TOTAL_ASSET_DIRECTORY } from "./ActivityDirectory";
 import type { PrototypeViewProps } from "./types";
 import frameCss from "./StrategyFrame.css?inline";
 
@@ -73,6 +74,7 @@ export default function Strategy({ data, period, open, registers, board }: Proto
   const [tab, selectTab] = useState("");
   const [rank, setRank] = useState(false);
   const { t: caseText } = useTranslation("topicExample");
+  const { t: activityText } = useTranslation("activityCharts");
   const { t: serviceText } = useTranslation("companyBoards", { keyPrefix: "sceneService" });
   const { topics, workers, depRanks, workerRanks } = strategyRows(data);
   const trend = useBoardTrends(data, board).data?.months.find((m) => m.month === data.month);
@@ -236,11 +238,11 @@ export default function Strategy({ data, period, open, registers, board }: Proto
                       <Hit
                         cls="inv-title"
                         label="查看全部 AI 资产"
-                        go={() => detail("assets:all", "公司 AI 资产目录")}
+                        go={() => open(TOTAL_ASSET_DIRECTORY, activityText("assetDirectoryTitle"))}
                       >
                         <h2 className="card-title">公司 AI 资产概况</h2>
                         <div className="subtle">
-                          截至 {data.catalog_as_of} · 当前目录 <b>{data.assets.length}</b> 项
+                          当前目录 <b>{data.assets.length}</b> 项
                         </div>
                       </Hit>
                       {kinds.map((k) => (

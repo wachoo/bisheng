@@ -1,7 +1,5 @@
 import { useTranslation } from "react-i18next";
 import { Fragment, useState, type ReactNode } from "react";
-import { isReportView, ResearchReportDetail } from "./ResearchReportDetail";
-import { CaseOutput } from "../CaseOutput";
 import type { PrototypeDetailProps } from "./types";
 import {
   constructionAssetTarget,
@@ -18,13 +16,7 @@ const sceneAttribution =
   "按执行当日数字员工唯一有效的场景关系统计。员工由多个场景共用且本次归属未确认时，该次执行仅计入公司总量。";
 const archives = [
   ["construction", "年度场景建设台账"],
-  ["plan", "专题计划资产台账"],
   ["candidates", "场景价值榜"],
-  ["research", "科研项目与课题"],
-  ["spending", "年度 AI 经费支出"],
-  ["budget", "在研项目预算"],
-  ["forecast", "预估年度 AI 产值"],
-  ["receivables", "合同本年度待收款"],
 ];
 function Table({
   heads,
@@ -147,12 +139,12 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
   const { t: activityText } = useTranslation("activityCharts");
   const [, route, arg] = target.split(":");
   const trend = useBoardTrends(data, board).data?.months.find((m) => m.month === data.month);
-  const { topics, scenes, plans, published, workers, depRanks, workerRanks } =
+  const { topics, scenes, published, workers, depRanks, workerRanks } =
     strategyRows(data);
   const [q, search] = useState("");
   const [topic, pickTopic] = useState("all");
   const [department, pickDept] = useState("all");
-  const [mode, setMode] = useState(route === "research" && arg === "subject" ? "subject" : "all");
+  const [mode, setMode] = useState("all");
   const [reverse, setReverse] = useState(false);
   const searchBox = (
     <input
@@ -222,52 +214,9 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
       </button>
     ));
   const scLink = (id: string, name: string) => jump("scene:" + id, name);
-  if (route === "topics")
-    return (
-      <Panel name="已登记专题">
-        <Table
-          heads={["专题", "建设场景", "代表案例", "已发布资产"]}
-          rows={topics.map((t) => [
-            jump("topic:" + t.id, t.name),
-            scenes.filter((s) => s.parent_id === t.id).length,
-            registers.filter((r) => r.kind === "case" && r.parent_id === t.id && r.date <= data.cutoff)
-              .length,
-            data.assets.filter((a) => strategyTopicAssets(data, registers, t.id).has(a.id)).length,
-          ])}
-        />
-      </Panel>
-    );
-  if (route === "goals")
-    return (
-      <Panel name="年度目标与建设进度" caption={data.cutoff}>
-        <Table
-          heads={["建设指标", "已完成", "年度目标", "完成率"]}
-          rows={[
-            [
-              jump("annual", "数字员工建设"),
-              data.strategy.employee_built,
-              data.strategy.employee_target ?? "—",
-              pct(
-                data.strategy.employee_target
-                  ? data.strategy.employee_built / data.strategy.employee_target
-                  : null,
-              ),
-            ],
-            [
-              jump("construction", "业务场景投产"),
-              data.strategy.scene_launched,
-              data.strategy.scene_target ?? "—",
-              pct(
-                data.strategy.scene_target ? data.strategy.scene_launched / data.strategy.scene_target : null,
-              ),
-            ],
-          ]}
-        />
-      </Panel>
-    );
   if (route === "special")
     return (
-      <Panel name="业务与经营明细">
+      <Panel name={activityText("sceneDevelopmentDetails")}>
         <div className="v4-archive">
           {archives.map(([key, name]) => (
             <button key={key} className="al-button" onClick={() => open("strategy:" + key, name)}>
@@ -277,24 +226,6 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
         </div>
       </Panel>
     );
-  if (isReportView(route))
-    return <ResearchReportDetail year={data.year} view={route} subjectTab={arg === "subject"} />;
-  if (route === "case") {
-    const c = registers.find((r) => r.kind === "case" && r.id === arg && r.date <= data.cutoff);
-    if (!c) return <Panel name="专题代表案例">当前期间未登记该案例</Panel>;
-    return (
-      <>
-        <Panel name={c.name} caption={c.date}>
-          {link("asset:" + c.fields.assets, assetName(c.fields.assets), caseText("viewEmployee"))}
-          {c.fields.summary && <p className="al-info">{c.fields.summary}</p>}
-          <div className="al-info">案例输入 · {c.fields.input || "尚未登记"}</div>
-        </Panel>
-        <Panel name={c.fields.sampleTitle || "案例输出"}>
-          <CaseOutput fields={c.fields} empty="尚未登记案例输出" />
-        </Panel>
-      </>
-    );
-  }
   if (route === "knowledge") {
     const { knowledge_categories = [], knowledge_verified, knowledge_planned } = data.strategy;
     return (
@@ -457,54 +388,6 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
       </>
     );
   }
-  if (route === "plan") {
-    const scoped = plans.filter(
-      (r) => topic === "all" || scenes.some((s) => s.id === r.parent_id && s.parent_id === topic),
-    );
-    const done = scoped.filter((r) => published.some((p) => p.id === r.id)).length;
-    return (
-      <>
-        <Stats
-          rows={[
-            ["计划 AI 资产", scoped.length],
-            ["已完成 AI 资产", done],
-            ["完成率", scoped.length ? Math.round((100 * done) / scoped.length) + "%" : "—"],
-          ]}
-        />
-        <div className="al-toolbar">
-          {topicSelect}
-          <Options
-            label="上线状态"
-            current={mode}
-            set={setMode}
-            options={[
-              ["all", "全部状态"],
-              ["done", "已上线"],
-              ["waiting", "待上线"],
-            ]}
-          />
-        </div>
-        <Table
-          heads={["AI 资产名称", "类型", "所属场景", "所属专题", "上线状态"]}
-          rows={scoped.flatMap((r) => {
-            const s = scenes.find((x) => x.id === r.parent_id);
-            const ok = published.some((x) => x.id === r.id);
-            return mode === "all" || (mode === "done") === ok
-              ? [
-                  [
-                    link("asset:" + r.asset_key, assetName(r.asset_key)),
-                    kindLabel(r.asset_key),
-                    s ? scLink(s.id, s.name) : "—",
-                    top(s?.parent_id || null),
-                    ok ? "已上线" : "待上线",
-                  ],
-                ]
-              : [];
-          })}
-        />
-      </>
-    );
-  }
   if (route === "candidates") {
     const entries = rankedScenes(data.scene_usage || [], data.cutoff);
     const start = new Date(data.cutoff + "T00:00:00Z");
@@ -647,7 +530,7 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
     const cases = registers.filter((r) => r.kind === "case" && r.parent_id === arg && r.date <= data.cutoff);
     return (
       <>
-        <Panel name="专题选录的已发布资产" caption={"截至 " + data.catalog_as_of}>
+        <Panel name="专题选录的已发布资产">
           {table}
         </Panel>
         <Panel name="专题代表案例">

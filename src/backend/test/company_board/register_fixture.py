@@ -17,6 +17,7 @@ from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.company_board.api.router import router
 from bisheng.company_board.domain.models.feedback import BoardIssueResolution, BoardRating
 from bisheng.company_board.domain.models.ledger import BoardLedger
+from bisheng.database.models.assistant import Assistant
 from bisheng.database.models.audit_log import AuditLog
 from bisheng.company_board.domain.models.runtime_event import BoardRuntimeEvent
 from bisheng.company_board.domain.models.supplement import BoardSupplement
@@ -73,7 +74,8 @@ async def lifespan(_app):
         if hasattr(module, "load_catalog"):
             module.load_catalog = catalog
     async with engine.begin() as conn:
-        for model in (BoardLedger, BoardRuntimeEvent, BoardRating, BoardIssueResolution, BoardSupplement, Department, AuditLog, Knowledge):
+        for model in (BoardLedger, BoardRuntimeEvent, BoardRating, BoardIssueResolution, BoardSupplement,
+                      Department, AuditLog, Knowledge, Assistant):
             await conn.run_sync(model.__table__.create)
     async with session() as db:
         db.add(Knowledge(id=1, name="验证知识库", user_id=9, tenant_id=1, type=0))

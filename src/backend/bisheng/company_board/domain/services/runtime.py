@@ -122,7 +122,7 @@ def summarize(counts, recent, board_departments):
         "file_outputs": measured("file", "success"),
         "code_versions": measured("version", "success"),
         "deliverables": by_status["file", "success"] + by_status["version", "success"] if counts else None,
-        "coverage_note": "统计正式 Web 助手对话中已采集的样本。Skill 使用次数仅含历史加载记录，灵思任务中的使用尚未采集。"
+        "coverage_note": "统计正式 Web 助手对话中已采集的样本。Skill 使用次数按读取技能说明的对话轮次统计，包含已有加载记录。灵思任务中的使用尚未采集。"
         "普通文件按已登记的文件回执统计，代码版本按已登记的项目版本及其文件清单统计。其他入口及全范围计时分母尚未采全。",
         "recent_runs": [
             {

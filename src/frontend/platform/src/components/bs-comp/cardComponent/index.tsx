@@ -36,7 +36,7 @@ interface IProps<T> {
   onAddTemp?: (data: T) => void,
   onCheckedChange?: (b: boolean, data: T) => Promise<any>
   onDelete?: (data: T) => void,
-  onSetting?: (data: T) => void,
+  onEditDetails?: (data: T) => void,
   onPermission?: (data: T) => void,
   permissionBadge?: React.ReactNode,
   showSwitch?: boolean,
@@ -105,7 +105,7 @@ export default function CardComponent<T>({
   onDelete,
   onAddTemp,
   onCheckedChange,
-  onSetting,
+  onEditDetails,
   onPermission,
   permissionBadge = null,
   showSwitch = true,
@@ -147,7 +147,7 @@ export default function CardComponent<T>({
   const showAddTemp = Boolean(canAddTemplate && (type === AppType.FLOW || type === AppType.ASSISTANT) && onAddTemp)
   const showCopyItem = Boolean(showCopy && onCopy)
   const showDelete = Boolean(!checked && onDelete)
-  const hasPlainActions = Boolean(onPermission) || showAddTemp || showCopyItem
+  const hasPlainActions = Boolean(onEditDetails || onPermission) || showAddTemp || showCopyItem
   const showDisabledDeleteItem = Boolean(onDelete && checked && deleteDisabledHint)
   const showActionBar = hasPlainActions || showDelete || showDisabledDeleteItem
 
@@ -242,6 +242,11 @@ export default function CardComponent<T>({
               onOpenChange={setMenuOpen}
               align="end"
               menu={<>
+                {onEditDetails && (
+                  <DropdownItem icon={<Outlined.Edit />} onSelect={() => onEditDetails(data)}>
+                    {i18n.t('editBasicInfo', { ns: 'flow' })}
+                  </DropdownItem>
+                )}
                 {onPermission && (
                   <DropdownItem icon={<Shield />} onSelect={() => onPermission(data)}>
                     {t('system.managePermission')}

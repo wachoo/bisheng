@@ -28,6 +28,8 @@
   "maxNameLengthAssistant": "名前は最大50文字まで",
   "maxNameLengthWorkflow": "ワークフロー名は最大50文字まで",
   "edit": "編集",
+  "editBasicInfo": "基本情報を編集…",
+  "onlineWorkflowDetailsReadOnly": "ワークフローの公開中は、アイコン、名前、説明を閲覧できます。",
   "create": "作成",
   "name": "ワークフロー名",
   "assistantAvatar": "アシスタントアイコン",

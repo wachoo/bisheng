@@ -489,7 +489,9 @@ export default function Apps() {
                                     onAddTemp={canManageTemplates ? toggleTempModal : undefined}
                                     onCheckedChange={handleCheckedChange}
                                     onDelete={canDelete(item.id) ? handleDelete : undefined}
-                                    onSetting={(item) => handleSetting(item)}
+                                    onEditDetails={item.flow_type === AppNumType.FLOW && canEdit(item.id)
+                                        ? () => createAppModalRef.current?.edit(AppType.FLOW, item)
+                                        : undefined}
                                     onPermission={canManage(item.id) ? handleOpenPermission : undefined}
                                     showSwitch={item.status === 2 ? canUnpublish(item.id) : canPublish(item.id)}
                                     canSwitch={item.status === 2 ? canUnpublish(item.id) : canPublish(item.id)}
@@ -537,7 +539,14 @@ export default function Apps() {
                 holds the "manage your applications" caption. */}
         </div>
         {/* create flow&assistant */}
-        <CreateApp ref={createAppModalRef} />
+        <CreateApp ref={createAppModalRef} onSave={async ({ name, description, logo, viewUrl }, id) => {
+            await onlineWorkflow({ id, name, description, logo: viewUrl ? logo : '' });
+            refreshData((item) => String(item.id) === id, {
+                name,
+                description,
+                ...(viewUrl && { logo: viewUrl }),
+            });
+        }} />
         {/* Permission management dialog */}
         {permTarget && (
             <PermissionDialog

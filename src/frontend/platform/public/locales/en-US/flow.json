@@ -28,6 +28,8 @@
   "maxNameLengthAssistant": "Name can be up to 50 characters",
   "maxNameLengthWorkflow": "Workflow name cannot exceed 50 characters",
   "edit": "Edit",
+  "editBasicInfo": "Edit basic info…",
+  "onlineWorkflowDetailsReadOnly": "The avatar, name, and description are read-only while the workflow is online.",
   "create": "Create",
   "name": "Workflow name",
   "assistantAvatar": "Assistant Avatar",

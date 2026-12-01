@@ -13,6 +13,7 @@ interface Context {
   categories: { id: string; name: string }[];
   revision: number;
   topic: string | null;
+  default_knowledge_category_id?: string;
   knowledge_category_id?: string | null;
   knowledge_category_name?: string | null;
 }
@@ -28,13 +29,20 @@ function contextPath(assetKey?: string) {
 }
 
 async function readContext(assetKey?: string): Promise<Context> {
-  const data = await request.get<unknown, Context>(contextPath(assetKey));
+  const data = await request.get<unknown, Context>(contextPath(assetKey), { silent: true });
   return {
     ...data,
     topic: (assetKey ? data.topic : data.default_topic) ?? null,
     revision: data.revision ?? 0,
-    knowledge_category_id: data.knowledge_category_id ?? null,
+    knowledge_category_id: (assetKey ? data.knowledge_category_id : data.default_knowledge_category_id) ?? null,
   };
+}
+
+function contextUnavailable(error: unknown) {
+  return isApiError(error) && (
+    error.status_code === 403 || error.status_code === 404 ||
+    error.httpStatus === 403 || error.httpStatus === 404
+  );
 }
 
 export const AssetContextFields = forwardRef<AssetContextHandle, Props>(function AssetContextFields(props, ref) {
@@ -47,7 +55,7 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
   const [context, setContext] = useState<Context | null>(null);
   const [topic, setTopic] = useState<string | null>(null);
   const [category, setCategory] = useState<string | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadState, setLoadState] = useState<"loading" | "loaded" | "unavailable" | "failed">("loading");
   const [saveError, setSaveError] = useState<"failed" | "conflict" | null>(null);
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -59,15 +67,18 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
   const savedAsset = useRef<string | number | null>(null);
   useEffect(() => {
     let current = true;
-    setLoadFailed(false);
+    setLoadState("loading");
     readContext(assetKey)
       .then(data => {
         if (!current) return;
         setContext(data);
         setTopic(data.topic);
         setCategory(data.knowledge_category_id ?? null);
+        setLoadState("loaded");
       })
-      .catch(() => { if (current) setLoadFailed(true); });
+      .catch(error => {
+        if (current) setLoadState(contextUnavailable(error) ? "unavailable" : "failed");
+      });
     return () => { current = false; };
   }, [assetKey, retry]);
   useImperativeHandle(ref, () => ({
@@ -87,6 +98,7 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
             });
             setContext({ ...context, revision: result.revision, topic, knowledge_category_id: category });
           } catch (error) {
+            let failure = error;
             setSaveError("failed");
             if (isApiError(error) && error.status_code === boardLedgerConflict) {
               try {
@@ -97,9 +109,12 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
                 setSaveError("conflict");
               } catch (refreshError) {
                 showApiError(refreshError);
+                if (contextUnavailable(refreshError)) failure = refreshError;
               }
             }
-            throw error;
+            if (!contextUnavailable(failure)) throw error;
+            setContext(null);
+            setLoadState("unavailable");
           }
         }
         savedAsset.current = null;
@@ -110,12 +125,13 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
       }
     },
   }));
+  if (loadState === "unavailable") return null;
   return <div className="grid min-w-0 gap-4">
-      {loadFailed && <p role="alert" className="text-sm text-destructive">{t("assetContext.loadFailed")}</p>}
+      {loadState === "failed" && <p role="alert" className="text-sm text-destructive">{t("assetContext.loadFailed")}</p>}
       {saveError && <p role="alert" className="text-sm text-destructive">
         {t(saveError === "conflict" ? "assetContext.conflict" : assetKey ? "assetContext.editFailed" : "assetContext.saveFailed")}
       </p>}
-      {!context && (loadFailed ? <Button type="button" variant="outlined" size="small" onClick={() => setRetry(n => n + 1)}>{t("retry")}</Button>
+      {!context && (loadState === "failed" ? <Button type="button" variant="outlined" size="small" onClick={() => setRetry(n => n + 1)}>{t("retry")}</Button>
         : <span role="status">{t("assetContext.loading")}</span>)}
       {context && <>
         <div className="grid gap-2">

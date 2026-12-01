@@ -18,7 +18,12 @@ from bisheng.company_board.domain.repositories.asset_context import (
 )
 from bisheng.company_board.domain.repositories.catalog import load_catalog
 from bisheng.company_board.domain.repositories.ledger import list_ledger
-from bisheng.company_board.domain.repositories.planning import knowledge_targets
+from bisheng.company_board.domain.repositories.planning import category_key, knowledge_targets
+from bisheng.company_board.domain.services.knowledge_progress import (
+    default_knowledge_category,
+    legacy_connections,
+    system_other_category_id,
+)
 from bisheng.core.database import get_async_db_session
 from bisheng.database.models.app import App
 from bisheng.database.models.assistant import Assistant
@@ -42,18 +47,23 @@ def today():
 
 
 async def category_options(tenant, year):
-    return [
+    targets = await knowledge_targets(tenant, year)
+    default = default_knowledge_category(tenant, targets)
+    categories = [
         {"id": c["id"], "name": c["name"]}
-        for c in await knowledge_targets(tenant, year)
-        if c.get("assignable", True)
+        for c in targets
+        if c.get("assignable", True) and (c["name"].strip() != default["name"].strip() or c["id"] == default["id"])
     ]
+    if not any(c["id"] == default["id"] for c in categories):
+        categories.append(default)
+    return {"categories": categories, "default_knowledge_category_id": default["id"]}
 
 
 async def options(tenant, year):
     result = await binding_options(tenant, year, await list_ledger(tenant, year))
     result.pop("scenes", None)
     result.pop("deleted")
-    result["categories"] = await category_options(tenant, year)
+    result.update(await category_options(tenant, year))
     return result
 
 
@@ -152,21 +162,24 @@ async def read_asset_context(user, tenant, key, year):
     if topic is not None and all(t["id"] != topic for t in opts["topics"]):
         opts["topics"].append({"id": topic, "name": name})
     meta = json.loads(binding.payload) if binding else {}
-    if key.startswith("knowledge:") and "knowledge_category_id" not in meta:
-        from bisheng.company_board.domain.repositories.planning import category_key
-        from bisheng.company_board.domain.services.knowledge_progress import legacy_connections
-
-        async with get_async_db_session() as db:
-            legacy = await legacy_connections(db, tenant, today(), asset_key=key)
-        if legacy:
-            name = legacy[-1][2]
-            meta.update(knowledge_category_id=category_key(tenant, name), knowledge_category_name=name)
+    knowledge_options = await category_options(tenant, year) if key.startswith("knowledge:") else {"categories": []}
+    if key.startswith("knowledge:"):
+        if "knowledge_category_id" not in meta:
+            async with get_async_db_session() as db:
+                legacy = await legacy_connections(db, tenant, today(), asset_key=key)
+            if legacy:
+                category_name = legacy[-1][2]
+                meta.update(knowledge_category_id=category_key(tenant, category_name), knowledge_category_name=category_name)
+        fallback_id = system_other_category_id(tenant)
+        if meta.get("knowledge_category_id", fallback_id) == fallback_id:
+            default_id = knowledge_options["default_knowledge_category_id"]
+            default = next(c for c in knowledge_options["categories"] if c["id"] == default_id)
+            meta.update(knowledge_category_id=default_id, knowledge_category_name=default["name"])
     return {
         "year": year,
         "default_topic": opts["default_topic"],
         "topics": opts["topics"],
-        "categories": await category_options(tenant, year)
-        if key.startswith("knowledge:") else [],
+        **knowledge_options,
         "revision": binding.revision if binding else 0,
         "topic": topic,
         "knowledge_category_id": meta.get("knowledge_category_id"),
@@ -199,8 +212,8 @@ async def save_asset_context(user, tenant, key, data):
         "scenes": prior.get("scenes", []), "case_name": prior.get("case_name", ""), "case_fields": prior.get("case_fields", {})
     }
     if category_id:
-        categories = await category_options(tenant, day.year)
-        category = next((c for c in categories if c["id"] == category_id), None)
+        knowledge_options = await category_options(tenant, day.year)
+        category = next((c for c in knowledge_options["categories"] if c["id"] == category_id), None)
         if category:
             payload["knowledge_category_id"] = category_id
             payload["knowledge_category_name"] = category["name"]

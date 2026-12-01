@@ -28,7 +28,11 @@ class KnowledgeProgressTest(unittest.IsolatedAsyncioTestCase):
                 yield db
 
         first, second = category_key(1, "采购"), category_key(1, "设计")
-        targets = [{"id": group, "target": 1} for group in (first, second)]
+        other = category_key(1, "其他")
+        targets = [
+            {"id": group, "name": name, "target": 1}
+            for group, name in ((first, "采购"), (second, "设计"), (other, "其他"))
+        ]
 
         def binding(asset, rev, day, category):
             return BoardSupplement(tenant_id=1, id=f"binding-{asset}", revision=rev, kind="asset-binding",
@@ -36,7 +40,7 @@ class KnowledgeProgressTest(unittest.IsolatedAsyncioTestCase):
                 payload=json.dumps({"knowledge_category_id":category}), operator_id=1, recorded_at=datetime.now())
 
         async with session() as db:
-            for ident, tenant, kind in [(1,1,0),(2,1,1),(3,2,0),(4,1,2),(5,1,0)]:
+            for ident, tenant, kind in [(1,1,0),(2,1,1),(3,2,0),(4,1,2),(5,1,0),(6,1,0),(7,1,3),(8,1,0)]:
                 db.add(Knowledge(id=ident, tenant_id=tenant, name=str(ident), type=kind))
             db.add(BoardLedger(id="old", tenant_id=1, revision=1, kind="collection", year=2025, name="Old",
                 asset_key="knowledge:1", effective_date=date(2025,8,1), operator_id=1))
@@ -46,11 +50,25 @@ class KnowledgeProgressTest(unittest.IsolatedAsyncioTestCase):
             for asset in (1,2,3,4,"02","9999999999999999999","unavailable"):
                 db.add(binding(asset, 1, date(2026,1,2), first))
             db.add(binding(5, 1, date(2026,1,5), first))
+            db.add(binding(7, 1, date(2026,1,5), second))
             db.add(binding(2, 2, date(2026,2,1), second))
             db.add(binding(2, 3, date(2026,3,1), None))
+            db.add(binding(8, 1, date(2026,3,20), progress.system_other_category_id(1)))
             await db.commit()
-        with patch.object(progress, "get_async_db_session", session), patch.object(progress, "knowledge_targets", return_value=targets):
-            for cutoff, expected in [(date(2025,12,31), [1,0]), (date(2026,1,31), [2,0]),
-                                     (date(2026,2,28), [1,1]), (date(2026,3,31), [1,0])]:
+        with patch.object(progress, "get_async_db_session", session), patch.object(progress, "knowledge_targets", return_value=targets) as annual:
+            for cutoff, expected in [(date(2025,12,31), [1,0,0]), (date(2026,1,31), [2,0,0]),
+                                     (date(2026,2,28), [1,1,0]), (date(2026,3,31), [1,0,1])]:
                 result = await progress.knowledge_progress(1, cutoff.year, cutoff)
                 self.assertEqual([r["completed"] for r in result], expected, cutoff)
+            catalog = [{"id": f"knowledge:{ident}", "kind": "knowledge"} for ident in (1, 2, 5, 6, 7, 8)]
+            result = await progress.knowledge_progress(1, 2026, date(2026, 3, 31), catalog)
+            self.assertEqual([r["completed"] for r in result], [1, 0, 1])
+            self.assertEqual(
+                [(a["knowledge_category_id"], a["knowledge_category_name"]) for a in catalog],
+                [(first, "采购"), (None, None), (first, "采购"), (other, "其他"), (second, "设计"), (other, "其他")],
+            )
+            annual.return_value = [*targets[:2], {**targets[2], "name": "通用制度"}]
+            result = await progress.knowledge_progress(1, 2026, date(2026, 3, 31), catalog)
+            self.assertEqual([r["completed"] for r in result], [1, 0, 0])
+            self.assertEqual(catalog[-1]["knowledge_category_id"], progress.system_other_category_id(1))
+            self.assertEqual(catalog[-1]["knowledge_category_name"], "其他")

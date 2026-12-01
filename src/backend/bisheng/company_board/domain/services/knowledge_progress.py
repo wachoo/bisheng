@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter
+from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import and_, func
 from sqlmodel import select
@@ -12,6 +13,19 @@ from bisheng.company_board.domain.repositories.asset_context import KIND
 from bisheng.company_board.domain.repositories.planning import category_key, knowledge_targets
 from bisheng.core.database import get_async_db_session
 from bisheng.knowledge.domain.models.knowledge import Knowledge, KnowledgeTypeEnum
+
+
+def system_other_category_id(tenant):
+    return str(uuid5(NAMESPACE_URL, f"knowledge-category-default/{tenant}"))
+
+
+def default_knowledge_category(tenant, targets):
+    name = "其他"
+    for target in targets:
+        if target.get("assignable", True) and target["name"].strip() == name:
+            return {"id": target["id"], "name": target["name"]}
+
+    return {"id": system_other_category_id(tenant), "name": name}
 
 
 def category_counts(history, year):
@@ -77,7 +91,8 @@ async def legacy_connections(db, tenant, cutoff, asset_key=None):
 
 async def knowledge_progress(tenant, year, cutoff, catalog=()):
     targets = await knowledge_targets(tenant, year, cutoff)
-    if not targets and not any(asset["kind"] == "knowledge" for asset in catalog):
+    knowledge_assets = {asset["id"]: asset for asset in catalog if asset["kind"] == "knowledge"}
+    if not targets and not knowledge_assets:
         return []
     # Expose aggregate counts only. The library itself can have restricted access.
     query = (
@@ -90,6 +105,7 @@ async def knowledge_progress(tenant, year, cutoff, catalog=()):
         )
         .order_by(BoardSupplement.business_date, BoardSupplement.revision)
     )
+    catalog_categories = {}
     async with get_async_db_session() as db:
         legacy = await legacy_connections(db, tenant, cutoff)
         observations = [(key, day, category_key(tenant, name)) for key, day, name in legacy]
@@ -97,20 +113,32 @@ async def knowledge_progress(tenant, year, cutoff, catalog=()):
         rows = (await db.exec(query)).all()
         valid = await existing_libraries(db, tenant, (row[0] for row in rows))
         for key, day, raw in rows:
-            if key not in valid:
+            if key not in valid and key not in knowledge_assets:
                 continue
             payload = json.loads(raw)
             if "knowledge_category_id" in payload:
                 category = payload["knowledge_category_id"]
-                observations.append((key, day, category))
+                if key in valid:
+                    observations.append((key, day, category))
+                else:
+                    catalog_categories[key] = category
                 if category and payload.get("knowledge_category_name"):
                     names[category] = payload["knowledge_category_name"]
     observations.sort(key=lambda event: event[1])
     counts = category_counts(observations, year)
-    if catalog:
+    system_other = system_other_category_id(tenant)
+    default = default_knowledge_category(tenant, targets)
+    # Credit an explicit assignment to the system category against a matching plan.
+    # Libraries with no recorded category only use it for display.
+    if default["id"] != system_other:
+        counts[default["id"]] += counts[system_other]
+    if knowledge_assets:
         names.update({t["id"]: t["name"] for t in targets})
-        current = {key: category for key, _, category in observations}
-        for asset in catalog:
-            if asset["kind"] == "knowledge":
-                asset["knowledge_category_name"] = names.get(current.get(asset["id"]))
+        catalog_categories.update((key, category) for key, _, category in observations)
+        for key, asset in knowledge_assets.items():
+            category = catalog_categories.get(key, system_other)
+            if category == system_other:
+                asset.update(knowledge_category_id=default["id"], knowledge_category_name=default["name"])
+            else:
+                asset.update(knowledge_category_id=category, knowledge_category_name=names.get(category))
     return [{**target, "completed": counts[target["id"]]} for target in targets]

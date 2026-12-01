@@ -83,10 +83,7 @@ export function MonitorTrend({
       <header className="omt-header">
         <div>
           <h2>每日运行趋势</h2>
-          <p>
-            {period}-01 至 {cutoff}
-            {observed > 0 && missing > 0 && " · " + fmt(missing) + " 项未监测"}
-          </p>
+          {observed > 0 && missing > 0 && <p>{fmt(missing)} 项未监测</p>}
         </div>
         <div className="omt-legend" aria-label="期间合计">
           <span>

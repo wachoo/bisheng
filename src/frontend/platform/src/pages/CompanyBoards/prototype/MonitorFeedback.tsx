@@ -309,7 +309,7 @@ export function FeedbackItem({
               标记为已处理
             </button>
             {save.isError && <p role="alert">保存失败，请重试。</p>}
-            {save.isSuccess && <p role="status">已保存。历史月份按当时的截止日展示处置状态。</p>}
+            {save.isSuccess && <p role="status">已保存。</p>}
           </div>
         )}
       </Panel>

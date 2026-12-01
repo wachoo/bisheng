@@ -113,6 +113,7 @@ async function main() {
     await save();
     const afterEdit=await read("planning/"+year);
     const edited=afterEdit.items.find(item => item.name===names.scene);
+    assert.equal(Object.hasOwn(edited,"recognition"),false);
     assert.deepEqual(edited.asset_keys,[linked[0].id]);
     assert.deepEqual([...edited.support_department_ids].sort(),support.slice(0,2).map(d=>d.id).sort());
     const before=await read("overview?board=lead&year=2026&month=5");

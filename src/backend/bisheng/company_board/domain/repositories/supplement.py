@@ -29,7 +29,9 @@ def public(row):
 
 
 async def list_supplements(tenant, cutoff, kinds=None):
-    latest = select(Row.id, func.max(Row.revision).label("revision")).where(Row.tenant_id == tenant)
+    latest = select(Row.id, func.max(Row.revision).label("revision")).where(
+        Row.tenant_id == tenant, Row.kind != "recognition"
+    )
     if kinds is not None:
         included = set(kinds)
         if included & {"case", "scene-asset", "asset-profile"}:
@@ -55,7 +57,7 @@ async def list_supplements(tenant, cutoff, kinds=None):
     async with get_async_db_session() as db:
         result = (await db.exec(statement.order_by(Row.business_date, Row.id))).all()
         records = [public(r) for r in result if r.kind != "asset-binding"]
-        records = [r for r in records if r["kind"] not in {"scene-team", "recognition"} or not r["fields"].get("_removed")]
+        records = [r for r in records if r["kind"] != "scene-team" or not r["fields"].get("_removed")]
         scenes = {row["parent_id"] for row in records if row["kind"] == "scene-team"}
         if scenes:
             departments = await board_departments(db, tenant)

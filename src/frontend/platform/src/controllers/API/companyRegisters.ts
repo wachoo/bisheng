@@ -8,7 +8,6 @@ export type SupplementKind =
   | "receivable"
   | "receipt"
   | "estimate"
-  | "recognition"
   | "case"
   | "collection-meta"
   | "asset-profile"

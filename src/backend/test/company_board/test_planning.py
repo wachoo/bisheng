@@ -279,7 +279,6 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
             Scene(
                 **params,
                 supports=[{"department": 2, "start": "2025-03-01"}, {"department": 3, "start": "2025-03-02"}],
-                recognition=[{"start": "2025-06-01"}],
             )
         )
         scene = await self.item("scene")
@@ -289,12 +288,11 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(BoardLedgerInvalidError):
             await self.save(Scene(**{**scene, "supports": wrong, "name": "Should roll back"}))
         self.assertEqual((await self.item("scene"))["version"], scene["version"])
-        await self.save(Scene(**{**scene, "supports": [scene["supports"][0]], "recognition": []}))
+        await self.save(Scene(**{**scene, "supports": [scene["supports"][0]]}))
         with self.assertRaises(BoardLedgerConflictError):
             await self.save(stale)
         read = await list_supplements(1, date(2025, 12, 31))
         self.assertEqual(len([r for r in read if r["kind"] == "scene-team"]), 1)
-        self.assertFalse(any(r["kind"] == "recognition" for r in read))
         with self.assertRaises(ValidationError):
             Scene(**params, supports=[{"department": 1, "start": "2025-01-01"}])
         with self.assertRaises(BoardLedgerInvalidError):
@@ -306,8 +304,20 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
         topic = await self.item("topic")
         basic = dict(kind="scene", name="Invoicing", topic_id=topic["id"], department_id=1,
                      planned_date="2025-06-01")
-        await self.save(Scene(**basic, recognition=[{"start": "2025-06-01"}]))
+        with self.assertRaises(ValidationError):
+            Scene(**basic, recognition=[{"start": "2025-06-01"}])
+        await self.save(Scene(**basic))
         scene = await self.item("scene")
+        retired_id = str(uuid4())
+        async with self.session() as db:
+            db.add(BoardSupplement(
+                tenant_id=1, id=retired_id, revision=1, kind="recognition", year=2025,
+                name=scene["name"], parent_id=scene["id"], business_date=date(2025, 6, 1),
+                payload="{}", operator_id=20, recorded_at=datetime(2025, 6, 1),
+            ))
+            await db.commit()
+        self.assertEqual((await self.item("scene"))["version"], scene["version"])
+        self.assertEqual(await list_supplements(1, date(2025, 12, 31), ("recognition",)), [])
         second = {**basic, "id": scene["id"], "version": scene["version"]}
         catalog = {"assistant:1", "knowledge:2"}
         inherited = {"flow:retired"}
@@ -317,7 +327,9 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scene["asset_keys"], ["assistant:1", "flow:retired"])
         self.assertEqual({(s["department"], s["start"], s["end"]) for s in scene["supports"]},
                          {(2, date(2025, 1, 1), None), (3, date(2025, 1, 1), None)})
-        self.assertEqual(len(scene["recognition"]), 1)
+        self.assertNotIn("recognition", scene)
+        async with self.session() as db:
+            self.assertIsNotNone(await db.get(BoardSupplement, (1, retired_id, 1)))
         self.assertEqual(await managed_scene_assets(1, date(2025, 1, 1)), {scene["id"]: scene["asset_keys"]})
         self.assertEqual(await managed_scene_assets(2, None), {})
         with self.assertRaises(BoardLedgerConflictError):

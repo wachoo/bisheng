@@ -26,7 +26,7 @@ from bisheng.company_board.domain.schemas.ledger import LedgerInput
 from bisheng.company_board.domain.schemas.planning import Collection, Targets, Topic
 from bisheng.core.database import get_async_db_session
 
-CHILD_KINDS = ("scene-team", "recognition", "collection-meta", "plan-date", SCENE_LINKS, TOPIC_STATE)
+CHILD_KINDS = ("scene-team", "collection-meta", "plan-date", SCENE_LINKS, TOPIC_STATE)
 
 
 def plan_cutoff(year):
@@ -108,9 +108,6 @@ def read_item(row, children, departments):
         completed_date=row.effective_date,
     )
     result["supports"] = [period for period, _ in support_periods(children, departments, result["department_id"]).values()]
-    result["recognition"] = [
-        {"id": c.id, "start": c.business_date, "end": fields(c).get("end")} for c in active(children, "recognition")
-    ]
     links = active(children, SCENE_LINKS)
     if links:
         result["asset_keys"] = fields(links[0])["assets"]
@@ -420,7 +417,6 @@ async def write_item(db, tenant, operator, year, data, available_assets, inherit
             append_detail(db, tenant, operator, year, ident, SCENE_LINKS, data.name, jan,
                           {"assets": sorted(selected)}, prior)
 
-    slots_by_kind = {}
     periods = support_periods(children, departments, data.department_id)
     if data.support_department_ids is not None:
         requested = set(data.support_department_ids)
@@ -444,31 +440,26 @@ async def write_item(db, tenant, operator, year, data, available_assets, inherit
             append_detail(db, tenant, operator, year, ident, "scene-team", data.name, jan,
                           {"department": str(department)})
     elif "supports" in data.model_fields_set:
-        slots_by_kind["scene-team"] = data.supports
-    if "recognition" in data.model_fields_set:
-        slots_by_kind["recognition"] = data.recognition
-    for kind, slots in slots_by_kind.items():
-        remaining = ({r.id: r for _, sources in periods.values() for r in sources} if kind == "scene-team"
-                     else {r.id: r for r in active(children, kind)})
-        for slot in slots:
+        remaining = {r.id: r for _, sources in periods.values() for r in sources}
+        for slot in data.supports:
             if slot.start.year != year:
-                raise BoardLedgerInvalidError(msg="参与或认定的开始日期须在填报年度内")
+                raise BoardLedgerInvalidError(msg="支持单位的参与开始日期须在填报年度内")
             prior = remaining.pop(str(slot.id), None) if slot.id else None
             if slot.id and not prior:
                 raise BoardLedgerInvalidError(msg="子记录不属于当前场景或已重复提交")
-            payload = {"end": slot.end.isoformat()} if slot.end else {}
-            if kind == "scene-team":
-                if prior and str(slot.id) in periods:
-                    period, sources = periods[str(slot.id)]
-                    if (period["department"], period["start"], period["end"]) == (
-                        slot.department, slot.start, payload.get("end")
-                    ):
-                        for source in sources[1:]:
-                            remaining.pop(source.id)
-                        continue
-                payload["department"] = str(slot.department)
+            payload = {"department": str(slot.department)}
+            if slot.end:
+                payload["end"] = slot.end.isoformat()
+            if prior and str(slot.id) in periods:
+                period, sources = periods[str(slot.id)]
+                if (period["department"], period["start"], period["end"]) == (
+                    slot.department, slot.start, payload.get("end")
+                ):
+                    for source in sources[1:]:
+                        remaining.pop(source.id)
+                    continue
             append_detail(
-                db, tenant, operator, year, ident, kind, prior.name if prior else data.name, slot.start, payload, prior
+                db, tenant, operator, year, ident, "scene-team", prior.name if prior else data.name, slot.start, payload, prior
             )
         for prior in remaining.values():
             append_detail(
@@ -477,7 +468,7 @@ async def write_item(db, tenant, operator, year, data, available_assets, inherit
                 operator,
                 year,
                 ident,
-                kind,
+                "scene-team",
                 prior.name,
                 prior.business_date,
                 {**fields(prior), "_removed": "1"},

@@ -19,7 +19,6 @@ const sceneAttribution =
 const archives = [
   ["construction", "年度场景建设台账"],
   ["plan", "专题计划资产台账"],
-  ["highvalue", "高价值场景认定"],
   ["candidates", "场景价值榜"],
   ["research", "科研项目与课题"],
   ["spending", "年度 AI 经费支出"],
@@ -143,6 +142,7 @@ export function StrategyDetail(props: PrototypeDetailProps) {
 }
 function DetailBody({ data, registers, target, period, open, board }: PrototypeDetailProps) {
   const { t: serviceText } = useTranslation("companyBoards", { keyPrefix: "sceneService" });
+  const { t: boardText } = useTranslation("companyBoards");
   const { t: caseText } = useTranslation("topicExample");
   const { t: activityText } = useTranslation("activityCharts");
   const [, route, arg] = target.split(":");
@@ -335,17 +335,7 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
       </>
     );
   }
-  if (route === "construction" || route === "highvalue") {
-    const recognized = registers.filter(
-      (r) =>
-        r.kind === "recognition" &&
-        r.date &&
-        r.date <= data.cutoff &&
-        (!r.fields.end || r.fields.end >= data.cutoff),
-    );
-    const inYear = registers.filter(
-      (r) => r.kind === "recognition" && r.date?.startsWith(String(data.year)) && r.date <= data.cutoff,
-    );
+  if (route === "construction") {
     const rows = scenes.filter(
       (r) =>
         (topic === "all" || topic === r.parent_id) &&
@@ -357,56 +347,34 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
     );
     return (
       <>
-        {route === "highvalue" && (
-          <Stats
-            rows={[
-              ["有效认定", new Set(recognized.map((r) => r.parent_id)).size],
-              ["本年新增", new Set(inYear.map((r) => r.parent_id)).size],
-            ]}
-          />
-        )}
         <div className="al-toolbar">
           {topicSelect}
-          {route === "construction" && (
-            <>
-              {depSelect}
-              <Options
-                label="建设责任"
-                current={mode}
-                set={setMode}
-                options={[
-                  ["all", "承建或支持"],
-                  ["owner", "承建单位"],
-                  ["support", "支持单位"],
-                ]}
-              />
-            </>
-          )}
+          {depSelect}
+          <Options
+            label="建设责任"
+            current={mode}
+            set={setMode}
+            options={[
+              ["all", "承建或支持"],
+              ["owner", "承建单位"],
+              ["support", "支持单位"],
+            ]}
+          />
           {searchBox}
         </div>
         <section className="al-panel">
-          {route === "construction" ? (
-            <Table
-              heads={["场景名称", "所属专题", "AI 资产数", "承建单位", "支持单位", "投产日期"]}
-              none={mode === "support" ? "尚未登记支持单位" : "没有匹配的记录"}
-              rows={rows.map((r) => [
-                scLink(r.id, r.name),
-                top(r.parent_id),
-                assetIds(r.id).length,
-                dept(r.department_id),
-                support(r.id, r.department_id).map(dept).join("、") || "—",
-                r.effective_date && r.effective_date <= data.cutoff ? r.effective_date : "待投产",
-              ])}
-            />
-          ) : (
-            <Table
-              heads={["场景名称", "所属专题", "AI 资产数", "价值认定"]}
-              rows={rows
-                .filter((r) => recognized.some((h) => h.parent_id === r.id))
-                .map((r) => [scLink(r.id, r.name), top(r.parent_id), assetIds(r.id).length, "认定有效"])}
-              none="暂无有效认定"
-            />
-          )}
+          <Table
+            heads={["场景名称", "所属专题", "AI 资产数", "承建单位", "支持单位", "投产日期"]}
+            none={mode === "support" ? "尚未登记支持单位" : "没有匹配的记录"}
+            rows={rows.map((r) => [
+              scLink(r.id, r.name),
+              top(r.parent_id),
+              assetIds(r.id).length,
+              dept(r.department_id),
+              support(r.id, r.department_id).map(dept).join("、") || "—",
+              r.effective_date && r.effective_date <= data.cutoff ? r.effective_date : "待投产",
+            ])}
+          />
         </section>
       </>
     );
@@ -653,6 +621,8 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
       </>
     );
   }
+  if (route !== "topic" && route !== "assets")
+    return <p className="al-empty">{boardText("navigation.unknownDetail")}</p>;
   const topicAssets = strategyTopicAssets(data, registers, arg);
   const rows = data.assets.filter(
     (a) =>

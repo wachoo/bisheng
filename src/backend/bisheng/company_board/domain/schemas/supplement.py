@@ -13,7 +13,6 @@ Kind = Literal[
     "receivable",
     "receipt",
     "estimate",
-    "recognition",
     "case",
     "collection-meta",
     "asset-profile",
@@ -29,7 +28,6 @@ FIELDS = {
     "receivable": {"amount": "amount", "contract": "text"},
     "receipt": {"amount": "amount"},
     "estimate": {"hours": "amount", "hourly": "amount", "saving": "amount"},
-    "recognition": {"end": "date"},
     "case": {
         "scene": "text",
         "assets": "list",
@@ -52,7 +50,6 @@ PARENTS = {
     "receivable": "project",
     "receipt": "receivable",
     "estimate": "scene",
-    "recognition": "scene",
     "case": "topic",
     "collection-meta": "collection",
     "asset-profile": "asset",

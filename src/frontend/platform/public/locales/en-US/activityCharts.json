@@ -302,7 +302,5 @@
   "chartTenThousand": "×10k",
   "chartUnit": "Unit",
   "chartUnknown": "No verified data available",
-  "chartMonth": "month",
-  "截至": "As of",
-  "本月 Token 消耗": "Monthly token consumption"
+  "chartMonth": "month"
 }

@@ -302,7 +302,5 @@
   "chartTenThousand": "万",
   "chartUnit": "单位",
   "chartUnknown": "暂无可核对数据",
-  "chartMonth": "月",
-  "截至": "截至",
-  "本月 Token 消耗": "本月 Token 消耗"
+  "chartMonth": "月"
 }

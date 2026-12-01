@@ -226,8 +226,6 @@ type ChartProps = {
   name: string;
   selected: number;
   firstMonth?: number;
-  cutoff?: string;
-  period?: string;
   line?: { values: (number | null)[]; name: string; unit: string; percent?: boolean };
 };
 export function Chart({ values, unit, name, selected, line, firstMonth = 1 }: ChartProps) {

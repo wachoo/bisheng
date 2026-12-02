@@ -369,7 +369,8 @@ class AssistantAgent(AssistantUtils):
         if link_knowledge_ids:
             from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, KnowledgeTypeEnum
 
-            type_by_id = {row.id: row.type for row in KnowledgeDao.get_list_by_ids(link_knowledge_ids)}
+            knowledge_rows = KnowledgeDao.get_list_by_ids(link_knowledge_ids)
+            type_by_id = {row.id: row.type for row in knowledge_rows}
 
             # 用户知识库权限校验 only ever reached the knowledge-space branch below.
             # Ordinary knowledge bases went straight to a retriever built off the
@@ -396,6 +397,14 @@ class AssistantAgent(AssistantUtils):
                         if type_by_id.get(knowledge_id) != KnowledgeTypeEnum.SPACE.value
                     ],
                 )
+
+            if getattr(self.assistant, "runtime_driver", "legacy") == "workstation":
+                from bisheng.assistant.domain.services.qa_knowledge import build_qa_tools
+
+                qa_ids, qa_tools = await build_qa_tools(self.assistant, self.invoke_user_id, knowledge_rows, allowed_kb_ids)
+                tools.extend(qa_tools)
+                # A deleted library can leave an assistant_link until the next settings save.
+                link_knowledge_ids = [key for key in link_knowledge_ids if key in type_by_id and key not in qa_ids]
 
             for knowledge_id in link_knowledge_ids:
                 if type_by_id.get(knowledge_id) == KnowledgeTypeEnum.SPACE.value:

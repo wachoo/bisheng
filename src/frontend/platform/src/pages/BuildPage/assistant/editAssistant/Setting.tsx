@@ -4,6 +4,7 @@ import { Button, Input, Textarea } from '@bisheng/ui';
 import AssistantSetting from "@/components/Pro/security/AssistantSetting";
 import { TitleIconBg } from "@/components/bs-comp/cardComponent";
 import KnowledgeSelect from "@/components/bs-comp/selectComponent/knowledge";
+import WorkstationKnowledgeSelect from "./WorkstationKnowledgeSelect";
 import ToolsSheet from "@/components/bs-comp/sheets/ToolsSheet";
 import { Outlined } from "bisheng-icons";
 
@@ -34,10 +35,12 @@ export default function Setting() {
   const { appConfig } = useContext(locationContext)
   const { assistantState, dispatchAssistant } = useAssistantStore();
 
+  const workstation = assistantState.runtime_driver === 'workstation';
+  const KnowledgeSelector = workstation ? WorkstationKnowledgeSelect : KnowledgeSelect;
   const skillIds = assistantState.skill_ids ?? [];
   // Keep the picker available while a historical binding is being replaced.
   const [hadSkillBindings] = useState(() => skillIds.length > 0);
-  const showSkillPicker = assistantState.runtime_driver === 'workstation' || hadSkillBindings;
+  const showSkillPicker = workstation || hadSkillBindings;
   const { data: skills = [], isLoading, isError } = useQuery(["assistant", assistantState.id, "skill-catalog"], skillApi.getRuntimeCatalog, { enabled: showSkillPicker, refetchOnWindowFocus: "always" });
 
   return (
@@ -153,22 +156,21 @@ export default function Setting() {
           <AccordionContent className="py-2">
             <div className="mb-4 px-6">
               <div className="flex gap-4">
-                <KnowledgeSelect
+                <KnowledgeSelector
                   type="file"
                   multiple
                   enableSpace
                   value={assistantState.knowledge_list.map(el => ({
                     label: el.name,
                     value: el.id,
-                    // KnowledgeTypeEnum.SPACE = 3 → space tab; anything else → file tab (F041).
-                    type: el.type === 3 ? 'space' : 'file'
+                    type: el.type === 3 ? 'space' : workstation && el.type === 1 ? 'qa' : 'file'
                   }))}
                   onChange={(vals) =>
                     dispatchAssistant("setting", {
                       knowledge_list: vals.map(el => ({
                         name: el.label,
                         id: el.value,
-                        type: el.type === 'space' ? 3 : 0
+                        type: el.type === 'space' ? 3 : workstation && el.type === 'qa' ? 1 : 0
                       }))
                     })
                   }
@@ -186,7 +188,7 @@ export default function Setting() {
                       </Button>
                     </div>
                   )}
-                </KnowledgeSelect>
+                </KnowledgeSelector>
               </div>
               {/* F041: 用户知识库权限校验 toggle — default OFF, gates knowledge-space
                   retrieval by the runtime user's view_file (ON) vs the config author's (OFF). */}

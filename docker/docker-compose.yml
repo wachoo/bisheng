@@ -266,61 +266,10 @@ services:
       # not a blocked mysql/redis healthcheck.
 
 
-  backend_beat:
-    container_name: bisheng-backend-beat
-    image: ${BISHENG_BACKEND_IMAGE:?set BISHENG_BACKEND_IMAGE in docker/.env (see .env.example)}
-    environment:
-      <<: *runtime-platform-env
-      TZ: Asia/Shanghai
-      BISHENG_PRO: ${BISHENG_PRO:-false}
-      BISHENG_GATEWAY_HMAC_SECRET: ${BISHENG_GATEWAY_HMAC_SECRET:-}
-      BS_DATABASE_URL: ${BS_DATABASE_URL:?set BS_DATABASE_URL in docker/.env}
-      BS_DSH_PLATFORM_PUBLIC_URL: ${BS_DSH_PLATFORM_PUBLIC_URL:?set BS_DSH_PLATFORM_PUBLIC_URL in docker/.env}
-      BS_MILVUS_CONNECTION_ARGS: '{"host":"milvus","port":"19530","user":"","password":"","secure":false}'
-      BS_MILVUS_IS_PARTITION: 'true'
-      BS_MILVUS_PARTITION_SUFFIX: '1'
-      BS_ELASTICSEARCH_URL: 'http://elasticsearch:9200'
-      BS_ELASTICSEARCH_SSL_VERIFY: '{}'  # 可根据自己部署的密码进行配置 '{"basic_auth": ("elastic", "elastic")}'
-      BS_MINIO_SCHEMA: 'false'
-      BS_MINIO_CERT_CHECK: 'false'
-      BS_MINIO_ENDPOINT: 'minio:9000'
-      BS_MINIO_SHAREPOINT: 'minio:9000'
-      BS_MINIO_ACCESS_KEY: '${MINIO_APP_ACCESS_KEY:?set MINIO_APP_ACCESS_KEY in docker/.env}'
-      BS_MINIO_SECRET_KEY: '${MINIO_APP_SECRET_KEY:?set MINIO_APP_SECRET_KEY in docker/.env}'
-      # Shared with code-runner-*; override SANDBOX_TOKEN in .env for non-dev.
-      BS_SANDBOX_CONF__TOKEN: ${SANDBOX_TOKEN:-bisheng-sandbox-local}
-      # One URL per replica. Adding code-runner-3 means appending its URL here.
-      BS_SANDBOX_CONF__ENDPOINTS: '["http://code-runner-1:8080","http://code-runner-2:8080"]'
-      # Run local code execution under a throwaway uid; set LOCAL_ISOLATION=off in .env to disable.
-      BS_SANDBOX_CONF__LOCAL_ISOLATION: ${LOCAL_ISOLATION:-uid}
-      # Document-parse provider tokens; see the note on the backend service. The
-      # knowledge worker is the process that actually calls the OCR service.
-      PADDLE_OCR_TOKEN: '${PADDLE_OCR_TOKEN:-}'
-      MINERU_V4_API_KEY: '${MINERU_V4_API_KEY:-}'
-    volumes:
-      - ${DOCKER_VOLUME_DIRECTORY:-.}/bisheng/config/config.yaml:/app/bisheng/config.yaml:ro
-      - ${DOCKER_VOLUME_DIRECTORY:-.}/bisheng/entrypoint.sh:/app/entrypoint.sh:ro
-      - ${DOCKER_VOLUME_DIRECTORY:-.}/data/bisheng:/app/data
-    security_opt:
-      - seccomp:unconfined
-    command: sh entrypoint.sh beat
-    restart: unless-stopped
-    networks:
-      - default
-      - sandbox_net
-    depends_on:
-      # Application context initialization connects to object storage.
-      minio:
-        condition: service_healthy
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      openfga:
-        condition: service_started
-      # Runners are not on this chain: a missing replica is 28001 at lease time,
-      # not a blocked mysql/redis healthcheck.
-
+  # Beat is started inside backend_worker (entrypoint.sh worker runs start_min_worker,
+  # start_linsight and start_beat in one container). Running a separate beat container
+  # here as well would schedule every periodic task twice — do not add one back
+  # without first removing start_beat from the worker mode.
   frontend:
     container_name: bisheng-frontend
     image: ${BISHENG_FRONTEND_IMAGE:?set BISHENG_FRONTEND_IMAGE in docker/.env (see .env.example)}

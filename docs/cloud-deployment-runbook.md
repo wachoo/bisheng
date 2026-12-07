@@ -375,9 +375,11 @@ docker build -f Dockerfile -t bisheng-frontend:src-v3.0.2-<MMDD> .
 
 ## 4. 启动整套服务
 
-### 4.1 服务清单（15 个容器）
+### 4.1 服务清单（14 个容器）
 
-`mysql` `redis` `elasticsearch` `etcd` `minio` `milvus` `openfga` `openfga-migrate` `backend` `backend_worker` `backend_beat` `frontend` `code-runner-1` `code-runner-2` + 独立项目 `office`
+`mysql` `redis` `elasticsearch` `etcd` `minio` `milvus` `openfga` `openfga-migrate` `backend` `backend_worker` `frontend` `code-runner-1` `code-runner-2` + 独立项目 `office`
+
+> Celery beat 调度器没有独立容器：`backend_worker` 的启动命令 `entrypoint.sh worker` 里已经包含 `start_beat`。不要再加一个 beat 容器，否则每条定时任务会被调度两次。
 
 ### 4.2 启动
 
@@ -522,11 +524,11 @@ DSH Desktop 是独立桌面客户端：登录在浏览器完成（PKCE + `bishen
 
 > `platform_public_url` 不是展示值：桌面登录的 Origin 校验、嵌入 Chat 与 Work/MCP 工具的地址都由它派生，必须与用户在客户端里输入的地址完全一致（含端口）。`!env` 在变量缺失时会拒绝启动，两行必须同时存在。
 
-改动后重启三个后端进程（共用同一份 `config.yaml`）：
+改动后重启两个后端进程（共用同一份 `config.yaml`，beat 在 `backend_worker` 内）：
 
 ```bash
 cd /root/app/bisheng/docker
-docker compose up -d backend backend_worker backend_beat
+docker compose up -d backend backend_worker
 ```
 
 ### 7.2 反向代理
@@ -687,7 +689,7 @@ ALLOW="<运维出口网段> 100.104.0.0/16"
 | 账号 | 来源 | 权限 | 使用方 | 密码存放 |
 |---|---|---|---|---|
 | `root` | `%` | 全局 | MySQL 健康检查（建 `openfga` 库）、运维/备份 | `.env` 的 `MYSQL_ROOT_PASSWORD`（明文） |
-| `bisheng_app` | `%` | `bisheng.*` 全部 | backend / backend_worker / backend_beat | `BS_DATABASE_URL` 内的 **Fernet 加密串** |
+| `bisheng_app` | `%` | `bisheng.*` 全部 | backend / backend_worker | `BS_DATABASE_URL` 内的 **Fernet 加密串** |
 | `openfga_app` | `%` | `openfga.*` 全部 | openfga-migrate / openfga | `.env` 的 `OPENFGA_DB_PASSWORD`（明文） |
 
 两个业务账号都是**库级** `ALL PRIVILEGES`（启动时跑 `alembic`/OpenFGA 迁移需要 DDL），没有 `SUPER` / `FILE` / `PROCESS` / `CREATE USER` 等全局权限，也进不了对方的库。若想收紧来源，把 `'%'` 改成 Docker 网段（如 `'172.%'`），代价是本地直连不可用、只能走 SSH 隧道。
@@ -719,7 +721,7 @@ print(Fernet('<settings.py:24 的 key>').decrypt(sys.argv[1].encode()).decode())
 
 | 账号 | 步骤 |
 |---|---|
-| `bisheng_app` | `ALTER USER 'bisheng_app'@'%' IDENTIFIED BY '<new>'` → 用 Fernet 加密新密码写回 `BS_DATABASE_URL` → `docker compose up -d --no-deps backend backend_worker backend_beat` |
+| `bisheng_app` | `ALTER USER 'bisheng_app'@'%' IDENTIFIED BY '<new>'` → 用 Fernet 加密新密码写回 `BS_DATABASE_URL` → `docker compose up -d --no-deps backend backend_worker` |
 | `openfga_app` | `ALTER USER 'openfga_app'@'%' IDENTIFIED BY '<new>'` → 更新 `OPENFGA_DB_PASSWORD` → `docker compose up -d --no-deps openfga-migrate`（等它退出 0）后再 `docker compose up -d --no-deps openfga` |
 | `root` | 改 `MYSQL_ROOT_PASSWORD` 并重建 mysql 及所有依赖它的服务；不推荐频繁轮换 |
 
@@ -738,7 +740,7 @@ print(Fernet('<settings.py:24 的 key>').decrypt(sys.argv[1].encode()).decode())
 # 1. 改代码 + 提交
 # 2. 构建/加载新镜像，tag 为 src-<版本>-<MMDD>
 # 3. 改 .env 的 BISHENG_*_IMAGE
-docker compose up -d backend backend_worker backend_beat
+docker compose up -d backend backend_worker
 docker compose exec frontend nginx -s reload   # 重建 backend 后刷新 upstream 解析
 ```
 
@@ -756,7 +758,7 @@ cd nginx/tls && docker compose exec -T tls-proxy nginx -s reload
 ### 11.2 重启
 
 ```bash
-docker compose restart backend backend_worker backend_beat
+docker compose restart backend backend_worker
 ```
 
 ### 11.3 备份
@@ -802,7 +804,7 @@ docker logs --since 30m bisheng-backend-worker
 cd /root/app/bisheng/docker
 sed -i 's/^BISHENG_BACKEND_IMAGE=.*/BISHENG_BACKEND_IMAGE=bisheng-backend:src-v3.0.1-1112/' .env
 sed -i 's/^BISHENG_FRONTEND_IMAGE=.*/BISHENG_FRONTEND_IMAGE=bisheng-frontend:src-v3.0.1-1112/' .env
-docker compose up -d backend backend_worker backend_beat
+docker compose up -d backend backend_worker
 docker compose up -d frontend
 ```
 

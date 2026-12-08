@@ -20,6 +20,9 @@ class _FakeResponse:
     def json(self) -> dict:
         return self._payload
 
+    def raise_for_status(self):
+        pass
+
 
 @pytest.fixture
 def http(monkeypatch):
@@ -39,6 +42,10 @@ def http(monkeypatch):
             state["calls"].append((url, params))
             if not state["responses"]:
                 raise AssertionError(f"unexpected HTTP call: {url}")
+            return _FakeResponse(state["responses"].pop(0))
+
+        async def post(self, url, *, params, json):
+            state["calls"].append((url, params, json))
             return _FakeResponse(state["responses"].pop(0))
 
     monkeypatch.setattr(mod.httpx, "AsyncClient", _Client)
@@ -100,6 +107,51 @@ def test_build_authorize_url_qr():
     assert url.startswith(mod.WECOM_QR_AUTHORIZE_URL)
     assert "login_type=CorpApp" in url
     assert "redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb" in url
+    assert "scope=" not in url
+
+
+def test_phone_consent_requests_private_in_app_scope():
+    url = build_authorize_url(mode="private", corpid="ww123", agent_id="12",
+                              redirect_uri="https://app.example.com/cb", state="nonce")
+    assert url.startswith(mod.WECOM_INAPP_AUTHORIZE_URL)
+    assert "scope=snsapi_privateinfo" in url and "agentid=12" in url
+
+
+async def test_fetch_consented_phone_retries_stale_token_and_checks_identity(http, token_cache):
+    client = WeComOAuthClient(corpid="corp", corpsecret="secret", agent_id="1", config_id=7)
+    token_cache["org_sync:wecom:token:7"] = "cached"
+    http["responses"] = [
+        {"userid": "member", "user_ticket": "one-time-ticket"},
+        {"errcode": 42001}, _token_ok(), {"errcode": 0, "userid": "member", "mobile": " 13800000000 "},
+    ]
+    identity = await client.exchange_identity("code")
+    assert "one-time-ticket" not in repr(identity)
+    assert await client.fetch_authorized_phone(identity) == "13800000000"
+    assert http["calls"][-1] == (
+        mod.WECOM_API_BASE + "/cgi-bin/auth/getuserdetail",
+        {"access_token": "tok-1"}, {"user_ticket": "one-time-ticket"},
+    )
+
+
+@pytest.mark.parametrize("mobile", [None, "", "138****0000", 13800000000])
+async def test_unavailable_mobile_is_never_used_as_an_identity(http, token_cache, mobile):
+    client = WeComOAuthClient(corpid="corp", corpsecret="secret", agent_id="1", config_id=7)
+    assert await client.fetch_authorized_phone(mod.WeComIdentity("member")) is None
+    assert not http["calls"]
+    http["responses"] = [_token_ok(), {"userid": "member", "mobile": mobile}]
+    assert await client.fetch_authorized_phone(mod.WeComIdentity("member", "ticket")) is None
+
+
+@pytest.mark.parametrize("detail", [
+    {"userid": "different", "mobile": "13800000000"},
+    {"mobile": "13800000000"},
+    {"errcode": 48002}, [],
+])
+async def test_rejects_unverified_userdetail(http, token_cache, detail):
+    client = WeComOAuthClient(corpid="corp", corpsecret="secret", agent_id="1", config_id=7)
+    http["responses"] = [_token_ok(), detail]
+    with pytest.raises(WeComSsoUpstreamError):
+        await client.fetch_authorized_phone(mod.WeComIdentity("member", "ticket"))
 
 
 async def test_exchange_code_returns_userid_and_caches_token(http, token_cache):

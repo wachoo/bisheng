@@ -1,0 +1,7 @@
+# Use only for a registered BIAM callback and an authorized network.
+services:
+  backend:
+    networks: [default, biam-outbound]
+
+networks:
+  biam-outbound: {}

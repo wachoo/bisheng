@@ -181,6 +181,13 @@
     "noAccountRegister": "アカウントがありませんか？新規登録",
     "haveAccountLogin": "すでにアカウントをお持ちの方はこちら",
     "loginButton": "ログイン",
+    "biamErrors": {
+      "config": "BIAM のログイン設定が完了していません。管理者にお問い合わせください。",
+      "state": "BIAM のログインリクエストが無効になりました。もう一度ログインしてください。",
+      "upstream": "BIAM の認証を完了できませんでした。もう一度お試しください。",
+      "account": "対応する有効な G-Work アカウントが見つかりません。管理者にお問い合わせください。",
+      "access": "このアカウントには G-Work へのアクセス権限がありません。管理者にお問い合わせください。"
+    },
     "registerButton": "登録",
     "document": "ドキュメント",
     "pleaseEnterPersonId": "個人 ID を入力してください",
@@ -193,6 +200,44 @@
     "registrationSuccess": "登録に成功しました。ログイン用のパスワードを入力してください",
     "pleaseEnterCaptcha": "認証コードを入力してください",
     "otherMethods": "その他のログイン方法",
+    "wecomPhone": {
+      "consent": {
+        "title": "会社に登録した携帯電話番号を連携",
+        "description": "電話番号の取得を許可すると、グループ認証でこの G-Work アカウントにログインできます。後から設定することもできます。"
+      },
+      "authorize": "電話番号の取得を許可",
+      "scan": {
+        "title": "携帯電話番号を連携してグループ認証を利用",
+        "description": "スマートフォンの WeCom でコードを読み取り、先ほどログインしたアカウントで携帯電話番号の提供を許可してください。そのまま G-Work を利用することもできます。"
+      },
+      "done": {
+        "title": "携帯電話番号を連携しました",
+        "description": "同じ携帯電話番号を登録したグループアカウントで、グループポータルから G-Work にログインできます。"
+      },
+      "cancelled": {
+        "title": "携帯電話番号の提供をキャンセルしました",
+        "description": "引き続き WeCom で G-Work にログインできます。次回のログイン時に再度許可できます。"
+      },
+      "unavailable": {
+        "title": "携帯電話番号を取得できませんでした",
+        "description": "アプリの携帯電話番号取得権限を管理者に確認し、WeCom で再度ログインして許可してください。"
+      },
+      "conflict": {
+        "title": "この携帯電話番号は別のアカウントに連携されています",
+        "description": "WeCom と G-Work のアカウントの対応を管理者に確認してください。"
+      },
+      "mismatch": {
+        "title": "WeCom アカウントが一致しません",
+        "description": "先ほど G-Work にログインした WeCom アカウントで再度許可してください。"
+      },
+      "expired": {
+        "title": "認証リンクの有効期限が切れました",
+        "description": "WeCom で G-Work に再度ログインし、新しい認証リンクを取得してください。"
+      },
+      "qrLabel": "WeCom 携帯電話番号提供用 QR コード",
+      "returnToComputer": "パソコンに戻り、元の画面で操作を続けてください。",
+      "continue": "G-Work を利用する"
+    },
     "wecomLogin": "WeCom でログイン"
   },
   "menu": {

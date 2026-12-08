@@ -182,6 +182,13 @@
     "noAccountRegister": "没有账号？注册",
     "haveAccountLogin": "已有账号，登录",
     "loginButton": "登 录",
+    "biamErrors": {
+      "config": "BIAM 登录配置不完整，请联系管理员。",
+      "state": "本次 BIAM 登录请求已失效，请重新登录。",
+      "upstream": "BIAM 身份验证未完成，请重试。",
+      "account": "无法匹配可用的 G-Work 账号，请联系管理员。",
+      "access": "当前账号没有 G-Work 访问权限，请联系管理员。"
+    },
     "registerButton": "注 册",
     "document": "文档",
     "pleaseEnterPersonId": "请填写人员 ID",
@@ -194,6 +201,44 @@
     "registrationSuccess": "注册成功,请输入密码进行登录",
     "pleaseEnterCaptcha": "请输入验证码",
     "otherMethods": "其他登录方式",
+    "wecomPhone": {
+      "consent": {
+        "title": "关联公司登记的手机号",
+        "description": "授权后，可以通过集团统一身份认证进入当前 G-Work 账号。你也可以稍后再授权。"
+      },
+      "authorize": "授权手机号",
+      "scan": {
+        "title": "关联手机号，启用集团登录",
+        "description": "请用手机上的企业微信扫描下方二维码，使用刚才登录的同一企微账号授权手机号。你也可以直接继续使用 G-Work。"
+      },
+      "done": {
+        "title": "手机号已关联",
+        "description": "以后从集团门户进入 G-Work 时，可使用登记了同一手机号的集团账号登录。"
+      },
+      "cancelled": {
+        "title": "已取消手机号授权",
+        "description": "你仍可使用企业微信登录 G-Work。下次登录时可以再次授权。"
+      },
+      "unavailable": {
+        "title": "暂未取得手机号",
+        "description": "请联系管理员确认应用已获准读取手机号，再使用企业微信登录并授权。"
+      },
+      "conflict": {
+        "title": "此手机号已关联其他账号",
+        "description": "请联系管理员核对企微账号与平台账号的对应关系。"
+      },
+      "mismatch": {
+        "title": "企微账号不一致",
+        "description": "请使用刚才登录 G-Work 的同一企微账号重新授权。"
+      },
+      "expired": {
+        "title": "授权链接已失效",
+        "description": "请重新使用企业微信登录 G-Work，获取新的授权链接。"
+      },
+      "qrLabel": "企业微信手机号授权二维码",
+      "returnToComputer": "请返回电脑，在原页面继续。",
+      "continue": "继续使用 G-Work"
+    },
     "wecomLogin": "企业微信登录"
   },
   "menu": {

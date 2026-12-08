@@ -15,6 +15,7 @@ logic of those services.
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -132,16 +133,18 @@ class TestLoginSyncRoute:
         assert payload.ts == 1000
         assert mocked_services.login.await_args.kwargs['row_source'] == 'wecom'
 
+    @pytest.mark.parametrize('source', ['wecom', 'sso'])
     def test_explicit_source_is_forwarded_to_service(
-        self, configure_sso_secret, hmac_signer, mocked_services,
+        self, configure_sso_secret, hmac_signer, mocked_services, source,
     ):
         app = _mount_app()
-        body = (
-            b'{"source":"wecom","external_user_id":"u1",'
-            b'"primary_dept_external_id":"D1",'
-            b'"user_attrs":{"name":"Alice"},'
-            b'"ts":1000}'
-        )
+        body = json.dumps({
+            'source': source,
+            'external_user_id': 'u1',
+            'primary_dept_external_id': 'D1',
+            'user_attrs': {'name': 'Alice'},
+            'ts': 1000,
+        }).encode('utf-8')
         sig = hmac_signer('POST', LOGIN_SYNC_PATH, body)
         with TestClient(app) as client:
             resp = client.post(
@@ -153,7 +156,7 @@ class TestLoginSyncRoute:
                 },
             )
         assert resp.status_code == 200
-        assert mocked_services.login.await_args.kwargs['row_source'] == 'wecom'
+        assert mocked_services.login.await_args.kwargs['row_source'] == source
 
     def test_invalid_signature_rejected(
         self, configure_sso_secret, mocked_services,

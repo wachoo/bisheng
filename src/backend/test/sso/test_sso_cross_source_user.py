@@ -63,6 +63,8 @@ def _tenant(tid=15, status="active"):
 def patches(monkeypatch):
     from bisheng.sso_sync.domain.services import login_sync_service as m
 
+    monkeypatch.setattr(m.UserService, "apersist_profile_update", AsyncMock(side_effect=lambda user: user))
+
     redis = MagicMock()
     redis.async_connection = MagicMock()
     redis.async_connection.set = AsyncMock(return_value=True)
@@ -199,12 +201,11 @@ class TestCrossSourceReuseAndMigrate:
         feishu_user = _user(user_id=7, source="feishu", external_id="u1", user_name="Alice", email="alice@x.com")
         aget_src = AsyncMock(return_value=None)
         aget_any = AsyncMock(return_value=feishu_user)
-        update = AsyncMock(return_value=None)
+        update = patches.UserService.apersist_profile_update
         audit = AsyncMock(return_value=None)
         add = AsyncMock(return_value=None)
         patches.UserDao.aget_by_source_external_id = aget_src
         patches.UserDao.aget_by_external_id = aget_any
-        patches.UserDao.aupdate_user = update
         patches.UserDao.add_user_and_default_role = add
         patches.AuditLogDao.ainsert_v2 = audit
 
@@ -238,8 +239,7 @@ class TestCrossSourceReuseAndMigrate:
         )
         patches.UserDao.aget_by_source_external_id = AsyncMock(return_value=None)
         patches.UserDao.aget_by_external_id = AsyncMock(return_value=local_user)
-        update = AsyncMock(return_value=None)
-        patches.UserDao.aupdate_user = update
+        update = patches.UserService.apersist_profile_update
         patches.UserDao.add_user_and_default_role = AsyncMock()
         patches.AuditLogDao.ainsert_v2 = AsyncMock(return_value=None)
 
@@ -271,12 +271,13 @@ class TestCrossSourceReuseAndMigrate:
         patches.AuditLogDao.ainsert_v2 = audit
 
         resp = await LoginSyncService.execute(
-            _payload(external_user_id="u2", name="Bob", email="bob@x.com"),
+            _payload(external_user_id="u2", name="Bob", email="bob@x.com", phone=" 13800000000 "),
             request_ip="1.2.3.4",
             row_source="sso",
         )
 
         add.assert_awaited_once()
+        assert add.await_args.args[0].phone_number == "13800000000"
         assert resp.user_id == 11
         # No migration audit (nothing migrated)
         audit.assert_not_awaited()
@@ -292,7 +293,6 @@ class TestCrossSourceReuseAndMigrate:
         disabled = _user(user_id=7, source="feishu", delete=1)
         patches.UserDao.aget_by_source_external_id = AsyncMock(return_value=None)
         patches.UserDao.aget_by_external_id = AsyncMock(return_value=disabled)
-        patches.UserDao.aupdate_user = AsyncMock()
         patches.UserDao.add_user_and_default_role = AsyncMock()
 
         with pytest.raises(Exception) as exc_info:
@@ -315,7 +315,6 @@ class TestCrossSourceReuseAndMigrate:
         raced = _user(user_id=7, source="sso", external_id="u1")
         patches.UserDao.aget_by_source_external_id = AsyncMock(return_value=None)
         patches.UserDao.aget_by_external_id = AsyncMock(return_value=raced)
-        patches.UserDao.aupdate_user = AsyncMock()
         patches.UserDao.add_user_and_default_role = AsyncMock()
         audit = AsyncMock()
         patches.AuditLogDao.ainsert_v2 = audit

@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from bisheng.common.errcode.base import BaseErrorCode
+from bisheng.common.errcode.sso_sync import WeComSsoStateInvalidError
 from bisheng.common.schemas.api import UnifiedResponseModel, resp_200
 from bisheng.common.services.config_service import settings
 from bisheng.sso_sync.domain.services.wecom_login_service import (
@@ -86,6 +87,7 @@ async def wecom_callback(request: Request, code: str = "", state: str = ""):
             code=code,
             state=state,
             request_ip=get_request_ip(request),
+            public_origin=origin,
         )
     except BaseErrorCode as exc:
         return RedirectResponse(
@@ -98,9 +100,33 @@ async def wecom_callback(request: Request, code: str = "", state: str = ""):
         # them from the shared api_errors copy instead of a JSON error body.
         return _error_redirect(origin, int(exc.status_code))
 
-    response = RedirectResponse(return_to, status_code=302)
+    response = _private_redirect(return_to)
     _set_access_cookie(response, token)
     return response
+
+
+def _private_redirect(target: str) -> RedirectResponse:
+    return RedirectResponse(
+        target, status_code=302, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    )
+
+
+@router.get("/user/wecom/phone/authorize", summary="Open the employee's WeCom phone consent")
+async def wecom_phone_authorize(request: Request, state: str = ""):
+    try:
+        target = await WeComLoginService.phone_authorize(state)
+    except WeComSsoStateInvalidError:
+        target = _public_origin(request) + "/wecom-phone#flow=expired"
+    return _private_redirect(target)
+
+
+@router.get("/user/wecom/phone/callback", summary="Save the authorized phone to the same WeCom account")
+async def wecom_phone_callback(request: Request, code: str = "", state: str = ""):
+    try:
+        target = await WeComLoginService.phone_callback(code=code, state=state)
+    except WeComSsoStateInvalidError:
+        target = _public_origin(request) + "/wecom-phone#flow=expired"
+    return _private_redirect(target)
 
 
 def _set_access_cookie(response: RedirectResponse, token: str) -> None:

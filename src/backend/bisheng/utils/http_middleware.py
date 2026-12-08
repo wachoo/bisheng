@@ -39,6 +39,7 @@ TENANT_CHECK_EXEMPT_PATHS = (
     # session exists — the callback proves itself with a one-time Redis state
     # instead of a JWT, so no tenant context can be derived from cookies.
     "/api/v1/user/wecom/",
+    "/api/v1/user/biam/",
     # v2.5.1 F015: HMAC-signed relink + resolve-conflict endpoints.
     "/api/v1/internal/departments/relink",
     "/api/v1/internal/departments/relink/resolve-conflict",
@@ -440,7 +441,8 @@ class CustomMiddleware(BaseHTTPMiddleware):
         ip = get_request_ip(request)
         req_path = request.url.path
         dsh_owned = owns_dsh_credential(request.method, req_path)
-        path = req_path if req_path.startswith(("/api/v1/dsh/", "/api/dsh/", "/api/v1/internal/dsh/")) else request.url
+        redact_query = req_path.startswith(("/api/v1/dsh/", "/api/dsh/", "/api/v1/internal/dsh/", "/api/v1/user/biam/", "/api/v1/user/wecom/"))
+        path = req_path if redact_query else request.url
         trace_id_var.set(trace_id)
 
         # Tenant context injection from JWT cookie. Decode the JWT once and

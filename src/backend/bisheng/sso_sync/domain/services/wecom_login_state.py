@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import secrets
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from loguru import logger
 from redis.exceptions import RedisError
@@ -20,6 +20,7 @@ from bisheng.common.errcode.sso_sync import WeComSsoStateInvalidError
 from bisheng.core.cache.redis_manager import get_redis_client
 
 STATE_KEY_FMT = "wecom_sso:state:{state}"
+PHONE_KEY_FMT = "wecom_sso:phone:{state}"
 
 #: Redis < 6.2 has no GETDEL; this Lua form is atomic on every supported
 #: version and returns nil for an unknown/expired state.
@@ -40,12 +41,45 @@ class WeComLoginState:
     return_to: str
 
 
+@dataclass(frozen=True)
+class WeComPhoneState:
+    mode: str
+    return_to: str
+    api_origin: str
+    user_id: int
+    userid: str
+    config_id: int
+    corpid: str
+    agent_id: str
+
+
 class WeComLoginStateStore:
     """Issue and consume the one-time ``state`` of a WeCom authorization."""
 
     @staticmethod
     def new_state() -> str:
         return secrets.token_urlsafe(32)
+
+    @classmethod
+    async def put_phone(cls, binding: WeComPhoneState, ttl: int) -> str:
+        state = cls.new_state()
+        redis = await get_redis_client()
+        await redis.async_connection.set(PHONE_KEY_FMT.format(state=state), json.dumps(asdict(binding)), ex=ttl)
+        return state
+
+    @classmethod
+    async def read_phone(cls, state: str, *, consume: bool) -> WeComPhoneState:
+        if not state:
+            raise WeComSsoStateInvalidError()
+        key = PHONE_KEY_FMT.format(state=state)
+        try:
+            conn = (await get_redis_client()).async_connection
+            raw = await conn.eval(_CONSUME_SCRIPT, 1, key) if consume else await conn.get(key)
+            if not raw:
+                raise WeComSsoStateInvalidError()
+            return WeComPhoneState(**json.loads(raw))
+        except (RedisError, TypeError, ValueError) as exc:
+            raise WeComSsoStateInvalidError() from exc
 
     @classmethod
     async def put(cls, state: str, *, mode: str, return_to: str, ttl: int) -> None:

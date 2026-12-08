@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
 
-from bisheng.core.logger import _redact_biam_access_query
+from bisheng.core.logger import _redact_sso_access_query
 from bisheng.sso_sync.api.endpoints import biam_login
 from bisheng.sso_sync.domain.services import biam_login_state
 
@@ -87,18 +87,19 @@ def test_group_portal_example_starts_fresh_authorization_once(browser, monkeypat
     finish.assert_not_awaited()
 
 
-def test_uvicorn_callback_log_discards_query():
+@pytest.mark.parametrize("path", [CALLBACK, "/api/v1/user/wecom/phone/authorize", "/api/v1/user/wecom/phone/callback"])
+def test_uvicorn_callback_log_discards_query(path):
     record = logging.LogRecord(
         "uvicorn.access",
         logging.INFO,
         "",
         0,
         '%s - "%s %s HTTP/%s" %d',
-        ("localhost", "GET", CALLBACK + "?code=example&state=example", "1.1", 302),
+        ("localhost", "GET", path + "?code=example&state=example", "1.1", 302),
         None,
     )
-    assert _redact_biam_access_query(record)
-    assert CALLBACK in record.getMessage() and "example" not in record.getMessage()
+    assert _redact_sso_access_query(record)
+    assert path in record.getMessage() and "example" not in record.getMessage()
 
 
 def test_declined_consent_does_not_exchange_code(browser, monkeypatch):

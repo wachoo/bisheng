@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import parse_qs, urlsplit
 
 import aiohttp
+import httpx
 import pytest
 from fastapi import Request, Response
 from sqlalchemy import text
@@ -14,7 +15,11 @@ from bisheng.common.errcode.tenant import NoTenantsAvailableError, TenantDisable
 from bisheng.common.errcode.user import UserForbiddenError, UserNoRoleForLoginError
 from bisheng.database.models.department import UserDepartmentDao
 from bisheng.database.models.tenant import TenantDao, UserTenantDao
+from bisheng.org_sync.domain.models.org_sync import OrgSyncConfig, encrypt_auth_config
 from bisheng.sso_sync.domain.services import biam_login_service as biam
+from bisheng.sso_sync.domain.services import wecom_login_service as wecom
+from bisheng.sso_sync.domain.services import wecom_phone_binding
+from bisheng.sso_sync.domain.services.wecom_login_state import WeComPhoneState
 from bisheng.tenant.domain.services.user_tenant_sync_service import UserTenantSyncService
 from bisheng.user.domain.models.user import User
 from bisheng.user.domain.repositories import login_identity
@@ -256,6 +261,51 @@ def session_services(monkeypatch):
     monkeypatch.setattr(AuditLogService, "user_login", MagicMock())
     monkeypatch.setattr(accounts.telemetry_service, "log_event", AsyncMock())
     return redis
+
+
+async def test_consented_wecom_phone_unlocks_biam_for_the_same_account(
+    provider, request_response, session_services, async_db_session, monkeypatch
+):
+    for column in ["disable_source VARCHAR(32)", "dsh_profile_version INTEGER NOT NULL DEFAULT 0"]:
+        await async_db_session.execute(text(f"ALTER TABLE user ADD COLUMN {column}"))
+    config = wecom.WeComLoginConfig(1, "corp", "test-secret", "agent")
+    await async_db_session.execute(text("INSERT INTO tenant(id,tenant_code,tenant_name) VALUES(1,'root','Root')"))
+    async_db_session.add(OrgSyncConfig(id=1, tenant_id=1, provider="wecom", config_name="test",
+        auth_type="api_key", status="active",
+        auth_config=encrypt_auth_config({"corpid": config.corpid, "agent_id": config.agent_id})))
+    user = User(user_id=3, user_name="Existing member", source="wecom", external_id="wx-member", password="x")
+    async_db_session.add(user)
+    await async_db_session.commit()
+
+    @asynccontextmanager
+    async def session():
+        yield async_db_session
+
+    monkeypatch.setattr(wecom_phone_binding, "get_async_db_session", session)
+    monkeypatch.setattr(login_identity, "get_async_db_session", session)
+    monkeypatch.setattr(biam, "login_candidates_by_phone", login_identity.login_candidates_by_phone)
+    assert not await login_identity.login_candidates_by_phone(PHONE)
+
+    binding = WeComPhoneState(mode="qr", return_to="https://app.example/workspace/", api_origin="https://app.example",
+        user_id=user.user_id, userid=user.external_id, config_id=config.config_id, corpid=config.corpid, agent_id=config.agent_id)
+    monkeypatch.setattr(wecom.WeComLoginStateStore, "read_phone", AsyncMock(return_value=binding))
+    monkeypatch.setattr(wecom.WeComLoginService, "_load_config", AsyncMock(return_value=config))
+    monkeypatch.setattr(wecom.WeComOAuthClient, "_cached_token", AsyncMock(return_value="test-token"))
+
+    def reply(request):
+        if request.url.path == "/cgi-bin/auth/getuserinfo":
+            return httpx.Response(200, json={"userid": "wx-member", "user_ticket": "ticket"})
+        assert request.url.path == "/cgi-bin/auth/getuserdetail" and request.method == "POST"
+        return httpx.Response(200, json={"userid": "wx-member", "mobile": PHONE})
+
+    http_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: http_client(transport=httpx.MockTransport(reply), **kwargs))
+    landing = await wecom.WeComLoginService.phone_callback(code="consented-code", state="one-use")
+    assert parse_qs(urlsplit(landing).fragment)["flow"] == ["done"]
+
+    result = await SERVICE.complete_login("biam-code", *request_response)
+    claims = auth.AuthJwt().decode_jwt_token(result.data.access_token)
+    assert claims["user_id"] == user.user_id and claims["tenant_id"] == 7
 
 
 async def test_verified_identity_uses_existing_local_session(provider, request_response, session_services):

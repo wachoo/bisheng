@@ -200,6 +200,44 @@
     "registrationSuccess": "Registration successful. Please enter your password to log in",
     "pleaseEnterCaptcha": "Please enter captcha",
     "otherMethods": "Other login methods",
+    "wecomPhone": {
+      "consent": {
+        "title": "Link your company phone number",
+        "description": "Give permission to use your phone number for group sign-in to this G-Work account. You can also do this later."
+      },
+      "authorize": "Authorize phone number",
+      "scan": {
+        "title": "Link your phone number for group sign-in",
+        "description": "Scan the code with WeCom on your phone and authorize the same account you just used to sign in. You can also continue using G-Work now."
+      },
+      "done": {
+        "title": "Phone number linked",
+        "description": "You can now sign in to G-Work from the group portal using a group account with the same phone number."
+      },
+      "cancelled": {
+        "title": "Authorization cancelled",
+        "description": "You can still sign in to G-Work with WeCom and authorize your number the next time you sign in."
+      },
+      "unavailable": {
+        "title": "Phone number unavailable",
+        "description": "Ask your administrator to check the app’s phone number permission, then sign in with WeCom and try again."
+      },
+      "conflict": {
+        "title": "Phone number linked to another account",
+        "description": "Ask your administrator to check which G-Work account belongs to your WeCom account."
+      },
+      "mismatch": {
+        "title": "WeCom account does not match",
+        "description": "Authorize with the same WeCom account you used to sign in to G-Work."
+      },
+      "expired": {
+        "title": "Authorization link expired",
+        "description": "Sign in to G-Work with WeCom again to get a new link."
+      },
+      "qrLabel": "WeCom phone number authorization QR code",
+      "returnToComputer": "Return to your computer to continue.",
+      "continue": "Continue to G-Work"
+    },
     "wecomLogin": "Sign in with WeCom",
     "bottomText": "Bisheng"
   },

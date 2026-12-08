@@ -1,4 +1,5 @@
 import ReactDOM from "react-dom/client";
+import { WeComPhonePage } from "./pages/LoginPage/WeComPhonePage";
 import App from "./App";
 import { rememberDesktopLoginReturnTo } from "./utils/loginReturnTo";
 import ContextWrapper from "./contexts";
@@ -64,12 +65,18 @@ window.addEventListener('vite:preloadError', (event) => {
 });
 
 
-const queryClient = createPlatformQueryClient();
-root.render(
-  <QueryClientProvider client={queryClient}>
-    <ContextWrapper>
-      <App />
-    </ContextWrapper>
-  </QueryClientProvider>
-);
+// The phone may have no platform session when it opens the result of a desktop scan.
+// Mount this callback outside the session providers so their redirects cannot hide it.
+const phonePagePath = (import.meta.env.BASE_URL || "/").replace(/\/$/, "") + "/wecom-phone";
+if (window.location.pathname.replace(/\/$/, "") === phonePagePath) {
+  root.render(<WeComPhonePage />);
+} else {
+  root.render(
+    <QueryClientProvider client={createPlatformQueryClient()}>
+      <ContextWrapper>
+        <App />
+      </ContextWrapper>
+    </QueryClientProvider>
+  );
+}
 reportWebVitals();

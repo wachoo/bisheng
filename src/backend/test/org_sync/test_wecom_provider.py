@@ -518,6 +518,14 @@ class TestFetchDepartments:
 
 
 class TestFetchMembers:
+    async def test_masked_mobile_is_omitted(self, fake_redis, patched_client):
+        patched_client.enqueue_user(errcode=0, userlist=[
+            {"userid": "alice", "department": [1], "mobile": "138****0001"}
+        ])
+        provider = await _provider()
+        members = await provider.fetch_members()
+        assert members[0].phone is None
+
     async def test_default_uses_allow_dept_ids(self, fake_redis, patched_client):
         p = await _provider()
         patched_client.enqueue_user(

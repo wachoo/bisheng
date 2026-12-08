@@ -74,6 +74,8 @@ from bisheng.tenant.domain.services.user_tenant_sync_service import (
 )
 from bisheng.user.domain.models.user import User, UserDao
 from bisheng.user.domain.models.user_role import UserRoleDao
+from bisheng.user.domain.phone import complete_mobile
+from bisheng.user.domain.repositories.login_identity import fill_directory_phone
 from bisheng.user.domain.services.auth import AuthJwt, LoginUser
 from bisheng.user.domain.services.user import UserService
 from bisheng.utils import md5_hash
@@ -322,7 +324,6 @@ class LoginSyncService:
                 new_user = User(
                     user_name=(attrs.name.strip() if attrs.name else "") or ext,
                     email=cls._normalize_contact_field(attrs.email),
-                    phone_number=cls._normalize_contact_field(attrs.phone),
                     external_id=ext,
                     source=row_source,
                     password=cls._initial_password_hash(),
@@ -400,6 +401,13 @@ class LoginSyncService:
 
         if int(getattr(user, "delete", 0) or 0) == 1 and payload.account_disabled is not True:
             raise UserForbiddenError.http_exception()
+        # Gateway sync can adopt a WeCom or local account by external ID. Use
+        # the same fill-only policy for every source, after account provisioning.
+        phone = complete_mobile(attrs.phone)
+        if phone and not user.delete and not complete_mobile(user.phone_number):
+            outcome = await fill_directory_phone(user.user_id, row_source, ext, phone)
+            if outcome == "conflict":
+                logger.warning("organization sync: skipped occupied phone for user_id={}", user.user_id)
         return user, full_department_override
 
     @classmethod
@@ -467,10 +475,6 @@ class LoginSyncService:
             ne = cls._normalize_contact_field(attrs.email)
             if user.email != ne:
                 user.email = ne
-        if attrs.phone is not None:
-            np = cls._normalize_contact_field(attrs.phone)
-            if user.phone_number != np:
-                user.phone_number = np
 
     @classmethod
     def _touch_user_sync_time(cls, user: User) -> None:

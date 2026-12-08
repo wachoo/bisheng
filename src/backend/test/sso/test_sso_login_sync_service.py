@@ -135,9 +135,9 @@ def patches(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        m.UserDao,
-        "aupdate_user",
-        AsyncMock(return_value=None),
+        m.UserService,
+        "apersist_profile_update",
+        AsyncMock(side_effect=lambda user: user),
     )
     monkeypatch.setattr(
         m.UserDao,
@@ -641,12 +641,12 @@ class TestDepartmentAdminFgaReconcile:
             await LoginSyncService.execute(payload, request_ip="")
 
         ops = [op for call in exec_mock.await_args_list for op in call.args[0]]
-        admin_ops = [op for op in ops if op.relation == "admin"]
+        admin_ops = [op for op in ops if op.relation.relation == "admin"]
         assert len(admin_ops) == 1
         op = admin_ops[0]
-        assert op.action == "delete"
-        assert op.user == "user:7"
-        assert op.object == "department:11"
+        assert op.action == "revoke"
+        assert (op.relation.subject.subject_type, op.relation.subject.subject_id) == ("user", "7")
+        assert (op.relation.resource.resource_type, op.relation.resource.resource_id) == ("department", "11")
         adelete.assert_awaited_once_with(7, 11)
 
     async def test_manual_admin_marker_skips_fga_on_empty_leader_list(
@@ -698,7 +698,7 @@ class TestDepartmentAdminFgaReconcile:
             await LoginSyncService.execute(payload, request_ip="")
 
         ops = [op for call in exec_mock.await_args_list for op in call.args[0]]
-        assert [op for op in ops if op.relation == "admin"] == []
+        assert [op for op in ops if op.relation.relation == "admin"] == []
 
     async def test_leader_dept_grants_admin_tuple(self, patches, monkeypatch):
         from bisheng.department.domain.services import (
@@ -743,10 +743,10 @@ class TestDepartmentAdminFgaReconcile:
             await LoginSyncService.execute(payload, request_ip="")
 
         ops = [op for call in exec_mock.await_args_list for op in call.args[0]]
-        admin_ops = [op for op in ops if op.relation == "admin"]
+        admin_ops = [op for op in ops if op.relation.relation == "admin"]
         assert len(admin_ops) == 1
         op = admin_ops[0]
-        assert op.action == "write"
+        assert op.action == "grant"
         from bisheng.database.models.department_admin_grant import (
             DEPARTMENT_ADMIN_GRANT_SOURCE_SSO,
         )
@@ -756,6 +756,32 @@ class TestDepartmentAdminFgaReconcile:
 
 @pytest.mark.asyncio
 class TestExistingUserAttrUpdate:
+    @pytest.mark.parametrize("source", ["wecom", "sso"])
+    async def test_directory_cannot_roll_back_a_verified_phone(self, patches, monkeypatch, source):
+        m = patches.module
+        member = _user(source=source, phone_number="13900000000")
+        m.UserDao.aget_by_source_external_id = AsyncMock(return_value=member)
+        fill = AsyncMock()
+        monkeypatch.setattr(m, "fill_directory_phone", fill)
+        await m.LoginSyncService._upsert_user(_payload(name="New Name", phone="13800000000"), "", source)
+        assert member.phone_number == "13900000000" and member.user_name == "New Name"
+        fill.assert_not_awaited()
+
+    async def test_new_directory_member_uses_shared_claim_after_insertion(self, patches, monkeypatch):
+        m = patches.module
+        fill = AsyncMock(return_value="conflict")
+        monkeypatch.setattr(m, "fill_directory_phone", fill)
+        user, _ = await m.LoginSyncService._upsert_user(_payload(phone="13800000000"), "", "wecom")
+        assert m.UserDao.add_user_and_default_role.await_args.args[0].phone_number is None
+        fill.assert_awaited_once_with(user.user_id, "wecom", "u1", "13800000000")
+
+    async def test_masked_wecom_mobile_preserves_existing_phone(self, patches):
+        m = patches.module
+        member = _user(source="wecom", phone_number="13800000000")
+        m.UserDao.aget_by_source_external_id = AsyncMock(return_value=member)
+        await m.LoginSyncService._upsert_user(_payload(phone="138****0000"), "", "wecom")
+        assert member.phone_number == "13800000000"
+
     async def test_name_change_triggers_update(self, patches):
         from bisheng.sso_sync.domain.services.login_sync_service import (
             LoginSyncService,
@@ -769,8 +795,8 @@ class TestExistingUserAttrUpdate:
 
         await LoginSyncService.execute(_payload(name="NewName", email="new@x.com"), request_ip="1.2.3.4")
 
-        m.UserDao.aupdate_user.assert_awaited_once()
-        updated_user = m.UserDao.aupdate_user.await_args.args[0]
+        m.UserService.apersist_profile_update.assert_awaited_once()
+        updated_user = m.UserService.apersist_profile_update.await_args.args[0]
         assert updated_user.user_name == "NewName"
         assert updated_user.email == "new@x.com"
 
@@ -792,8 +818,8 @@ class TestExistingUserAttrUpdate:
             request_ip="1.2.3.4",
         )
 
-        m.UserDao.aupdate_user.assert_awaited_once()
-        updated_user = m.UserDao.aupdate_user.await_args.args[0]
+        m.UserService.apersist_profile_update.assert_awaited_once()
+        updated_user = m.UserService.apersist_profile_update.await_args.args[0]
         assert updated_user.update_time is not None
 
 

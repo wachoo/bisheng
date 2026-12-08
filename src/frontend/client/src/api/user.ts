@@ -38,6 +38,22 @@ export async function getCurrentUserApi(): Promise<any> {
   return await request.get(`/api/v1/user/current`);
 }
 
+export async function getAccountPhone() {
+  const response = await request.get<{ data: { phone_number: string | null; biam_enabled: boolean } }>(
+    "/api/v1/user/phone", { showError: false }
+  );
+  return response.data;
+}
+
+export async function verifyAccountPhone(phone: string) {
+  const response = await request.post("/api/v1/user/phone/verify", { phone_number: phone }, { showError: false });
+  const url = new URL(response.data.authorize_url);
+  if (url.origin !== "https://biam.cggc.cn:1443" || url.pathname !== "/idp/oauth2/authorize" || url.username || url.password) {
+    throw new Error("Unexpected BIAM authorization endpoint");
+  }
+  return url.href;
+}
+
 /**
  * 上传头像（唯一的头像接口）
  * 复用后端已有的 /api/v1/upload/icon

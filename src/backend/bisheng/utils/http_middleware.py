@@ -441,7 +441,7 @@ class CustomMiddleware(BaseHTTPMiddleware):
         ip = get_request_ip(request)
         req_path = request.url.path
         dsh_owned = owns_dsh_credential(request.method, req_path)
-        redact_query = req_path.startswith(("/api/v1/dsh/", "/api/dsh/", "/api/v1/internal/dsh/", "/api/v1/user/biam/"))
+        redact_query = req_path.startswith(("/api/v1/dsh/", "/api/dsh/", "/api/v1/internal/dsh/", "/api/v1/user/biam/", "/api/v1/user/wecom/"))
         path = req_path if redact_query else request.url
         trace_id_var.set(trace_id)
 

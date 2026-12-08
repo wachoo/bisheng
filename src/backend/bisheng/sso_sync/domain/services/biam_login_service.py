@@ -10,6 +10,7 @@ from loguru import logger
 
 from bisheng.common.errcode.user import UserForbiddenError
 from bisheng.common.schemas.api import UnifiedResponseModel
+from bisheng.user.domain.phone import complete_mobile
 from bisheng.user.domain.repositories.login_identity import login_candidates_by_phone
 from bisheng.user.domain.services.auth import AuthJwt
 from bisheng.user.domain.services.user import UserService
@@ -95,7 +96,11 @@ class BiamLoginService:
 
     @staticmethod
     def secure_callback_cookie() -> bool:
-        return urlsplit(_BiamConfig.load().redirect_uri).scheme == "https"
+        return urlsplit(BiamLoginService.callback_uri()).scheme == "https"
+
+    @staticmethod
+    def callback_uri() -> str:
+        return _BiamConfig.load().redirect_uri
 
     @staticmethod
     def build_authorize_url(state: str) -> str:
@@ -111,7 +116,7 @@ class BiamLoginService:
         return f"{_OAUTH_BASE}/authorize?{query}"
 
     @staticmethod
-    async def complete_login(code: str, request: Request, response: Response) -> UnifiedResponseModel:
+    async def verified_phone(code: str) -> str:
         config = _BiamConfig.load()
         if not code.strip():
             raise BiamUpstreamError()
@@ -139,12 +144,16 @@ class BiamLoginService:
                     "client_id": config.client_id,
                 },
             )
-        phone = member.get("mobile")
+        phone = complete_mobile(member.get("mobile"))
         login_name = member.get("loginName")
-        if not isinstance(login_name, str) or not login_name.strip() or not isinstance(phone, str) or not phone.strip():
+        if not isinstance(login_name, str) or not login_name.strip() or not phone:
             raise BiamUpstreamError()
 
-        phone = phone.strip()
+        return phone
+
+    @classmethod
+    async def complete_login(cls, code: str, request: Request, response: Response) -> UnifiedResponseModel:
+        phone = await cls.verified_phone(code)
         users = await login_candidates_by_phone(phone)
         # A database collation may equate additional characters; confirm the exact value.
         if len(users) != 1 or (users[0].phone_number or "").strip() != phone:

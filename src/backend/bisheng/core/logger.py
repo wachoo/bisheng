@@ -48,12 +48,12 @@ class InterceptHandler(logging.Handler):
         logger.opt(depth=depth, exception=record.exc_info).log(level, record.getMessage())
 
 
-def _redact_biam_access_query(record: logging.LogRecord) -> bool:
+def _redact_sso_access_query(record: logging.LogRecord) -> bool:
     # Uvicorn passes (address, method, request_target, version, status) as args.
     args = record.args
     if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
         path = args[2].partition("?")[0]
-        if path == "/oauth2" or path.startswith("/api/v1/user/biam/"):
+        if path == "/oauth2" or path.startswith(("/api/v1/user/biam/", "/api/v1/user/wecom/")):
             record.args = (*args[:2], path, *args[3:])
     return True
 
@@ -73,7 +73,7 @@ def set_logger_config(logger_config: LoggerConf):
     # Set specific loggers to INFO level to reduce verbosity
     access_logger = logging.getLogger("uvicorn.access")
     access_logger.setLevel(logging.INFO)
-    access_logger.addFilter(_redact_biam_access_query)
+    access_logger.addFilter(_redact_sso_access_query)
     logging.getLogger("elastic_transport").setLevel(logging.INFO)
     logging.getLogger("elasticsearch").setLevel(logging.INFO)
     logging.getLogger("urllib3").setLevel(logging.INFO)

@@ -181,6 +181,14 @@
     "noAccountRegister": "Don't have an account? Register",
     "haveAccountLogin": "Already have an account? Login",
     "loginButton": "Log In",
+    "biamLogin": "Sign in with BIAM",
+    "biamErrors": {
+      "config": "BIAM sign-in is not configured. Contact your administrator.",
+      "state": "Your BIAM sign-in request is no longer valid. Sign in again.",
+      "upstream": "BIAM could not complete authentication. Try again.",
+      "account": "No active G-Work account could be matched. Contact your administrator.",
+      "access": "Your account does not have access to G-Work. Contact your administrator."
+    },
     "registerButton": "Register",
     "document": "Documentation",
     "pleaseEnterPersonId": "Please enter person ID",

@@ -1,0 +1,21 @@
+# Merge with the Windows standalone/compose.yaml and pass -p biam-local.
+services:
+  backend:
+    image: local/biam-backend:123
+    environment:
+      BIAM_CLIENT_ID: ${BIAM_CLIENT_ID:-}
+      BIAM_CLIENT_SECRET: ${BIAM_CLIENT_SECRET:-}
+      BIAM_REDIRECT_URI: ${BIAM_REDIRECT_URI:-http://127.0.0.1:13301/oauth2}
+      BS_DSH_PLATFORM_PUBLIC_URL: http://127.0.0.1:13301
+    volumes:
+      - ${BIAM_REPO:?}/docker/bisheng/config/config.yaml:/app/bisheng/config.yaml:ro
+    depends_on: !override
+      redis: {condition: service_started}
+      openfga: {condition: service_started}
+      minio: {condition: service_started}
+  frontend:
+    image: local/biam-frontend:123
+    ports: !override ["127.0.0.1:13301:3001"]
+    volumes: !override
+      - ${BIAM_REPO:?}/docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${BIAM_REPO:?}/docker/nginx/conf.d/default.conf:/etc/nginx/conf.d/default.conf:ro

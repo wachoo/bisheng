@@ -16,10 +16,11 @@ import json from "../../../package.json";
 import { locationContext } from "@/contexts/locationContext";
 import { getSSOurlApi, ldapLoginApi } from "@/controllers/API/pro";
 import { getBrandAssetUrl } from "@/utils/brand";
+import { getBiamLoginError } from "@/utils/biamLogin";
 import { consumeLoginReturnTo } from "@/utils/loginReturnTo";
 import { getWorkspaceClientUrl } from "@/utils/workspaceUrl";
 import { useLocation, useNavigate } from "react-router-dom";
-import { getCaptchaApi, getWeComSsoApi, loginApi, registerApi } from "../../controllers/API/user";
+import { getBiamSsoApi, getCaptchaApi, getWeComSsoApi, loginApi, registerApi } from "../../controllers/API/user";
 import type { WeComSsoAvailability } from "../../controllers/API/user";
 import { showApiError } from "../../controllers/request";
 import LoginBridge from "./loginBridge";
@@ -54,6 +55,16 @@ export const LoginPage = ({ forceLocal = false }: LoginPageProps) => {
     // F120: self-hosted WeCom sign-in, shown only when the backend has an
     // enabled WeCom org-sync configuration and no commercial gateway.
     const [wecomSso, setWecomSso] = useState<WeComSsoAvailability | null>(null);
+    const [biamEnabled, setBiamEnabled] = useState(false);
+
+    useEffect(() => {
+        if (forceLocal || oauthLoading) return;
+        let active = true;
+        getBiamSsoApi()
+            .then(data => { if (active) setBiamEnabled(data?.enabled === true); })
+            .catch(() => { if (active) setBiamEnabled(false); });
+        return () => { active = false; };
+    }, [forceLocal, oauthLoading]);
 
     useEffect(() => {
         getWeComSsoApi()
@@ -96,7 +107,7 @@ export const LoginPage = ({ forceLocal = false }: LoginPageProps) => {
                     localStorage.removeItem("THIRD_PARTY_LOGOUT_URL");
                 }
                 // Redirect immediately if third-party login URL is configured
-                if (urls?.redirect_login_url) {
+                if (urls?.redirect_login_url && !getBiamLoginError(window.location.search)) {
                     window.location.href = urls.redirect_login_url;
                     return;
                 }
@@ -344,6 +355,12 @@ export const LoginPage = ({ forceLocal = false }: LoginPageProps) => {
                                     <Button size="large" className="mt-[32px]" disabled={isLoading} onClick={handleLogin}>
                                         {t("login.loginButton")}
                                     </Button>
+                                    {!forceLocal && biamEnabled && (
+                                        <Button size="large" variant="outlined" color="default"
+                                            onClick={() => window.location.assign(`${__APP_ENV__.BASE_URL}/api/v1/user/biam/authorize`)}>
+                                            {t("login.biamLogin")}
+                                        </Button>
+                                    )}
                                 </>
                             ) : (
                                 <>
@@ -405,6 +422,10 @@ export const useLoginError = () => {
         const wecomCode = queryParams.get("wecom_error");
         if (wecomCode) {
             notification.open({ type: "error", description: String(t("api_errors:" + wecomCode)) });
+        }
+        const biamCode = getBiamLoginError(location.search);
+        if (biamCode) {
+            notification.open({ type: "error", description: String(t("login.biamErrors." + biamCode)) });
         }
     }, [location]);
 };

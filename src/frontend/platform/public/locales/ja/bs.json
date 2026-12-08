@@ -181,6 +181,14 @@
     "noAccountRegister": "アカウントがありませんか？新規登録",
     "haveAccountLogin": "すでにアカウントをお持ちの方はこちら",
     "loginButton": "ログイン",
+    "biamLogin": "BIAM でログイン",
+    "biamErrors": {
+      "config": "BIAM のログイン設定が完了していません。管理者にお問い合わせください。",
+      "state": "BIAM のログインリクエストが無効になりました。もう一度ログインしてください。",
+      "upstream": "BIAM の認証を完了できませんでした。もう一度お試しください。",
+      "account": "対応する有効な G-Work アカウントが見つかりません。管理者にお問い合わせください。",
+      "access": "このアカウントには G-Work へのアクセス権限がありません。管理者にお問い合わせください。"
+    },
     "registerButton": "登録",
     "document": "ドキュメント",
     "pleaseEnterPersonId": "個人 ID を入力してください",

@@ -182,6 +182,14 @@
     "noAccountRegister": "没有账号？注册",
     "haveAccountLogin": "已有账号，登录",
     "loginButton": "登 录",
+    "biamLogin": "BIAM 统一身份登录",
+    "biamErrors": {
+      "config": "BIAM 登录配置不完整，请联系管理员。",
+      "state": "本次 BIAM 登录请求已失效，请重新登录。",
+      "upstream": "BIAM 身份验证未完成，请重试。",
+      "account": "无法匹配可用的 G-Work 账号，请联系管理员。",
+      "access": "当前账号没有 G-Work 访问权限，请联系管理员。"
+    },
     "registerButton": "注 册",
     "document": "文档",
     "pleaseEnterPersonId": "请填写人员 ID",

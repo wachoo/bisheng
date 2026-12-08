@@ -756,16 +756,42 @@ class TestDepartmentAdminFgaReconcile:
 
 @pytest.mark.asyncio
 class TestExistingUserAttrUpdate:
-    @pytest.mark.parametrize("source", ["wecom", "sso"])
-    async def test_directory_cannot_roll_back_a_verified_phone(self, patches, monkeypatch, source):
+    async def test_wecom_directory_cannot_overwrite_an_existing_phone(self, patches, monkeypatch):
         m = patches.module
-        member = _user(source=source, phone_number="13900000000")
+        member = _user(source="wecom", phone_number="13900000000")
         m.UserDao.aget_by_source_external_id = AsyncMock(return_value=member)
         fill = AsyncMock()
         monkeypatch.setattr(m, "fill_directory_phone", fill)
-        await m.LoginSyncService._upsert_user(_payload(name="New Name", phone="13800000000"), "", source)
+        await m.LoginSyncService._upsert_user(_payload(name="New Name", phone="13800000000"), "", "wecom")
         assert member.phone_number == "13900000000" and member.user_name == "New Name"
         fill.assert_not_awaited()
+
+    @pytest.mark.parametrize(("incoming", "expected"), [
+        (" 13800000000 ", "13800000000"),
+        (" ", None),
+        (None, "13900000000"),
+    ])
+    async def test_generic_sso_preserves_its_phone_update_contract(self, patches, monkeypatch, incoming, expected):
+        m = patches.module
+        member = _user(source="sso", phone_number="13900000000")
+        m.UserDao.aget_by_source_external_id = AsyncMock(return_value=member)
+        fill = AsyncMock()
+        monkeypatch.setattr(m, "fill_directory_phone", fill)
+        await m.LoginSyncService._upsert_user(_payload(phone=incoming), "", "sso")
+        assert m.UserService.apersist_profile_update.await_args.args[0].phone_number == expected
+        fill.assert_not_awaited()
+
+    @pytest.mark.parametrize("old_phone", [None, "138****0000"])
+    async def test_wecom_directory_claims_phone_for_existing_account_without_a_valid_number(
+        self, patches, monkeypatch, old_phone
+    ):
+        m = patches.module
+        member = _user(source="wecom", phone_number=old_phone)
+        m.UserDao.aget_by_source_external_id = AsyncMock(return_value=member)
+        fill = AsyncMock(return_value="done")
+        monkeypatch.setattr(m, "fill_directory_phone", fill)
+        await m.LoginSyncService._upsert_user(_payload(phone="13800000000"), "", "wecom")
+        fill.assert_awaited_once_with(member.user_id, "wecom", "u1", "13800000000")
 
     async def test_new_directory_member_uses_shared_claim_after_insertion(self, patches, monkeypatch):
         m = patches.module

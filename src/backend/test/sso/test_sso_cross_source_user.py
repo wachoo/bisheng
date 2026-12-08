@@ -229,7 +229,7 @@ class TestCrossSourceReuseAndMigrate:
         assert metadata.get("old_source") == "feishu"
         assert metadata.get("new_source") == "sso"
 
-    async def test_cross_source_reuse_syncs_user_attrs(self, patches, monkeypatch):
+    async def test_cross_source_reuse_syncs_user_attrs(self, patches):
         from bisheng.sso_sync.domain.services.login_sync_service import (
             LoginSyncService,
         )
@@ -242,8 +242,6 @@ class TestCrossSourceReuseAndMigrate:
         update = patches.UserService.apersist_profile_update
         patches.UserDao.add_user_and_default_role = AsyncMock()
         patches.AuditLogDao.ainsert_v2 = AsyncMock(return_value=None)
-        fill = AsyncMock(return_value="done")
-        monkeypatch.setattr(patches, "fill_directory_phone", fill)
 
         await LoginSyncService.execute(
             _payload(name="Alice", email="alice@x.com", phone="13800000000"),
@@ -256,8 +254,7 @@ class TestCrossSourceReuseAndMigrate:
         assert updated_user.source == "sso"
         assert updated_user.user_name == "Alice"
         assert updated_user.email == "alice@x.com"
-        assert updated_user.phone_number is None  # the detached profile does not write authentication fields
-        fill.assert_awaited_once_with(7, "sso", "u1", "13800000000")
+        assert updated_user.phone_number == "13800000000"
         assert updated_user.update_time is not None
 
     async def test_new_sso_user_created_when_truly_missing(self, patches):
@@ -274,12 +271,13 @@ class TestCrossSourceReuseAndMigrate:
         patches.AuditLogDao.ainsert_v2 = audit
 
         resp = await LoginSyncService.execute(
-            _payload(external_user_id="u2", name="Bob", email="bob@x.com"),
+            _payload(external_user_id="u2", name="Bob", email="bob@x.com", phone=" 13800000000 "),
             request_ip="1.2.3.4",
             row_source="sso",
         )
 
         add.assert_awaited_once()
+        assert add.await_args.args[0].phone_number == "13800000000"
         assert resp.user_id == 11
         # No migration audit (nothing migrated)
         audit.assert_not_awaited()

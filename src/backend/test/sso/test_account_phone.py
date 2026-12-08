@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.user.api import phone as api
-from bisheng.user.domain.models.user import User
+from bisheng.user.domain.models.user import User, UserDao
 from bisheng.user.domain.repositories import login_identity
 
 PATH = "/api/v1/user/phone"
@@ -36,7 +36,7 @@ async def env(monkeypatch, async_db_session):
 
     actor = SimpleNamespace(user_id=user.user_id, token_version=0, tenant_id=1)
     monkeypatch.setattr(login_identity, "get_async_db_session", db)
-    monkeypatch.setattr(api.UserDao, "aget_user", AsyncMock(return_value=user))
+    monkeypatch.setattr(UserDao, "aget_user", AsyncMock(return_value=user))
     app = FastAPI()
     app.include_router(api.router, prefix="/api/v1")
     app.dependency_overrides[UserPayload.get_login_user] = lambda: actor

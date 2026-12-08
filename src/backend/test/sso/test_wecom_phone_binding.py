@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import text
 
 from bisheng.org_sync.domain.models.org_sync import OrgSyncConfig
+from bisheng.sso_sync.domain.repositories import wecom_phone_binding as repository
 from bisheng.sso_sync.domain.services import wecom_phone_binding as mod
 from bisheng.sso_sync.domain.services.wecom_login_state import WeComPhoneState
 from bisheng.user.domain.models.user import User
@@ -29,9 +30,9 @@ async def account(async_db_session, monkeypatch):
     async def session():
         yield async_db_session
 
-    monkeypatch.setattr(mod, "get_async_db_session", session)
+    monkeypatch.setattr(repository, "get_async_db_session", session)
     monkeypatch.setattr(login_identity, "get_async_db_session", session)
-    monkeypatch.setattr(mod, "decrypt_auth_config", lambda value: {"corpid": "ww", "agent_id": "7"})
+    monkeypatch.setattr(repository, "decrypt_auth_config", lambda value: {"corpid": "ww", "agent_id": "7"})
     binding = WeComPhoneState("qr", "https://ui/", "https://api", user.user_id, "staff", config.id, "ww", "7")
     return user, binding
 

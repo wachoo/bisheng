@@ -16,9 +16,9 @@ from bisheng.common.errcode.user import UserForbiddenError, UserNoRoleForLoginEr
 from bisheng.database.models.department import UserDepartmentDao
 from bisheng.database.models.tenant import TenantDao, UserTenantDao
 from bisheng.org_sync.domain.models.org_sync import OrgSyncConfig, encrypt_auth_config
+from bisheng.sso_sync.domain.repositories import wecom_phone_binding
 from bisheng.sso_sync.domain.services import biam_login_service as biam
 from bisheng.sso_sync.domain.services import wecom_login_service as wecom
-from bisheng.sso_sync.domain.services import wecom_phone_binding
 from bisheng.sso_sync.domain.services.wecom_login_state import WeComPhoneState
 from bisheng.tenant.domain.services.user_tenant_sync_service import UserTenantSyncService
 from bisheng.user.domain.models.user import User

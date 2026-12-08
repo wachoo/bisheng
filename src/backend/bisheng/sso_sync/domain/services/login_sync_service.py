@@ -277,6 +277,7 @@ class LoginSyncService:
     ) -> tuple[User, bool]:
         ext = payload.external_user_id
         attrs = payload.user_attrs
+        is_wecom = row_source == WECOM_SOURCE
         full_department_override = False
         user = await UserDao.aget_by_source_external_id(row_source, ext)
         if user is None:
@@ -298,7 +299,7 @@ class LoginSyncService:
                     write_migration_audit = True
                     full_department_override = old_source == "local"
                     user = legacy
-                cls._apply_user_attrs(user, attrs)
+                cls._apply_user_attrs(user, attrs, sync_phone=not is_wecom)
                 cls._ensure_initial_password(user)
                 cls._touch_user_sync_time(user)
                 user = await UserService.apersist_profile_update(user)
@@ -324,6 +325,7 @@ class LoginSyncService:
                 new_user = User(
                     user_name=(attrs.name.strip() if attrs.name else "") or ext,
                     email=cls._normalize_contact_field(attrs.email),
+                    phone_number=None if is_wecom else cls._normalize_contact_field(attrs.phone),
                     external_id=ext,
                     source=row_source,
                     password=cls._initial_password_hash(),
@@ -386,7 +388,7 @@ class LoginSyncService:
             if int(getattr(user, "delete", 0) or 0) == 1:
                 if payload.account_disabled is None:
                     raise UserForbiddenError.http_exception()
-            cls._apply_user_attrs(user, attrs)
+            cls._apply_user_attrs(user, attrs, sync_phone=not is_wecom)
             cls._ensure_initial_password(user)
             cls._touch_user_sync_time(user)
             user = await UserService.apersist_profile_update(user)
@@ -401,9 +403,8 @@ class LoginSyncService:
 
         if int(getattr(user, "delete", 0) or 0) == 1 and payload.account_disabled is not True:
             raise UserForbiddenError.http_exception()
-        # Gateway sync can adopt a WeCom or local account by external ID. Use
-        # the same fill-only policy for every source, after account provisioning.
-        phone = complete_mobile(attrs.phone)
+        # The WeCom claim checks account state and phone ownership after provisioning.
+        phone = complete_mobile(attrs.phone) if is_wecom else None
         if phone and not user.delete and not complete_mobile(user.phone_number):
             outcome = await fill_directory_phone(user.user_id, row_source, ext, phone)
             if outcome == "conflict":
@@ -465,7 +466,7 @@ class LoginSyncService:
         user.password_update_time = datetime.now()
 
     @classmethod
-    def _apply_user_attrs(cls, user: User, attrs) -> None:
+    def _apply_user_attrs(cls, user: User, attrs, *, sync_phone: bool) -> None:
         """Apply present HR attributes without clearing omitted fields."""
         if attrs.name:
             nm = attrs.name.strip()
@@ -475,6 +476,10 @@ class LoginSyncService:
             ne = cls._normalize_contact_field(attrs.email)
             if user.email != ne:
                 user.email = ne
+        if sync_phone and attrs.phone is not None:
+            phone = cls._normalize_contact_field(attrs.phone)
+            if user.phone_number != phone:
+                user.phone_number = phone
 
     @classmethod
     def _touch_user_sync_time(cls, user: User) -> None:

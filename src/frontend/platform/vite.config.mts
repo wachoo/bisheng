@@ -6,7 +6,7 @@ import path from "path";
 import { createRequire } from "node:module";
 import postcss from "postcss";
 import tailwindcss from "tailwindcss";
-import { defineConfig, loadEnv, type Plugin } from "vite";
+import { defineConfig, loadEnv, type Connect, type Plugin } from "vite";
 import { createHtmlPlugin } from 'vite-plugin-html';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import svgr from "vite-plugin-svgr";
@@ -19,6 +19,14 @@ import svgr from "vite-plugin-svgr";
  */
 const app_env = { BASE_URL: '' } // /custom
 
+// Serve the isolated callback before Vite injects scripts or the SPA loads any assets.
+const serveBiamCallback: Connect.NextHandleFunction = (req, res, next) => {
+  if (req.url?.split('?')[0] !== '/oauth2') return next();
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.end(fs.readFileSync(path.resolve(__dirname, 'public/oauth2/index.html')));
+};
 
 /** Compile the public UI preset only inside this feature, preserving the legacy app theme. */
 function dshContentSafetyStyles(): Plugin {
@@ -206,6 +214,16 @@ export default defineConfig(({ command, mode }) => {
   const gatewayProxyConfig = createFrontendProxy(gatewayTarget, { rewrite, verbose: proxyLog });
   const fileServiceProxyConfig = createFrontendProxy(fileServiceTarget, { rewrite, verbose: proxyLog, minioEnvName: 'VITE_MINIO_PROXY_TARGET' });
   const proxyTargets: Record<string, ReturnType<typeof createFrontendProxy>> = {};
+  // The regular API proxy may print request paths when debugging or on failure.
+  for (const path of ['biam/callback', 'wecom/callback', 'wecom/phone/authorize', 'wecom/phone/callback']) {
+    const sensitivePath = `${app_env.BASE_URL}/api/v1/user/${path}`;
+    proxyTargets[sensitivePath] = {
+      ...createFrontendProxy(target, { rewrite }),
+      configure(proxy) {
+        proxy.on('error', (_error, request) => { request.url = sensitivePath; });
+      },
+    };
+  }
   // More specific than `/api/` and must be registered first, otherwise Vite's
   // prefix match sends `/api/license/status` to FastAPI (404 in open-source).
   proxyTargets[`${app_env.BASE_URL}/api/license`] = gatewayProxyConfig;
@@ -270,6 +288,12 @@ export default defineConfig(({ command, mode }) => {
       }
     },
     plugins: [
+      {
+        name: 'biam-callback',
+        enforce: 'pre',
+        configureServer(server) { server.middlewares.use(serveBiamCallback); },
+        configurePreviewServer(server) { server.middlewares.use(serveBiamCallback); },
+      },
       dshContentSafetyStyles(),
       react(),
       svgr(),

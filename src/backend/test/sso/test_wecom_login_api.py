@@ -128,3 +128,28 @@ def test_callback_refusal_from_login_sync_still_returns_to_login(client, service
 
     assert response.status_code == 302
     assert response.headers["location"] == "http://testserver/?wecom_error=10620"
+
+
+def test_phone_callback_never_transfers_desktop_cookie_to_mobile(client, service):
+    async def callback(*, code, state):
+        assert code == "c" and state == "s"
+        return "http://testserver/wecom-phone#flow=done&desktop=1"
+
+    service.setattr(WeComLoginService, "phone_callback", callback)
+    response = client.get("/user/wecom/phone/callback?code=c&state=s")
+    assert response.status_code == 302
+    assert "set-cookie" not in response.headers
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["location"].endswith("#flow=done&desktop=1")
+
+
+@pytest.mark.parametrize("action", ["authorize", "callback"])
+def test_phone_flow_expired_shows_recovery_page_without_session(client, service, action):
+    async def expired(*args, **kwargs):
+        raise WeComSsoStateInvalidError()
+
+    service.setattr(WeComLoginService, "phone_" + action, expired)
+    response = client.get("/user/wecom/phone/" + action + "?state=expired")
+    assert response.status_code == 302
+    assert response.headers["location"] == "http://testserver/wecom-phone#flow=expired"
+    assert "set-cookie" not in response.headers

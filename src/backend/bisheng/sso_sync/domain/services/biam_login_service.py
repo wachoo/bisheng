@@ -96,11 +96,7 @@ class BiamLoginService:
 
     @staticmethod
     def secure_callback_cookie() -> bool:
-        return urlsplit(BiamLoginService.callback_uri()).scheme == "https"
-
-    @staticmethod
-    def callback_uri() -> str:
-        return _BiamConfig.load().redirect_uri
+        return urlsplit(_BiamConfig.load().redirect_uri).scheme == "https"
 
     @staticmethod
     def build_authorize_url(state: str) -> str:

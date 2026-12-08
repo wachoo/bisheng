@@ -1,48 +1,44 @@
 import { Button, Input } from "@bisheng/ui";
-import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { getAccountPhone, verifyAccountPhone } from "~/api/user";
+import { isApiError } from "@bisheng/api-client";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useState } from "react";
+import { getAccountPhone, saveAccountPhone } from "~/api/user";
 import { useAuthContext, useLocalize } from "~/hooks";
-
-const outcomes = ["updated", "mismatch", "conflict", "changed", "session", "unavailable", "expired", "cancelled"];
 
 export function AccountPhone() {
     const localize = useLocalize();
     const { user } = useAuthContext();
-    const [params, setParams] = useSearchParams();
-    const [result, setResult] = useState(() => {
-        const status = params.get("phone_result");
-        return status && outcomes.includes(status) ? status : "";
-    });
+    const queryClient = useQueryClient();
+    const queryKey = ["account-phone", user?.id];
+    const [result, setResult] = useState("");
     const [editing, setEditing] = useState(false);
     const [phone, setPhone] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const current = useQuery({
-        queryKey: ["account-phone", user?.id],
+        queryKey,
         queryFn: getAccountPhone,
         enabled: !!user?.id,
         retry: false,
         cacheTime: 0,
     });
-    useEffect(() => {
-        if (!params.has("phone_result")) return;
-        const next = new URLSearchParams(params);
-        next.delete("phone_result");
-        setParams(next, { replace: true });
-    }, [params, setParams]);
 
     const candidate = phone.trim();
     const valid = /^\+?\d{5,15}$/.test(candidate);
     const handleSubmit = async (event: FormEvent) => {
         event.preventDefault();
-        if (!valid || submitting || !current.data?.biam_enabled || candidate === current.data.phone_number) return;
+        if (!valid || submitting) return;
         setSubmitting(true);
+        setResult("");
         try {
-            const authorizeUrl = await verifyAccountPhone(candidate);
-            window.location.assign(authorizeUrl);
-        } catch {
-            setResult("unavailable");
+            const saved = await saveAccountPhone(candidate);
+            await queryClient.cancelQueries({ queryKey, exact: true });
+            queryClient.setQueryData(queryKey, saved);
+            setEditing(false);
+            setResult("updated");
+        } catch (error) {
+            const conflict = isApiError(error) && (error.httpStatus === 409 || error.status_code === 409);
+            setResult(conflict ? "conflict" : "save_failed");
+        } finally {
             setSubmitting(false);
         }
     };
@@ -67,7 +63,7 @@ export function AccountPhone() {
                         {localize("com_ui_retry")}
                     </Button>
                 ) : (
-                    <Button size="medium" variant="outlined" color="default" disabled={!current.data?.biam_enabled}
+                    <Button size="medium" variant="outlined" color="default" disabled={!current.data}
                         aria-label={localize("com_account_phone_edit")} onClick={() => {
                             setPhone(current.data?.phone_number || "");
                             setResult("");
@@ -85,15 +81,17 @@ export function AccountPhone() {
                 </form>
             )}
             <p id="account-phone-help" className="mt-1 text-xs leading-5 text-text-3">{localize("com_account_phone_help")}</p>
-            {current.data?.biam_enabled === false && <p className="mt-2 text-sm text-text-2">{localize("com_account_phone_disabled")}</p>}
             {result && <p role="status" className="mt-2 text-sm text-text-1">{localize("com_account_phone_" + result)}</p>}
             {editing && (
                 <div className="mt-3 flex justify-end gap-2">
-                    <Button type="button" color="default" variant="outlined" disabled={submitting} onClick={() => setEditing(false)}>
+                    <Button type="button" color="default" variant="outlined" disabled={submitting} onClick={() => {
+                        setEditing(false);
+                        setResult("");
+                    }}>
                         {localize("cancel")}
                     </Button>
-                    <Button type="submit" form="account-phone-form" disabled={submitting || !valid || candidate === current.data?.phone_number}>
-                        {localize("com_account_phone_verify")}
+                    <Button type="submit" form="account-phone-form" disabled={submitting || !valid}>
+                        {localize("com_ui_save")}
                     </Button>
                 </div>
             )}

@@ -7,7 +7,6 @@ from redis.exceptions import RedisError
 
 from bisheng.common.errcode.base import BaseErrorCode
 from bisheng.common.schemas.api import resp_200
-from bisheng.sso_sync.api.endpoints.biam_phone import complete_phone_verification
 from bisheng.sso_sync.domain.services.biam_login_service import (
     BiamAccountError,
     BiamConfigError,
@@ -15,7 +14,6 @@ from bisheng.sso_sync.domain.services.biam_login_service import (
     BiamUpstreamError,
 )
 from bisheng.sso_sync.domain.services.biam_login_state import STATE_TTL_SECONDS, consume_state, issue_state
-from bisheng.sso_sync.domain.services.biam_phone_settings import STATE_PREFIX
 
 router = APIRouter(prefix="/user/biam", tags=["BIAM SSO"])
 
@@ -62,10 +60,6 @@ async def authorize(from_portal: bool = False):
 
 @router.get("/callback")
 async def callback(request: Request, code: str = "", state: str = "", error: str = ""):
-    if state.startswith(STATE_PREFIX) or (
-        state == "STATE" and ("__Host-biam_phone" in request.cookies or "biam_phone" in request.cookies)
-    ):
-        return await complete_phone_verification(request, state, code, error)
     if not BiamLoginService.configured():
         return _redirect("/?biam_error=config")
     secure = BiamLoginService.secure_callback_cookie()

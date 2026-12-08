@@ -38,20 +38,18 @@ export async function getCurrentUserApi(): Promise<any> {
   return await request.get(`/api/v1/user/current`);
 }
 
-export async function getAccountPhone() {
-  const response = await request.get<{ data: { phone_number: string | null; biam_enabled: boolean } }>(
-    "/api/v1/user/phone", { showError: false }
+type AccountPhoneData = { phone_number: string | null };
+
+export async function getAccountPhone(): Promise<AccountPhoneData> {
+  const response = await request.get<{ data: AccountPhoneData }>(
+    "/api/v1/user/phone", { showError: false, skip403Redirect: true }
   );
   return response.data;
 }
 
-export async function verifyAccountPhone(phone: string) {
-  const response = await request.post("/api/v1/user/phone/verify", { phone_number: phone }, { showError: false });
-  const url = new URL(response.data.authorize_url);
-  if (url.origin !== "https://biam.cggc.cn:1443" || url.pathname !== "/idp/oauth2/authorize" || url.username || url.password) {
-    throw new Error("Unexpected BIAM authorization endpoint");
-  }
-  return url.href;
+export async function saveAccountPhone(phone: string): Promise<AccountPhoneData> {
+  const response = await request.put("/api/v1/user/phone", { phone_number: phone }, { showError: false, skip403Redirect: true });
+  return response.data;
 }
 
 /**

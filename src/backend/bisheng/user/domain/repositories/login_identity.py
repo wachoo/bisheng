@@ -1,5 +1,6 @@
 """Match and claim the phone number used for identity-provider login."""
 
+from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import select
@@ -28,6 +29,8 @@ async def save_unique_phone(session, user: User, phone: str) -> str:
     )
     if other.first() is not None:
         return "conflict"
+    if user.phone_number == phone:
+        return "done"
     user.phone_number = phone
     session.add(user)
     await session.commit()
@@ -55,6 +58,26 @@ async def fill_directory_phone(user_id: int, source: str, external_id: str, phon
             return await save_unique_phone(session, target, phone)
         except SQLAlchemyError:
             raise RuntimeError("Directory phone update failed") from None
+
+
+async def save_account_phone(user_id: int, token_version: int, tenant_id: int, phone: str) -> str:
+    """Write only the signed-in account in the same transaction as the uniqueness check."""
+    async with get_async_db_session() as session:
+        try:
+            if not await lock_phone_claims(session):
+                return "unavailable"
+            status = await session.exec(select(Tenant.status).where(Tenant.id == tenant_id).with_for_update())
+            if status.first() != "active":
+                return "session"
+            row = await session.exec(select(User).where(User.user_id == user_id).with_for_update())
+            user = row.first()
+            if user is None or user.delete or user.token_version != token_version:
+                return "session"
+            return await save_unique_phone(session, user, phone)
+        except SQLAlchemyError:
+            await session.rollback()
+            logger.warning("Account phone update unavailable for user_id={}", user_id)
+            return "unavailable"
 
 
 async def login_candidates_by_phone(phone: str) -> list[User]:

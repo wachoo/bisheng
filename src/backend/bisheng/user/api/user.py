@@ -40,9 +40,11 @@ from ..domain.models.user import User, UserCreate, UserDao, UserLogin, UserUpdat
 from ..domain.models.user_role import UserRole, UserRoleCreate, UserRoleDao
 from ..domain.services.auth import AuthJwt, LoginUser
 from ..domain.services.user import UserService
+from .phone import router as phone_router
 
 # build router
 router = APIRouter(prefix="", tags=["User"])
+router.include_router(phone_router)
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 

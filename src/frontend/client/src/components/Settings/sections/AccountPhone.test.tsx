@@ -1,11 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { normalizeApiError } from "@bisheng/api-client";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
 import request from "~/api/request";
-import { verifyAccountPhone } from "~/api/user";
 import { AccountPhone } from "./AccountPhone";
 
-jest.mock("~/api/request", () => ({ get: jest.fn(), post: jest.fn() }));
+jest.mock("~/api/request", () => ({ get: jest.fn(), put: jest.fn() }));
 jest.mock("~/hooks", () => ({
     useLocalize: () => (key: string) => key,
     useAuthContext: () => ({ user: { id: "example" } }),
@@ -16,52 +15,48 @@ jest.mock("@bisheng/ui", () => ({
     Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
 }));
 
-function openPage(phone: string | null, enabled = true, query = "") {
-    (request.get as jest.Mock).mockResolvedValue({ data: { phone_number: phone, biam_enabled: enabled } });
+function openPage(phone: string | null) {
+    (request.get as jest.Mock).mockResolvedValue({ data: { phone_number: phone } });
     render(
-        <MemoryRouter initialEntries={["/settings/account" + query]}>
-            <QueryClientProvider client={new QueryClient()}><AccountPhone /></QueryClientProvider>
-        </MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}><AccountPhone /></QueryClientProvider>
     );
 }
 
-it("edits only a complete new number and keeps the original when verification cannot start", async () => {
-    openPage("12345");
-    await screen.findByText("12345");
+it.each([null, "12345"])("saves a number from an account with %s, including an unchanged number", async previous => {
+    openPage(previous);
+    await screen.findByText(previous || "com_account_phone_empty");
     fireEvent.click(screen.getByRole("button", { name: "com_account_phone_edit" }));
     const input = screen.getByRole("textbox", { name: "com_account_phone" });
-    const submit = screen.getByRole("button", { name: "com_account_phone_verify" });
-    expect(submit).toBeDisabled();
+    const submit = screen.getByRole("button", { name: "com_ui_save" });
     fireEvent.change(input, { target: { value: "138****1234" } });
     expect(submit).toBeDisabled();
-    fireEvent.change(input, { target: { value: "+54321" } });
+    fireEvent.change(input, { target: { value: "12345" } });
     expect(submit).toBeEnabled();
-    (request.post as jest.Mock).mockRejectedValueOnce(new Error("unavailable"));
+    (request.put as jest.Mock).mockResolvedValueOnce({ data: { phone_number: "12345" } });
     fireEvent.click(submit);
-    await screen.findByText("com_account_phone_unavailable");
-    expect(request.post).toHaveBeenCalledWith("/api/v1/user/phone/verify", { phone_number: "+54321" }, { showError: false });
-    fireEvent.click(screen.getByRole("button", { name: "cancel" }));
+    await screen.findByText("com_account_phone_updated");
+    expect(request.get).toHaveBeenCalledWith("/api/v1/user/phone", { showError: false, skip403Redirect: true });
+    expect(request.put).toHaveBeenCalledWith("/api/v1/user/phone", { phone_number: "12345" }, { showError: false, skip403Redirect: true });
+    expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.getByText("12345")).toBeVisible();
 });
 
-it("explains unavailable verification while still displaying the current number", async () => {
-    openPage("12345", false);
-    expect(await screen.findByText("12345")).toBeVisible();
-    expect(screen.getByText("com_account_phone_disabled")).toBeVisible();
-    expect(screen.getByRole("button", { name: "com_account_phone_edit" })).toBeDisabled();
-});
-
-it.each(["updated", "conflict", "mismatch", "expired", "session", "cancelled", "unavailable", "changed"])(
-    "shows the verification outcome %s with fresh server data", async status => {
-        openPage(null, true, "?phone_result=" + status);
-        await screen.findByText("com_account_phone_empty");
-        expect(screen.getByRole("status")).toHaveTextContent("com_account_phone_" + status);
-    }
-);
-
-it.each(["https://other.example/idp/oauth2/authorize", "https://biam.cggc.cn:1443/unrelated", "javascript:alert(1)"])(
-    "rejects an unexpected verification destination %s", async target => {
-        (request.post as jest.Mock).mockResolvedValueOnce({ data: { authorize_url: target } });
-        await expect(verifyAccountPhone("12345")).rejects.toThrow();
+it.each([
+    [403, "com_account_phone_save_failed"],
+    [409, "com_account_phone_conflict"],
+    [503, "com_account_phone_save_failed"],
+] as const)(
+    "keeps the original number after an HTTP %s", async (status, message) => {
+        openPage("+12025550142");
+        await screen.findByText("+12025550142");
+        fireEvent.click(screen.getByRole("button", { name: "com_account_phone_edit" }));
+        fireEvent.change(screen.getByRole("textbox"), { target: { value: "+12025550143" } });
+        const error = normalizeApiError({}, { message, response: { status, data: {} } });
+        (request.put as jest.Mock).mockRejectedValueOnce(error);
+        fireEvent.click(screen.getByRole("button", { name: "com_ui_save" }));
+        expect(await screen.findByText(message)).toBeVisible();
+        expect(screen.getByRole("textbox")).toHaveValue("+12025550143");
+        fireEvent.click(screen.getByRole("button", { name: "cancel" }));
+        expect(screen.getByText("+12025550142")).toBeVisible();
     }
 );

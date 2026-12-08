@@ -33,6 +33,7 @@ from bisheng.common.errcode.org_sync import (
 from bisheng.core.cache.redis_manager import get_redis_client
 from bisheng.org_sync.domain.providers.base import OrgSyncProvider
 from bisheng.org_sync.domain.schemas.remote_dto import RemoteDepartmentDTO, RemoteMemberDTO
+from bisheng.user.domain.phone import complete_mobile
 
 WECOM_BASE_URL = "https://qyapi.weixin.qq.com"
 TOKEN_TTL_BUFFER = 300  # Refresh 5 min before expiry to avoid edge cases
@@ -401,7 +402,7 @@ class WeComProvider(OrgSyncProvider):
                             external_id=uid,
                             name=item.get("name", ""),
                             email=item.get("email") or None,
-                            phone=item.get("mobile") or None,
+                            phone=complete_mobile(item.get("mobile")),
                             primary_dept_external_id=primary,
                             secondary_dept_external_ids=list(secondaries),
                             admin_dept_external_ids=list(admin_depts),

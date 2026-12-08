@@ -3,7 +3,8 @@ import { notification } from '@bisheng/ui';
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 
 import { resolveAdminLandingPath, resolveRoutePermissions } from "@/routes";
-import { hasDesktopLoginReturnTo } from "@/utils/loginReturnTo";
+import { consumeLoginReturnTo, hasDesktopLoginReturnTo } from "@/utils/loginReturnTo";
+import { getBiamLoginError, isBiamLoginLanding } from "@/utils/biamLogin";
 import { getWorkspaceClientUrl } from "@/utils/workspaceUrl";
 import i18next from "i18next";
 import { ReactNode, createContext, useLayoutEffect, useState } from "react";
@@ -116,6 +117,18 @@ export function UserProvider({ children }: { children: ReactNode }) {
         // record workspace auth
         const search = location.search;
         const params = new URLSearchParams(search);
+        const biamLogin = isBiamLoginLanding();
+        if (biamLogin) {
+            params.delete('biam_login');
+            const url = new URL(location.href);
+            url.search = params.toString();
+            history.replaceState(history.state, '', url);
+        }
+        // A failed account switch must show the error even with an older session cookie.
+        if (location.pathname === `${__APP_ENV__.BASE_URL}/` && getBiamLoginError(search)) {
+            setUser(null);
+            return;
+        }
         const error = params.get('error');
         if (error) {
             window.url_error = error;
@@ -159,8 +172,16 @@ export function UserProvider({ children }: { children: ReactNode }) {
         }
         // 获取用户信息
         getUserInfo().then(res => {
-            setUser(res.user_id ? res : null)
             const { user_id } = res;
+            if (user_id && biamLogin) {
+                localStorage.setItem('isLogin', '1');
+                const defaultTarget = res.default_entry === 'workspace'
+                    ? getWorkspaceClientUrl('/')
+                    : `${__APP_ENV__.BASE_URL}/admin`;
+                location.replace(consumeLoginReturnTo() || defaultTarget);
+                return;
+            }
+            setUser(res.user_id ? res : null)
             // Apply the same Child Admin compatibility grants used by the route layer.
             const web_menu: string[] = resolveRoutePermissions(res);
 

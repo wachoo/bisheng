@@ -369,7 +369,8 @@ class UserService:
             if not user.captcha_key or not await verify_captcha(user.captcha, user.captcha_key):
                 raise CaptchaError()
 
-        db_user = User.model_validate(user)
+        # Anonymous registration cannot attest an identity-provider source or a BIAM login phone.
+        db_user = User.model_validate(user, update={"phone_number": None, "source": "local"})
         person_id = (db_user.external_id or "").strip()
         if not person_id:
             raise UserValidateError(msg="Person ID is required")
@@ -551,8 +552,6 @@ class UserService:
 
     @classmethod
     async def user_login(cls, request: Request, user: UserLogin, auth_jwt: AuthJwt = Depends()):
-        from bisheng.api.services.audit_log import AuditLogService
-
         if await settings.aget_from_db("use_captcha"):
             if not user.captcha_key or not await verify_captcha(user.captcha, user.captcha_key):
                 raise CaptchaError()
@@ -585,6 +584,14 @@ class UserService:
             return UserValidateError.return_resp()
 
         await cls.clear_error_password_key(db_user.user_id)
+        return await cls.complete_verified_login(request, db_user, auth_jwt, method="password")
+
+    @classmethod
+    async def complete_verified_login(
+        cls, request: Request, db_user: User, auth_jwt: AuthJwt, *, method: str, require_current_tenant: bool = False
+    ) -> UnifiedResponseModel:
+        """Apply platform access checks and issue the session for an authenticated local account."""
+        from bisheng.api.services.audit_log import AuditLogService
 
         with bypass_tenant_filter():
             login_user_roles = await UserRoleDao.aget_user_roles(db_user.user_id)
@@ -639,6 +646,12 @@ class UserService:
 
             user_tenants = await UserTenantDao.aget_user_tenants_with_details(db_user.user_id)
             active_tenants = [t for t in user_tenants if t.get("status") == "active"]
+            if require_current_tenant:
+                # The legacy list may include historical memberships (is_active is NULL).
+                current = await UserTenantDao.aget_active_user_tenant(db_user.user_id)
+                active_tenants = [t for t in active_tenants if current and t["tenant_id"] == current.tenant_id]
+                if not active_tenants:
+                    raise NoTenantsAvailableError()
 
             if len(active_tenants) == 0:
                 # Attach legacy users without membership to the configured default tenant when available.
@@ -761,7 +774,7 @@ class UserService:
             user_id=db_user.user_id,
             event_type=BaseTelemetryTypeEnum.USER_LOGIN,
             trace_id=trace_id_var.get(),
-            event_data=UserLoginEventData(method="password"),
+            event_data=UserLoginEventData(method=method),
         )
 
         # Build response with tenant info. is_global_super is already a bool

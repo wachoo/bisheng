@@ -182,7 +182,6 @@
     "noAccountRegister": "没有账号？注册",
     "haveAccountLogin": "已有账号，登录",
     "loginButton": "登 录",
-    "biamLogin": "BIAM 统一身份登录",
     "biamErrors": {
       "config": "BIAM 登录配置不完整，请联系管理员。",
       "state": "本次 BIAM 登录请求已失效，请重新登录。",

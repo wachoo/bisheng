@@ -181,7 +181,6 @@
     "noAccountRegister": "アカウントがありませんか？新規登録",
     "haveAccountLogin": "すでにアカウントをお持ちの方はこちら",
     "loginButton": "ログイン",
-    "biamLogin": "BIAM でログイン",
     "biamErrors": {
       "config": "BIAM のログイン設定が完了していません。管理者にお問い合わせください。",
       "state": "BIAM のログインリクエストが無効になりました。もう一度ログインしてください。",

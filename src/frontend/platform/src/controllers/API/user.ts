@@ -31,9 +31,6 @@ export interface WeComSsoAvailability {
 export async function getWeComSsoApi(): Promise<WeComSsoAvailability> {
   return await axios.get(`/api/v1/user/wecom/availability`, { silent: true });
 }
-export async function getBiamSsoApi(): Promise<{ enabled: boolean }> {
-  return await axios.get('/api/v1/user/biam/availability', { silent: true });
-}
 // 登录
 export async function loginApi(personId, pwd, captcha_key?, captcha?) {
   return await axios.post(`/api/v1/user/login`, {

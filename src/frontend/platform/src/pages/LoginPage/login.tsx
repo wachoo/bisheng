@@ -16,6 +16,7 @@ import json from "../../../package.json";
 import { locationContext } from "@/contexts/locationContext";
 import { getSSOurlApi, ldapLoginApi } from "@/controllers/API/pro";
 import { getBrandAssetUrl } from "@/utils/brand";
+import { getBiamLoginError } from "@/utils/biamLogin";
 import { consumeLoginReturnTo } from "@/utils/loginReturnTo";
 import { getWorkspaceClientUrl } from "@/utils/workspaceUrl";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -96,7 +97,7 @@ export const LoginPage = ({ forceLocal = false }: LoginPageProps) => {
                     localStorage.removeItem("THIRD_PARTY_LOGOUT_URL");
                 }
                 // Redirect immediately if third-party login URL is configured
-                if (urls?.redirect_login_url) {
+                if (urls?.redirect_login_url && !getBiamLoginError(window.location.search)) {
                     window.location.href = urls.redirect_login_url;
                     return;
                 }
@@ -405,6 +406,10 @@ export const useLoginError = () => {
         const wecomCode = queryParams.get("wecom_error");
         if (wecomCode) {
             notification.open({ type: "error", description: String(t("api_errors:" + wecomCode)) });
+        }
+        const biamCode = getBiamLoginError(location.search);
+        if (biamCode) {
+            notification.open({ type: "error", description: String(t("login.biamErrors." + biamCode)) });
         }
     }, [location]);
 };

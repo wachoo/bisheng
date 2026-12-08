@@ -38,6 +38,20 @@ export async function getCurrentUserApi(): Promise<any> {
   return await request.get(`/api/v1/user/current`);
 }
 
+type AccountPhoneData = { phone_number: string | null };
+
+export async function getAccountPhone(): Promise<AccountPhoneData> {
+  const response = await request.get<{ data: AccountPhoneData }>(
+    "/api/v1/user/phone", { showError: false, skip403Redirect: true }
+  );
+  return response.data;
+}
+
+export async function saveAccountPhone(phone: string): Promise<AccountPhoneData> {
+  const response = await request.put("/api/v1/user/phone", { phone_number: phone }, { showError: false, skip403Redirect: true });
+  return response.data;
+}
+
 /**
  * 上传头像（唯一的头像接口）
  * 复用后端已有的 /api/v1/upload/icon

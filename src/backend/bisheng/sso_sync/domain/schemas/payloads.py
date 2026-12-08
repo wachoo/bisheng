@@ -69,8 +69,8 @@ class LoginSyncRequest(BaseModel):
         default=None,
         description=(
             "Optional upstream source override for single-user login-sync. "
-            "When omitted, bisheng defaults to ``sso``; send ``wecom`` to "
-            "bind against WeCom-synced departments/users."
+            "When omitted, BiSheng uses ``wecom`` to match WeCom-synced departments and users. "
+            "Send ``sso`` explicitly for a non-WeCom upstream."
         ),
     )
     external_user_id: str = Field(

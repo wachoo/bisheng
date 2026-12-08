@@ -9,6 +9,7 @@ from typing import Optional
 
 from bisheng.database.models.department import Department, UserDepartment
 from bisheng.org_sync.domain.schemas.remote_dto import RemoteDepartmentDTO, RemoteMemberDTO
+from bisheng.user.domain.phone import complete_mobile
 
 
 # ---------------------------------------------------------------------------
@@ -330,8 +331,8 @@ def reconcile_members(
         if remote.email is not None and remote.email != getattr(local, 'email', ''):
             new_email = remote.email
             needs_update = True
-        if remote.phone is not None and remote.phone != getattr(local, 'phone_number', ''):
-            new_phone = remote.phone
+        if complete_mobile(remote.phone) and not complete_mobile(getattr(local, 'phone_number', None)):
+            new_phone = complete_mobile(remote.phone)
             needs_update = True
 
         if needs_update or change_source:

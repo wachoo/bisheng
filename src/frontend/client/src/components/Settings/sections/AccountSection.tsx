@@ -12,6 +12,7 @@ import { useSetRecoilState } from "recoil";
 import store from "~/store";
 import { QueryKeys } from "~/types/chat";
 import { PasswordForm } from "./PasswordForm";
+import { AccountPhone } from "./AccountPhone";
 
 export interface AccountSectionProps {
     username: string;
@@ -147,6 +148,7 @@ export function AccountSection({ username, avatarUrl, onAvatarUpdated }: Account
                 ) : (
                     <PasswordForm onCancel={() => setIsEditing(false)} onSuccess={() => setIsEditing(false)} />
                 )}
+                <AccountPhone />
             </section>
         </div>
     );

@@ -683,11 +683,11 @@ class UserService:
             return UserValidateError.return_resp()
 
         await cls.clear_error_password_key(db_user.user_id)
-        return await cls.complete_verified_login(request, db_user, auth_jwt, method="password")
+        return await cls.complete_verified_login(request, db_user, method="password")
 
     @classmethod
     async def complete_verified_login(
-        cls, request: Request, db_user: User, auth_jwt: AuthJwt, *, method: str, require_current_tenant: bool = False
+        cls, request: Request, db_user: User, *, method: str, require_current_tenant: bool = False
     ) -> UnifiedResponseModel:
         """Apply platform access checks and issue the session for an authenticated local account."""
 

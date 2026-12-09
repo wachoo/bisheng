@@ -101,10 +101,14 @@ export interface ModalProps {
    * confirm and closes the dialog itself once the user gives it up.
    */
   beforeClose?: (source: ModalDismissSource) => boolean | void;
+  /** Restore focus explicitly when a controlled dialog has no trigger. */
+  onCloseAutoFocus?: (event: Event) => void;
   /** Portal target; defaults to `document.body`. */
   container?: HTMLElement | null;
   /** Extra classes on the card. */
   className?: string;
+  /** Extra classes on the header. */
+  headerClassName?: string;
   /** Extra classes on the body — e.g. `p-0` for a preview that bleeds to the edge. */
   bodyClassName?: string;
   /** Extra classes on the footer. */
@@ -130,8 +134,10 @@ export function Modal({
   escClosable = true,
   submitting = false,
   beforeClose,
+  onCloseAutoFocus,
   container,
   className,
+  headerClassName,
   bodyClassName,
   footerClassName,
   overlayClassName,
@@ -152,6 +158,8 @@ export function Modal({
           <DialogPrimitive.Overlay className={cn(OVERLAY_CLASS, OVERLAY_PHONE_CLASS, overlayClassName)} />
         )}
         <DialogPrimitive.Content
+          {...(!description ? { 'aria-describedby': undefined } : {})}
+          onCloseAutoFocus={onCloseAutoFocus}
           className={cn(
             CONTENT_BASE,
             CONTENT_PHONE,
@@ -162,13 +170,15 @@ export function Modal({
             if (!escClosable || blocked('esc')) event.preventDefault();
           }}
           onInteractOutside={(event) => {
-            if (!maskClosable || blocked('overlay')) event.preventDefault();
+            if (event.defaultPrevented) return;
+            const fromNotice = event.target instanceof Element && event.target.closest('[data-bisheng-notice]');
+            if (fromNotice || !maskClosable || blocked('overlay')) event.preventDefault();
           }}
         >
           {/* §4 — header and footer never scroll; only the body does. Same
            * arrangement at every size, 全屏档 and phone included: title left,
            *「×」right, actions in the footer (§2). */}
-          <div className="flex h-14 shrink-0 items-center gap-3 px-4">
+          <div className={cn('flex h-14 shrink-0 items-center gap-3 px-4', headerClassName)}>
             <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-h4 text-text-1">
               {title}
             </DialogPrimitive.Title>

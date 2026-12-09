@@ -92,6 +92,14 @@ def patches(monkeypatch):
     """Wire every collaborator LoginSyncService touches. The individual
     tests override the return values as needed."""
     from bisheng.sso_sync.domain.services import login_sync_service as m
+    from bisheng.user.application import policy_bindings
+
+    monkeypatch.setattr(policy_bindings, "terminate_policy_for_relocation", AsyncMock())
+    monkeypatch.setattr(policy_bindings, "verify_resolved_policy_home", AsyncMock())
+    monkeypatch.setattr(policy_bindings, "initial_account_default_binding", AsyncMock(return_value=False))
+    monkeypatch.setattr(policy_bindings, "retire_current_policy_bindings", AsyncMock())
+    monkeypatch.setattr(policy_bindings, "seed_policy_defaults", AsyncMock())
+    monkeypatch.setattr(policy_bindings, "policy_membership_ids", AsyncMock(return_value=set()))
 
     # Redis lock: default acquire=True, release no-op. The atomic SET
     # NX EX call lives on ``async_connection.set`` — simplify R1 swapped
@@ -138,6 +146,11 @@ def patches(monkeypatch):
         m.UserService,
         "apersist_profile_update",
         AsyncMock(side_effect=lambda user: user),
+    )
+    monkeypatch.setattr(
+        m.UserService,
+        "apersist_profile_update",
+        AsyncMock(side_effect=lambda user, **_kwargs: user),
     )
     monkeypatch.setattr(
         m.UserDao,
@@ -258,13 +271,12 @@ def patches(monkeypatch):
         AsyncMock(return_value=None),
     )
 
-    # JWT signer
-    monkeypatch.setattr(m, "AuthJwt", MagicMock(return_value=MagicMock()))
-    monkeypatch.setattr(
-        m.LoginUser,
-        "create_access_token",
-        MagicMock(return_value="jwt-token-xyz"),
-    )
+    # The gateway handoff now asks the platform issuer for a pending WEB
+    # credential. Identity/org policy collaborators remain unchanged.
+    from bisheng.user import platform_auth_runtime
+
+    platform_issue = AsyncMock(return_value={"access_token": "jwt-token-xyz"})
+    monkeypatch.setattr(platform_auth_runtime, "platform_auth_service", lambda: SimpleNamespace(issue=platform_issue))
 
     return SimpleNamespace(
         module=m,
@@ -275,6 +287,7 @@ def patches(monkeypatch):
         dept_execute=dept_execute,
         membership_add=membership_add,
         membership_remove=membership_remove,
+        platform_issue=platform_issue,
     )
 
 
@@ -298,6 +311,7 @@ class TestNewUserHappyPath:
         assert resp.user_id == 7
         assert resp.leaf_tenant_id == 15
         assert resp.token == "jwt-token-xyz"
+        patches.platform_issue.assert_awaited_once_with(7, 15, "bisheng-web", pending=True)
 
     async def test_sync_user_called_with_login_trigger(self, patches):
         from bisheng.sso_sync.domain.services.login_sync_service import (
@@ -766,11 +780,14 @@ class TestExistingUserAttrUpdate:
         assert member.phone_number == "13900000000" and member.user_name == "New Name"
         fill.assert_not_awaited()
 
-    @pytest.mark.parametrize(("incoming", "expected"), [
-        (" 13800000000 ", "13800000000"),
-        (" ", None),
-        (None, "13900000000"),
-    ])
+    @pytest.mark.parametrize(
+        ("incoming", "expected"),
+        [
+            (" 13800000000 ", "13800000000"),
+            (" ", None),
+            (None, "13900000000"),
+        ],
+    )
     async def test_generic_sso_preserves_its_phone_update_contract(self, patches, monkeypatch, incoming, expected):
         m = patches.module
         member = _user(source="sso", phone_number="13900000000")
@@ -822,6 +839,7 @@ class TestExistingUserAttrUpdate:
         await LoginSyncService.execute(_payload(name="NewName", email="new@x.com"), request_ip="1.2.3.4")
 
         m.UserService.apersist_profile_update.assert_awaited_once()
+        assert m.UserService.apersist_profile_update.await_args.kwargs == {"from_sync": True}
         updated_user = m.UserService.apersist_profile_update.await_args.args[0]
         assert updated_user.user_name == "NewName"
         assert updated_user.email == "new@x.com"
@@ -845,6 +863,7 @@ class TestExistingUserAttrUpdate:
         )
 
         m.UserService.apersist_profile_update.assert_awaited_once()
+        assert m.UserService.apersist_profile_update.await_args.kwargs == {"from_sync": True}
         updated_user = m.UserService.apersist_profile_update.await_args.args[0]
         assert updated_user.update_time is not None
 

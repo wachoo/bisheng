@@ -1,6 +1,7 @@
 import { HeaderTenantScope } from "@/components/HeaderTenantScope";
 // @ts-strict-ignore
-import { Button, Dropdown, DropdownChevron, DropdownItem, DropdownSeparator, Select } from '@bisheng/ui';
+import { resolveUserAvatarUrl } from '@bisheng/identity';
+import { notification, Button, Dropdown, DropdownChevron, DropdownItem, DropdownSeparator, Select, UserAvatar } from '@bisheng/ui';
 import { LoadingIcon } from "@/components/bs-icons/loading";
 
 import { GithubIcon } from "@/components/bs-icons";
@@ -17,7 +18,7 @@ import { getWorkspaceClientUrl } from "@/utils/workspaceUrl";
 import { Tooltip, TooltipProvider } from "@bisheng/ui";
 import { Suspense, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, matchPath, useLocation, useNavigate } from "react-router-dom";
 import { Separator } from "../components/bs-ui/separator";
 import { darkContext } from "../contexts/darkContext";
 import { userContext } from "../contexts/userContext";
@@ -28,11 +29,15 @@ import { resolveBoardMonth } from "@/pages/CompanyBoards/boardPeriod";
 import { HeaderMenu } from "./HeaderMenu";
 import { LicenseBanner } from "./LicenseBanner";
 
-const PRIMARY_PAGE_PATHS = new Set([
+const SIDEBAR_LINK_CLASS =
+    "navlink mb-[3.5px] flex h-12 w-full items-center justify-center gap-3 rounded-lg px-3 text-sm hover:bg-nav-hover [&>span]:truncate [&>svg]:size-4 [&>svg]:shrink-0";
+
+const INSET_PAGE_PATHS = new Set([
     "/dashboard",
     "/leadboard",
     "/monitorboard",
     "/build/client",
+    "/build/tools",
     "/filelib",
     "/dataset",
     "/model/management",
@@ -61,7 +66,9 @@ export default function MainLayout() {
             desc: `${t("menu.logoutContent")}？`,
             okTxt: t("system.confirm"),
             onOk(next) {
-                return logoutApi().then((_) => {
+                return logoutApi().catch(() => {
+                    notification.open({ type: 'warning', description: String(t('platformAuth.localLogoutUnconfirmed')) });
+                }).then(() => {
                     const thirdPartyLogoutUrl = localStorage.getItem("THIRD_PARTY_LOGOUT_URL");
                     localStorage.removeItem("isLogin");
                     if (thirdPartyLogoutUrl) {
@@ -121,13 +128,16 @@ export default function MainLayout() {
         ? new URLSearchParams(location.search).get("period")
         : null;
     const ledgerPath = boardPeriod ? "/board-ledger?year=" + resolveBoardMonth(boardPeriod).slice(0, 4) : "/board-ledger";
-    const isPrimaryPage = PRIMARY_PAGE_PATHS.has(location.pathname.replace(/\/$/, "")) || /^\/board-ledger(?:\/|$)/.test(location.pathname);
+    const hasInsetPanel = INSET_PAGE_PATHS.has(location.pathname.replace(/\/$/, "")) ||
+        matchPath("/filelib/:id", location.pathname) !== null ||
+        matchPath("/filelib/:id/settings", location.pathname) !== null ||
+        matchPath("/log/chatlog/*", location.pathname) !== null;
     const pendingNavClass =
         (menuKey: string) =>
         ({ isActive }: { isActive: boolean }) => {
             const otherPendingMenu =
                 location.pathname === "/menu-pending" && new URLSearchParams(location.search).get("menu") !== menuKey;
-            return `navlink inline-flex rounded-lg w-full px-6 hover:bg-nav-hover h-12 mb-[3.5px]${isActive && !otherPendingMenu ? " active" : ""}`;
+            return `${SIDEBAR_LINK_CLASS}${isActive && !otherPendingMenu ? " active" : ""}`;
         };
 
     const u = user as User;
@@ -146,7 +156,7 @@ export default function MainLayout() {
             <div className="bg-[#f8f8f8] dark:bg-background-main w-full h-screen flex flex-col">
                 {isGlobalSuper && <LicenseBanner />}
                 {/* 1fr / auto / 1fr keeps the page tabs centered even though the logo and the right cluster differ in width */}
-                <div className="grid h-[64px] shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-[#f8f8f8] dark:bg-background-main relative z-[21]">
+                <div className="grid h-[64px] shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-x-4 bg-[#f8f8f8] dark:bg-background-main relative z-[21]">
                     <div className="flex h-9">
                         <div className="inline-block">
                             {/* @ts-ignore */}
@@ -204,11 +214,11 @@ export default function MainLayout() {
                         </div>
                         <Separator className="h-5 border-l border-[#dddddd]" orientation="vertical" />
                         <div className="flex items-center gap-x-2">
-                            {/* @ts-ignore */}
-                            <img
-                                className="h-7 w-7 rounded-2xl"
-                                src={__APP_ENV__.BASE_URL + (user.avatar || "/assets/user.png")}
-                                alt=""
+                            <UserAvatar
+                                className="size-7"
+                                fallbackClassName="text-xs"
+                                name={u.user_name}
+                                src={resolveUserAvatarUrl(u.avatar, __APP_ENV__.BASE_URL)}
                             />
                             <Dropdown
                                 trigger="hover"
@@ -241,12 +251,9 @@ export default function MainLayout() {
                 <div className="flex flex-1 min-h-0">
                     <div className="relative z-10 bg-[#f8f8f8] dark:bg-background-main h-full w-[184px] min-w-[184px] px-3  shadow-x1 flex justify-between text-center ">
                         <nav
-                            className="overflow-y-auto overflow-x-hidden [&_.navlink>svg]:text-text-2 [&_.navlink.active>svg]:text-inherit"
+                            className="w-full overflow-y-auto overflow-x-hidden [&_.navlink>svg]:text-text-2 [&_.navlink.active>svg]:text-inherit"
                             style={{ maxHeight: "calc(100vh - 64px - 90px - var(--license-banner-h, 0px))" }}
                         >
-                            {/* <NavLink to='/' className={`navlink inline-flex rounded-lg w-full px-6 hover:bg-nav-hover h-12 mb-[3.5px]`}>
-                            <Outlined.Application className="h-4 w-4 my-4 mr-2 shrink-0" /><span className="mx-[14px] max-w-[48px] text-[14px] leading-[48px]">{t('menu.app')}</span>
-                        </NavLink> */}
                             {(["leadboard", "monitorboard"] as const).map((board) => (
                                 (isSuperAdmin || user.web_menu?.includes("company_" + board)) &&
                                 window.APP_CONFIG?.companyBoardMenus?.[board] !== false &&
@@ -263,10 +270,8 @@ export default function MainLayout() {
                                         to={isMenu("board") ? "/dashboard" : "/menu-pending?menu=board"}
                                         className={pendingNavClass("board")}
                                     >
-                                        <Outlined.Dashboard className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                        <span className="mx-[14px] max-w-[48px] text-[14px] leading-[48px]">
-                                            {t("menu.dashboard")}
-                                        </span>
+                                        <Outlined.Dashboard />
+                                        <span>{t("menu.dashboard")}</span>
                                     </NavLink>
                                 </>
                             )}
@@ -290,10 +295,8 @@ export default function MainLayout() {
                                     }
                                     className={pendingNavClass("build")}
                                 >
-                                    <Outlined.Application className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                    <span className="mx-[14px] max-w-[48px] text-[14px] leading-[48px]">
-                                        {t("menu.skills")}
-                                    </span>
+                                    <Outlined.Application />
+                                    <span>{t("menu.skills")}</span>
                                 </NavLink>
                             )}
                             {showAdminNav("knowledge") && (
@@ -301,22 +304,18 @@ export default function MainLayout() {
                                     to={isMenu("knowledge") ? "/filelib" : "/menu-pending?menu=knowledge"}
                                     className={pendingNavClass("knowledge")}
                                 >
-                                    <Outlined.Books className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                    <span className="mx-[14px] max-w-[48px] text-[14px] leading-[48px]">
-                                        {t("menu.knowledge")}
-                                    </span>
+                                    <Outlined.Books />
+                                    <span>{t("menu.knowledge")}</span>
                                 </NavLink>
                             )}
                             {isMenu("dataset") && (
                                 <>
                                     <NavLink
                                         to="/dataset"
-                                        className={`navlink inline-flex rounded-lg w-full px-6 hover:bg-nav-hover h-12 mb-[3.5px]`}
+                                        className={SIDEBAR_LINK_CLASS}
                                     >
-                                        <Outlined.File className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                        <span className="mx-[14px] max-w-[48px] text-[14px] leading-[48px]">
-                                            {t("menu.dataset")}
-                                        </span>
+                                        <Outlined.File />
+                                        <span>{t("menu.dataset")}</span>
                                     </NavLink>
                                 </>
                             )}
@@ -325,27 +324,14 @@ export default function MainLayout() {
                                     to={isMenu("model") ? "/model" : "/menu-pending?menu=model"}
                                     className={pendingNavClass("model")}
                                 >
-                                    <Outlined.BlocksAndArrows className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                    <span className="mx-[14px] max-w-[48px] text-[14px] leading-[48px]">
-                                        {t("menu.models")}
-                                    </span>
+                                    <Outlined.BlocksAndArrows />
+                                    <span>{t("menu.models")}</span>
                                 </NavLink>
                             )}
                             {showDshNav && (
-                                <NavLink
-                                    to="/dsh"
-                                    aria-label={t("menu.dshDesktop")}
-                                    className={`navlink inline-flex items-center rounded-lg w-full px-6 hover:bg-nav-hover h-12 mb-[3.5px]`}
-                                >
-                                    <Outlined.DeviceDesktopExchange aria-hidden="true" className="h-4 w-4 mr-2 shrink-0" />
-                                    <span
-                                        aria-hidden="true"
-                                        className="mx-[14px] inline-flex w-[3em] shrink-0 justify-between text-sm"
-                                    >
-                                        {Array.from(t("menu.dshDesktop")).map((character, index) => (
-                                            <span key={index}>{character}</span>
-                                        ))}
-                                    </span>
+                                <NavLink to="/dsh" className={SIDEBAR_LINK_CLASS}>
+                                    <Outlined.DeviceDesktopExchange aria-hidden="true" />
+                                    <span>{t("menu.dshDesktop")}</span>
                                 </NavLink>
                             )}
                             {showAdminNav("evaluation") && (
@@ -353,10 +339,8 @@ export default function MainLayout() {
                                     to={isMenu("evaluation") ? "/evaluation" : "/menu-pending?menu=evaluation"}
                                     className={pendingNavClass("evaluation")}
                                 >
-                                    <Outlined.ListSuccess className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                    <span className="mx-[14px] max-w-[48px] text-[14px] leading-[48px]">
-                                        {t("menu.evaluation")}
-                                    </span>
+                                    <Outlined.ListSuccess />
+                                    <span>{t("menu.evaluation")}</span>
                                 </NavLink>
                             )}
                             {showAdminNav("mark_task") && (
@@ -364,10 +348,8 @@ export default function MainLayout() {
                                     to={isMenu("mark_task") ? "/label" : "/menu-pending?menu=mark_task"}
                                     className={pendingNavClass("mark_task")}
                                 >
-                                    <Outlined.Edit className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                    <span className="mx-[14px] max-w-[48px] text-[14px] leading-[48px]">
-                                        {t("menu.annotation")}
-                                    </span>
+                                    <Outlined.Edit />
+                                    <span>{t("menu.annotation")}</span>
                                 </NavLink>
                             )}
                             {showAdminNav("log") && (
@@ -375,33 +357,27 @@ export default function MainLayout() {
                                     to={isMenu("log") ? "/log" : "/menu-pending?menu=log"}
                                     className={pendingNavClass("log")}
                                 >
-                                    <Outlined.History className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                    <span className="mx-[14px] max-w-[56px] text-[14px] leading-[48px]">
-                                        {t("menu.log")}
-                                    </span>
+                                    <Outlined.History />
+                                    <span>{t("menu.log")}</span>
                                 </NavLink>
                             )}
                             {showApprovalNav && (
                                 <NavLink
                                     to="/approval"
-                                    className={`navlink inline-flex rounded-lg w-full px-6 hover:bg-nav-hover h-12 mb-[3.5px]`}
+                                    className={SIDEBAR_LINK_CLASS}
                                 >
-                                    <Outlined.ApprovalTodo className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                    <span className="mx-[14px] max-w-[56px] text-[14px] leading-[48px]">
-                                        {t("menu.approval")}
-                                    </span>
+                                    <Outlined.ApprovalTodo />
+                                    <span>{t("menu.approval")}</span>
                                 </NavLink>
                             )}
                             {showSystemNav && (
                                 <>
                                     <NavLink
                                         to="/sys"
-                                        className={`navlink inline-flex rounded-lg w-full px-6 hover:bg-nav-hover h-12 mb-[3.5px]`}
+                                        className={SIDEBAR_LINK_CLASS}
                                     >
-                                        <Outlined.Setting className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                        <span className="mx-[14px] max-w-[56px] text-[14px] leading-[48px]">
-                                            {t("menu.system")}
-                                        </span>
+                                        <Outlined.Setting />
+                                        <span>{t("menu.system")}</span>
                                     </NavLink>
                                 </>
                             )}
@@ -409,12 +385,10 @@ export default function MainLayout() {
                                 <>
                                     <NavLink
                                         to="/tenant"
-                                        className={`navlink inline-flex rounded-lg w-full px-6 hover:bg-nav-hover h-12 mb-[3.5px]`}
+                                        className={SIDEBAR_LINK_CLASS}
                                     >
-                                        <Outlined.City className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                        <span className="mx-[14px] max-w-[56px] text-[14px] leading-[48px]">
-                                            {t("menu.tenant")}
-                                        </span>
+                                        <Outlined.City />
+                                        <span>{t("menu.tenant")}</span>
                                     </NavLink>
                                 </>
                             )}
@@ -478,7 +452,7 @@ export default function MainLayout() {
                     by the scrollbar width and forced a horizontal document scrollbar
                     (which then cost vertical space and produced a second, outer scrollbar). */}
                     {/* Clip child backgrounds to the shared radius without creating a scroll container. */}
-                    <div className={`flex-1 min-w-0 bg-background-main-content rounded-lg${isPrimaryPage ? " mr-4 mb-4 overflow-clip" : ""}`}>
+                    <div className={`flex-1 min-w-0 bg-background-main-content rounded-lg${hasInsetPanel ? " mr-4 mb-4 overflow-clip" : ""}`}>
                         <Suspense
                             fallback={
                                 <div className="flex items-center justify-center h-full">

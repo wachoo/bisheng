@@ -15,6 +15,7 @@ import SharePage from "@/pages/Dashboard/share";
 
 // Load page components lazily.
 const DshLogin = lazy(() => import('@/pages/DshLogin').then(module => ({ default: module.DshLogin })));
+const OAuthConsent = lazy(() => import('@/pages/OAuthConsent').then(module => ({ default: module.OAuthConsent })));
 const Templates = lazy(() => import("@/pages/BuildPage/appTemps"));
 const Apps = lazy(() => import("@/pages/BuildPage/apps"));
 const HostedAppDetail = lazy(() => import("@/pages/BuildPage/hostedApp"));
@@ -27,8 +28,13 @@ const DataSetPage = lazy(() => import("@/pages/DataSetPage"));
 const EvaluatingPage = lazy(() => import("@/pages/EvaluationPage"));
 const EvaluatingCreate = lazy(() => import("@/pages/EvaluationPage/EvaluationCreate"));
 const KnowledgePage = lazy(() => import("@/pages/KnowledgePage"));
+const KnowledgeSpaceCreatePage = lazy(() =>
+  import("@/pages/KnowledgePage/KnowledgeSpaceCreatePage").then(({ KnowledgeSpaceCreatePage }) => ({ default: KnowledgeSpaceCreatePage })),
+);
+const KnowledgeSpaceSettingsPage = lazy(() =>
+  import("@/pages/KnowledgePage/KnowledgeSpaceSettingsPage").then(({ KnowledgeSpaceSettingsPage }) => ({ default: KnowledgeSpaceSettingsPage })),
+);
 const AdjustFilesUpload = lazy(() => import("@/pages/KnowledgePage/AdjustFilesUpload"));
-const FilesPage = lazy(() => import("@/pages/KnowledgePage/detail"));
 const FilesUpload = lazy(() => import("@/pages/KnowledgePage/filesUpload"));
 const QasPage = lazy(() => import("@/pages/KnowledgePage/qas"));
 const LabelPage = lazy(() => import("@/pages/LabelPage"));
@@ -100,6 +106,7 @@ const RedirectWorkspaceToClient = () => {
 
 const privateRouter = [
   { path: "/desktop-login", element: <DshLogin />, errorElement: <RouteErrorBoundary /> },
+  { path: "/oauth-consent", element: <OAuthConsent />, errorElement: <RouteErrorBoundary /> },
   { path: "/", element: <RedirectToExternalLink /> },
   {
     path: "/",
@@ -109,7 +116,9 @@ const privateRouter = [
       // Normalize the legacy /admin redirect before userContext chooses the landing page.
       { path: "admin", element: <Navigate to="/label" replace /> },
       { path: "filelib", element: <KnowledgePage />, permission: 'knowledge', },
-      { path: "filelib/:id", element: <FilesPage />, permission: 'knowledge', },
+      { path: "filelib/create", element: <KnowledgeSpaceCreatePage />, permission: 'knowledge', },
+      { path: "filelib/:id/settings", element: <KnowledgeSpaceSettingsPage />, permission: 'knowledge', },
+      { path: "filelib/:id", element: <KnowledgePage />, permission: 'knowledge', },
       { path: "filelib/upload/:id", element: <FilesUpload />, permission: 'knowledge', },
       { path: "filelib/adjust/:fileId", element: <AdjustFilesUpload />, permission: 'knowledge', },
       { path: "filelib/qalib/:id", element: <QasPage />, permission: 'knowledge', },
@@ -291,6 +300,7 @@ export const getAdminRouter = () => {
 
 export const publicRouter = createBrowserRouter([
   { path: "/desktop-login", element: <DshLogin />, errorElement: <RouteErrorBoundary /> },
+  { path: "/oauth-consent", element: <OAuthConsent />, errorElement: <RouteErrorBoundary /> },
   { path: "/", element: <LoginPage />, errorElement: <RouteErrorBoundary /> },
   // Backdoor entry: bypasses SSO auto-redirect when redirect_login_url is configured.
   { path: "/admin-login", element: <LoginPage forceLocal />, errorElement: <RouteErrorBoundary /> },

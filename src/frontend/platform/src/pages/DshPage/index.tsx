@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
 import { locationContext } from "@/contexts/locationContext";
 import { userContext } from "@/contexts/userContext";
 import { useDshBrowserConfig } from "@/hooks/useDshBrowserConfig";
@@ -6,19 +7,19 @@ import { Outlined } from "bisheng-icons";
 // TODO(bisheng-icons): Replace these fallbacks when credit, content moderation, and plugin icons are available.
 import { Coins, Plug, ShieldAlert } from "lucide-react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { useContext, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { DshManagement } from "@/pages/SystemPage/dsh";
 import { DshContentSafetySettings } from "@/pages/SystemPage/dsh/DshContentSafetySettings";
-import { ModelAuditTenantSelect } from "@/pages/SystemPage/dsh/ModelAuditTenantSelect";
-import { displayTenantName } from "@/utils/tenantDisplayName";
+import { DshTenantScope } from "@/pages/SystemPage/dsh/DshTenantScope";
 import { PluginMarketPage } from "@/pages/BuildPage/dsh/PluginMarketPage";
 import { DSH_SECTIONS, resolveDshSection, type DshSection } from "./sections";
 
+const UsageAnalysisLive = lazy(async () => ({ default: (await import("./usage-analysis/UsageAnalysisLive")).UsageAnalysisLive }));
+
 const SECTION_ICONS: Record<DshSection, ReactNode> = {
   credits: <Coins aria-hidden="true" />,
-  usage: <Outlined.Dashboard aria-hidden="true" />,
-  models: <Outlined.BlocksAndArrows aria-hidden="true" />,
+  "usage-analysis": <Outlined.Dashboard aria-hidden="true" />,
   "model-audit": <Outlined.FileSearch aria-hidden="true" />,
   "content-safety": <ShieldAlert aria-hidden="true" />,
   operations: <Outlined.History aria-hidden="true" />,
@@ -35,10 +36,15 @@ export function DshPage() {
   const { config, failed } = useDshBrowserConfig();
   const [marketToolbarTarget, setMarketToolbarTarget] = useState<HTMLDivElement | null>(null);
   const canManageDsh = user?.role === "admin" || !!user?.is_global_super || !!user?.is_child_admin;
+  const canViewUsageAnalysis = user?.role === "admin" || user?.is_global_super === true;
   const canManageSafety = canManageDsh && appConfig.isPro === true;
-  const sections = DSH_SECTIONS.filter(({ value }) =>
-    config?.enabled === false ? value === "access" : value !== "content-safety" || canManageSafety,
-  );
+  const creditBillingEnabled = config?.credit_billing_enabled ?? config?.enabled ?? true;
+  const sections = DSH_SECTIONS.filter(({ value }) => {
+    if (!creditBillingEnabled && value === "credits") {
+      return false;
+    }
+    return (value !== "content-safety" || canManageSafety) && (value !== "usage-analysis" || canViewUsageAnalysis);
+  });
   const section = resolveDshSection(
     location.search,
     sections.map(({ value }) => value satisfies DshSection),
@@ -48,14 +54,16 @@ export function DshPage() {
   useEffect(() => {
     if (
       !canManageSafety ||
-      config?.enabled === false ||
       config?.management_enabled === false
     )
       setSafetyVisited(false);
     else if (section === "content-safety") setSafetyVisited(true);
-  }, [section, canManageSafety, config?.enabled, config?.management_enabled]);
+  }, [section, canManageSafety, config?.management_enabled]);
 
   if (!canManageDsh) return <Navigate to="/403" replace />;
+  const requestedTab = new URLSearchParams(location.search).get("tab");
+  if (!canViewUsageAnalysis && (requestedTab === "usage-analysis" || requestedTab === "usage"))
+    return <Navigate to="/403" replace />;
   if (
     appConfig.isPro === false &&
     new URLSearchParams(location.search).get("tab") === "content-safety"
@@ -77,15 +85,14 @@ export function DshPage() {
         )}
         <div className="min-h-0 flex-1 overflow-hidden">
           {canManageSafety &&
-            (section === "content-safety" || safetyVisited) &&
-            config?.enabled !== false && (
+            (section === "content-safety" || safetyVisited) && (
               <div
                 hidden={section !== "content-safety"}
                 className="h-full min-h-0 overflow-y-auto px-6 py-5"
               >
                 {!config ? (
                   <p role={failed ? "alert" : "status"}>
-                    {t(failed ? "dsh.unavailable" : "dsh.loading")}
+                    {failed ? t("dsh.unavailable") : <LoadingState label={t("dsh.loading")} />}
                   </p>
                 ) : !config.management_enabled ? (
                   <p>{t("dsh.managementUnavailable")}</p>
@@ -99,6 +106,18 @@ export function DshPage() {
           {section !== "content-safety" &&
             (section === "plugins" ? (
               <PluginMarketPage toolbarTarget={marketToolbarTarget} />
+            ) : section === "usage-analysis" ? (
+              !config ? (
+                failed ? <p role="alert">{t("dsh.unavailable")}</p> : <LoadingState label={t("dsh.loading")} />
+              ) : !config.management_enabled ? (
+                <p>{t("dsh.managementUnavailable")}</p>
+              ) : (
+                <Suspense fallback={<LoadingState label={t("dsh.loading")} />}>
+                  <DshTenantScope>
+                    {(tenantId) => <UsageAnalysisLive tenantId={tenantId} viewerId={String(user?.user_id)} />}
+                  </DshTenantScope>
+                </Suspense>
+              )
             ) : (
               <DshManagement section={section} />
             ))}
@@ -110,35 +129,11 @@ export function DshPage() {
 
 function DshContentSafetyTenantPanel() {
   const { user } = useContext(userContext);
-  const { t } = useTranslation();
-  const identity = user as {
-    tenant_id?: unknown;
-    leaf_tenant_id?: unknown;
-    tenant_name?: string;
-    leaf_tenant_name?: string;
-    is_global_super?: boolean;
-    role?: string;
-    is_child_admin?: boolean;
-  };
-  const ownTenant = Number(identity?.leaf_tenant_id ?? identity?.tenant_id);
-  const initialTenant = Number.isSafeInteger(ownTenant) && ownTenant > 0 ? ownTenant : undefined;
-  const [selectedTenant, setTenant] = useState<number | undefined>();
-  const global = identity?.is_global_super === true;
-  const tenant = global ? selectedTenant : initialTenant;
-  const canConfigure = identity?.role === "admin" || global || identity?.is_child_admin === true;
+  const canConfigure = user?.role === "admin" || user?.is_global_super === true || user?.is_child_admin === true;
   return (
-    <div className="min-w-0 space-y-4">
-      {global ? (
-        <ModelAuditTenantSelect initialTenant={initialTenant} value={tenant} onChange={setTenant} />
-      ) : (
-        <p className="flex flex-wrap gap-2 text-sm">
-          <span className="text-muted-foreground">{t("dsh.modelAuditView.tenant")}</span>
-          {displayTenantName(identity?.leaf_tenant_name ?? identity?.tenant_name) ||
-            t("dsh.modelAuditView.managed_tenant")}
-        </p>
-      )}
-      <DshContentSafetySettings key={tenant ?? "no-tenant"} tenantId={tenant} canConfigure={canConfigure} />
-    </div>
+    <DshTenantScope>
+      {(tenant) => <DshContentSafetySettings tenantId={tenant} canConfigure={canConfigure} />}
+    </DshTenantScope>
   );
 }
 

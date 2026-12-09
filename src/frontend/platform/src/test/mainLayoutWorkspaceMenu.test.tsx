@@ -2,7 +2,7 @@ import MainLayout from "@/layout/MainLayout";
 import { darkContext } from "@/contexts/darkContext";
 import { locationContext } from "@/contexts/locationContext";
 import { userContext } from "@/contexts/userContext";
-import { render, screen } from "@/test/test-utils";
+import { fireEvent, render, screen } from "@/test/test-utils";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -101,7 +101,7 @@ const baseUser = {
   is_department_admin: false,
 };
 
-function renderLayout(webMenu: string[]) {
+function renderLayout(webMenu: string[], avatar = baseUser.avatar) {
   const setUser = vi.fn();
   const setDark = vi.fn();
 
@@ -125,7 +125,7 @@ function renderLayout(webMenu: string[]) {
       >
         <userContext.Provider
           value={{
-            user: { ...baseUser, web_menu: webMenu },
+            user: { ...baseUser, web_menu: webMenu, avatar },
             setUser,
             savedComponents: [],
             addSavedComponent: vi.fn(),
@@ -194,4 +194,22 @@ describe("MainLayout workspace entry", () => {
       screen.queryByRole("menuitem", { name: "menu.workspace" }),
     ).not.toBeInTheDocument();
   });
+
+  it("shows the account avatar and falls back to the nickname when the image fails", () => {
+    const avatar = "https://media.example/avatar.png?signature=custom";
+    renderLayout(["workstation"], avatar);
+
+    const image = screen.getAllByAltText("").find((element) => element.getAttribute("src") === avatar);
+    expect(image).toBeDefined();
+    fireEvent.error(image!);
+    expect(screen.getByText("T")).toBeInTheDocument();
+    expect(image).not.toBeInTheDocument();
+  });
+});
+
+it("uses the same text alignment for knowledge and the other two-character menu entries", () => {
+  renderLayout(["knowledge", "board"]);
+  const knowledge = screen.getByRole("link", { name: "menu.knowledge" }).querySelector("span");
+  const dashboard = screen.getByRole("link", { name: "menu.dashboard" }).querySelector("span");
+  expect(knowledge?.className).toBe(dashboard?.className);
 });

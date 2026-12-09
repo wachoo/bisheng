@@ -478,5 +478,6 @@
   "total_file_count": "Total Files",
   "total_qa_count": "Total QA Pairs",
   "total_qa_knowledge_base_count": "Total QA Knowledge Bases",
-  "total_user_count": "Total Users"
+  "total_user_count": "Total Users",
+  "stat_date": "Date"
 }

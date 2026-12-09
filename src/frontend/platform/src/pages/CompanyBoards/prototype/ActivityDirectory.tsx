@@ -44,7 +44,7 @@ export default function Directory({
   const dates = new Map(
     data.ledger
       .filter((r) => r.kind === "release" && r.asset_key && r.effective_date && r.effective_date <= data.cutoff)
-      .sort((a, b) => b.effective_date.localeCompare(a.effective_date))
+      .sort((a, b) => b.effective_date!.localeCompare(a.effective_date!))
       .map((r) => [r.asset_key!, r.effective_date!]),
   );
   for (const a of data.assets)
@@ -60,8 +60,8 @@ export default function Directory({
       (!scopedDepartment || a.department_id?.toString() === scopedDepartment));
   const scoped = pool.filter(
     (a) =>
-      (filter === "all" || filter === a.kind || (owners.has(a.department_id) && filter === "department:" + a.department_id)) &&
-      [a.name, owners.get(a.department_id), a.id, a.kind === "knowledge" ? a.knowledge_category_name : profiles.get(a.id)]
+      (filter === "all" || filter === a.kind || (a.department_id != null && owners.has(a.department_id) && filter === "department:" + a.department_id)) &&
+      [a.name, owners.get(a.department_id ?? -1), a.id, a.kind === "knowledge" ? a.knowledge_category_name : profiles.get(a.id)]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
@@ -195,10 +195,10 @@ export default function Directory({
   const distribution = [...groups]
     .map(([name, r]) => ({ name, n: r.length, uses: usage(r) }))
     .sort((a, b) => (b.uses ?? -1) - (a.uses ?? -1) || b.n - a.n);
-  const top = entries.filter((r) => r.uses > 0).slice(0, 3),
+  const top = entries.filter((r) => (r.uses ?? 0) > 0).slice(0, 3),
     ids = new Set(entries.map((r) => r.a.id));
   const totalMetrics = aggregation(
-    point ? { ...point, rows: point.rows.filter((r) => ids.has(r.asset_id)) } : undefined,
+    point ? { ...point, rows: point.rows.filter((r) => r.asset_id != null && ids.has(r.asset_id)) } : undefined,
   );
   const failures = totalMetrics.rows.filter((r) => r.kind === category).reduce((s, r) => s + r.failed, 0);
   const labels = { employee: "高频数字员工", knowledge: "知识库热度", skill: "常用 Skill", tool: "常用工具" };

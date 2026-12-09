@@ -44,6 +44,7 @@ export default function SystemModelConfig({
   // calls so Child Admins do not trip the request.ts 403→/403 redirect.
   const { scope } = useAdminScope({ enabled: isGlobalSuper });
   const [tenants, setTenants] = useState<Tenant[]>([]);
+  const scopeKey = `${user?.user_id}:${user?.leaf_tenant_id}:${scope.scope_tenant_id}`;
 
   useEffect(() => {
     setActiveTab(defaultTab === "desktop" ? "workbench" : defaultTab || "workbench");
@@ -135,6 +136,7 @@ export default function SystemModelConfig({
             />
           )}
           <Tabs
+            key={scopeKey}
             className="[&_[role=tablist]]:px-4"
             activeKey={activeTab}
             onChange={(tab) => {

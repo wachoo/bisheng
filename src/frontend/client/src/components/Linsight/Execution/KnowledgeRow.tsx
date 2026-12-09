@@ -1,32 +1,16 @@
 /**
  * F035 Track H (P3): knowledge-retrieval step row (step_type=knowledge, spec §3
  * fig.11). Expanded: hit entries (icon + title) best-effort parsed from
- * extra_info.file_info / output; plain output text as fallback.
+ * extra_info.hits / file_info / output; plain output text only when no hit is found.
  */
+import { ChatErrorCard } from '~/components/ChatErrorCard';
+import { parseFailureInfo } from '~/utils/failureInfo';
 import { Outlined } from 'bisheng-icons';
 import { cn } from '~/utils';
 import { ACCENT, BODY, INK, MUTED } from './execTokens';
 import { detailTextCls, StepRow } from './StepRow';
+import { knowledgeHits } from './knowledgeHits';
 import type { MergedStep } from './stepUtils';
-
-/** Best-effort hit list: extra_info.file_info entry + JSON-parseable output items. */
-function knowledgeHits(step: MergedStep): { title: string }[] {
-    const hits: { title: string }[] = [];
-    const fileInfo = step.extraInfo?.file_info;
-    if (fileInfo?.file_name) hits.push({ title: String(fileInfo.file_name) });
-    try {
-        const parsed = JSON.parse(step.output);
-        if (Array.isArray(parsed)) {
-            parsed.forEach((item: any) => {
-                const title = item?.title || item?.file_name || item?.name;
-                if (title) hits.push({ title: String(title) });
-            });
-        }
-    } catch {
-        // output is plain text (fixture shape) — rendered below the hit list
-    }
-    return hits;
-}
 
 export function KnowledgeRow({ step }: { step: MergedStep }) {
     const hits = knowledgeHits(step);
@@ -41,6 +25,7 @@ export function KnowledgeRow({ step }: { step: MergedStep }) {
             : <Outlined.BookOpenText size={16} style={{ color: INK }} />;
     return (
         <StepRow icon={icon} title={step.name} running={step.running}>
+            {parseFailureInfo(step.extraInfo?.failure_info) && <ChatErrorCard failureInfo={step.extraInfo?.failure_info} />}
             {step.callReason && <p className={detailTextCls} style={{ color: BODY }}>{step.callReason}</p>}
             {step.params?.query != null && <p className={detailTextCls} style={{ color: BODY }}>{String(step.params.query)}</p>}
             {hits.length > 0 && (
@@ -53,7 +38,7 @@ export function KnowledgeRow({ step }: { step: MergedStep }) {
                     ))}
                 </ul>
             )}
-            {step.output && <p className={cn(detailTextCls, 'mt-1 max-h-40 overflow-y-auto')} style={{ color: BODY }}>{step.output}</p>}
+            {hits.length === 0 && step.output && <p className={cn(detailTextCls, 'mt-1 max-h-40 overflow-y-auto')} style={{ color: BODY }}>{step.output}</p>}
         </StepRow>
     );
 }

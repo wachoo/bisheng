@@ -12,7 +12,7 @@ from redis.exceptions import ResponseError
 
 from bisheng.core.context.tenant import get_current_tenant_id
 from bisheng.dsh.domain.repositories.usage import DshUsageRepository
-from bisheng.dsh.domain.schemas.usage import UsageEvent
+from bisheng.dsh.domain.schemas.usage import parse_stream_usage_event, parse_usage_event_json
 from bisheng.dsh.infrastructure.quota_redis import QuotaRedis, QuotaRejected
 
 
@@ -77,7 +77,7 @@ class DshProjectionService:
             return 0
         events = []
         for _, fields in records:
-            event = UsageEvent.model_validate_json(fields["event"])
+            event = parse_stream_usage_event(fields)
             if event.tenant_id != tenant_id or event.user_id != user_id:
                 await redis.hset(base + ":gate", "state", "FROZEN")
                 raise ValueError("Stream event ownership does not match its user partition")
@@ -137,7 +137,7 @@ class DshProjectionService:
         for value in values:
             if value is None:
                 raise QuotaRejected("missing_request_ledger")
-            event = UsageEvent.model_validate_json(value)
+            event = parse_usage_event_json(value)
             if event.tenant_id != tenant_id or event.user_id != user_id:
                 raise ValueError("Request ownership mismatch during inspection")
             started = event.started_at.replace(tzinfo=UTC) if event.started_at.tzinfo is None else event.started_at
@@ -172,7 +172,7 @@ class DshProjectionService:
             script = (Path(__file__).parents[2] / "infrastructure/lua/cleanup.lua").read_text()
             deleted = 0
             for stream_id, fields in records:
-                event = UsageEvent.model_validate_json(fields["event"])
+                event = parse_stream_usage_event(fields)
                 if event.tenant_id != tenant_id or event.user_id != user_id:
                     raise QuotaRejected("cleanup_ownership_mismatch")
                 key = base + ":request:" + event.request_id
@@ -197,7 +197,7 @@ class DshProjectionService:
         async with self.quota.topology.lock:
             await self.quota.topology.check()
             if not await self.quota.redis.set(base + ":projection_lease", owner, nx=True, px=30000):
-                return 0, False
+                return 0, True
         total, start = 0, monotonic()
         try:
             for _ in range(batches):
@@ -213,14 +213,21 @@ class DshProjectionService:
                     owner,
                 )
                 if not alive:
-                    return total, False
-            await self.cleanup_batch(tenant_id, user_id)
+                    return total, True
             async with self.quota.topology.lock:
                 await self.quota.topology.check()
-                groups = await self.quota.redis.xinfo_groups(base + ":events")
+                groups = (
+                    await self.quota.redis.xinfo_groups(base + ":events")
+                    if await self.quota.redis.exists(base + ":events")
+                    else []
+                )
                 group = next((row for row in groups if row["name"] == self.group), None)
                 # Fresh backlog can continue now. PEL owned by another process waits for normal reclaim age.
-                more = group is not None and group.get("lag") != 0
+                more = group is not None and bool(
+                    await self.quota.redis.xrange(
+                        base + ":events", min="(" + group["last-delivered-id"], max="+", count=1
+                    )
+                )
                 return total, more
         finally:
             await self.quota.redis.eval(

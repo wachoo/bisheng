@@ -12,6 +12,7 @@ import { getGuestLinkApi, GuestLinkKind, GuestLinkSettings, patchGuestLinkApi } 
 import { showApiError } from '@/controllers/request';
 import { copyText } from '@/utils';
 import { getWorkspaceClientUrl } from '@/utils/workspaceUrl';
+import { buildEmbedCode } from './embedCode';
 import { Outlined } from 'bisheng-icons';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -148,7 +149,8 @@ function GuestLinkPanel({ kind, appId, onAvailabilityChange }: GuestLinkPanelPro
   const readOnly = !settings.can_edit || systemOff || saving
   const controlsOff = systemOff || !settings.enabled
   const candidates = (searchedCandidates ?? settings.candidates ?? []).filter((item) => item?.user_id)
-  const selectValue = settings.operator_user_id ? String(settings.operator_user_id) : undefined
+  const selectValue = settings.operator_user_id && !settings.warnings?.operator_inactive
+    ? String(settings.operator_user_id) : undefined
   const keyword = operatorQuery.trim().toLowerCase()
   const visibleCandidates = keyword
     ? candidates.filter((item) => {
@@ -233,7 +235,7 @@ function GuestLinkPanel({ kind, appId, onAvailabilityChange }: GuestLinkPanelPro
               <span className="text-xs text-muted-foreground">{t('api.systemDefault')}</span>
             )}
             {!settings.follow_system_default && settings.can_edit && !systemOff && (
-              <Button type="button" variant="link" size="small" disabled={saving} onClick={() => {
+              <Button type="button" variant="link" size="small" disabled={saving || !settings.default_operator_in_tenant} onClick={() => {
                   const previous = settings
                   setSettings({ ...settings, follow_system_default: true, user_id: null })
                   void persist({ user_id: null }, previous)
@@ -284,27 +286,12 @@ const NoLoginLink = ({ type, noLogin = false }) => {
     return new URL(getWorkspaceClientUrl(path), location.origin).href
   }, [type, noLogin, id])
 
-  const embedCode = useMemo(() => {
-    const platformBase = location.origin + (__APP_ENV__.BASE_URL || '').replace(/\/$/, '')
-    if (embed) return `<script
-  src="${platformBase}/iframe.js"
-  id="chatbot-iframe-script"
-  data-bot-src="${url}"
-  data-drag="true"
-  data-open-icon="${platformBase}/assets/user.png"
-  data-close-icon="${platformBase}/assets/bisheng/logo-small-dark.png"
-  defer
-></script>
-<script>console.log("chat ready")</script>
-`
-
-    return `<iframe
-  src="${url}"
-  style="width: 100%; height: 100%; min-height: 700px"
-  frameborder="0"
-  allow="fullscreen;clipboard-write">
-</iframe>`
-  }, [embed, url])
+  const embedCode = useMemo(() => buildEmbedCode({
+    style: embed ? 'script' : 'iframe',
+    chatUrl: url,
+    origin: location.origin,
+    baseUrl: __APP_ENV__.BASE_URL,
+  }), [embed, url])
 
   return (
     <section className='pb-20 max-w-[1600px]'>

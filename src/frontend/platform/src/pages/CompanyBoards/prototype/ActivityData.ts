@@ -23,16 +23,18 @@ export function sceneAssets(props: PrototypeViewProps, sceneIds: Set<string>) {
       .filter(
         (r) =>
           r.kind === "release" &&
+          !!r.parent_id &&
           inherited.has(r.parent_id) &&
           r.effective_date &&
           r.effective_date <= data.cutoff &&
           r.asset_key,
       )
-      .map((r) => r.asset_key),
+      .map((r) => r.asset_key as string),
   );
   for (const r of registers)
     if (
       r.kind === "scene-asset" &&
+      !!r.parent_id &&
       inherited.has(r.parent_id) &&
       r.date <= data.cutoff &&
       (!r.fields.end || r.fields.end >= data.cutoff) &&
@@ -105,7 +107,7 @@ export function aggregation(period?: TrendPeriod, asset?: string, department = "
   const attempts = success + failed;
   const healthy = attempts ? success / attempts : null;
   const metered = rows.filter((r) => r.tokens !== null);
-  const tokens = metered.length ? metered.reduce((sum, r) => sum + r.tokens, 0) : null;
+  const tokens = metered.length ? metered.reduce((sum, r) => sum + (r.tokens ?? 0), 0) : null;
   const rounds = employees.length ? employees.reduce((sum, r) => sum + r.rounds, 0) : null;
   const outputs = rows.filter((r) => (r.kind === "file" || r.kind === "version") && r.successful > 0);
   return {

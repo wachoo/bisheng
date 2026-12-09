@@ -242,13 +242,7 @@ class RoleService:
         view_tenant = login_user.tenant_id
         if bool(getattr(login_user, "is_global_super", False)):
             view_tenant = None if is_management_all_tenants() else get_admin_scope_tenant_id() or view_tenant
-        binding_filter = (
-            {"exclude_company_roles": True}
-            if include_global_for_binding and permission_level not in {"admin", "tenant_admin"}
-            else {}
-        )
         roles = await RoleDao.aget_visible_roles(
-            **binding_filter,
             tenant_id=view_tenant,
             keyword=keyword,
             page=page,
@@ -256,7 +250,6 @@ class RoleService:
             department_ids=department_ids,
         )
         total = await RoleDao.acount_visible_roles(
-            **binding_filter,
             tenant_id=view_tenant,
             keyword=keyword,
             department_ids=department_ids,

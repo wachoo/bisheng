@@ -36,6 +36,8 @@ dsh:
   platform_public_url: !env ${BS_DSH_PLATFORM_PUBLIC_URL}
 
 # Local Vite login origins, matched by scheme, host and port.
+# 一个部署对外暴露多个域名时，把主域名之外的 https origin 也列在这里；
+# 否则从副域名登录会返回 10660 csrf_rejected（Origin 与 platform_public_url 不一致）。
 platform_auth:
   allowed_browser_origins:
     - "http://localhost:3001"

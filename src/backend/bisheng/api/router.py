@@ -155,7 +155,16 @@ scope_overrides(
 scope_overrides(
     endpoints_router, S.PUBLIC, "get_env", "get_web_config", "get_version", "get_all_langchain_types_legacy"
 )
-scope_overrides(endpoints_router, S.PLATFORM, "get_config", "save_config", "update_web_config")
+scope_overrides(
+    endpoints_router,
+    S.PLATFORM,
+    "get_config",
+    "save_config",
+    "update_web_config",
+    "get_document_parse_config",
+    "save_document_parse_config",
+    "test_document_parse_config",
+)
 scope_overrides(brand_router, S.PUBLIC, "get_brand_runtime_config")
 scope_overrides(share_link_router, S.CREDENTIAL, "get_share_link_info")
 # Document-server callbacks authenticate their signed body and bound edit ticket;

@@ -208,3 +208,26 @@ async def test_password_guard_failures_keep_audit_and_automatic_forbid(user_modu
         user_module.UserService._audit_auto_forbid.assert_called_once_with(request, target)
     else:
         user_module.UserService._audit_auto_forbid.assert_not_called()
+
+
+async def test_password_authentication_forwards_verified_identity_to_session(user_module, monkeypatch):
+    """Regression: authenticate_password must not reference a stray auth_jwt (3f59fa3d49)."""
+    target = SimpleNamespace(user_id=7, user_name="display-name")
+    monkeypatch.setattr(AccountIdentityService, "aresolve_login", AsyncMock(return_value=target))
+    monkeypatch.setattr(user_module.UserService, "decrypt_md5_password", Mock(return_value="test-digest"))
+    judge = AsyncMock()
+    monkeypatch.setattr(user_module.UserService, "judge_user_password", judge)
+    clear = AsyncMock()
+    monkeypatch.setattr(user_module.UserService, "clear_error_password_key", clear)
+    issued = SimpleNamespace(status_code=200)
+    complete = AsyncMock(return_value=issued)
+    monkeypatch.setattr(user_module.UserService, "complete_verified_login", complete)
+    request = SimpleNamespace()
+    result = await user_module.UserService.authenticate_password(
+        request, UserLogin(user_name="RawCase01", password="cipher")
+    )
+    assert result is issued
+    judge.assert_awaited_once_with(target, "test-digest")
+    clear.assert_awaited_once_with(7)
+    assert complete.await_args.args == (request, target)
+    assert complete.await_args.kwargs == {"method": "password"}

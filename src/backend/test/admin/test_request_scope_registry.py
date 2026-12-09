@@ -53,6 +53,13 @@ def test_actual_application_has_complete_scope_registration():
     rows = route_inventory(app.routes)
     assert rows and all(row["scope"] for row in rows)
     assert next(row for row in rows if row["path"] == "/api/v1/user/profile/nickname")["scope"] == "identity"
+    # System-wide document-parse settings must not demand a tenant selection.
+    assert (
+        next(row for row in rows if row["path"] == "/api/v1/settings/document-parse" and row["method"] == "GET")[
+            "scope"
+        ]
+        == "platform"
+    )
     assert {"tenant", "identity", "platform", "personal", "public", "credential"} <= {row["scope"] for row in rows}
 
 

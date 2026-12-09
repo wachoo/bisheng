@@ -1,6 +1,12 @@
 from bisheng.core.cache import InMemoryCache
-from bisheng.core.cache.redis_manager import get_redis_client_sync, get_redis_client
-from bisheng.core.storage.minio.minio_manager import get_minio_storage_sync, get_minio_storage
+from bisheng.core.cache.redis_manager import get_redis_client, get_redis_client_sync
+from bisheng.core.storage.browser_object_path import rewrite_current_browser_object_text
+from bisheng.core.storage.minio.minio_manager import get_minio_storage, get_minio_storage_sync
+
+
+def _current_browser_path(url: str) -> str:
+    """Heal cached share links written before the browser path scheme changed."""
+    return rewrite_current_browser_object_text(url) or url
 
 
 class BaseService:
@@ -11,16 +17,17 @@ class BaseService:
 
         redis_client = get_redis_client_sync()
         if not logo_path:
-            return ''
-        cache_key = f'logo_cache_new:{logo_path}'
+            return ""
+        cache_key = f"logo_cache_new:{logo_path}"
         # Fetch from memory first
         share_url = cls.LogoMemoryCache.get(cache_key)
         if share_url:
-            return share_url
+            return _current_browser_path(share_url)
 
         # Then fromredisFetch in cache
         share_url = redis_client.get(cache_key)
         if share_url:
+            share_url = _current_browser_path(share_url)
             cls.LogoMemoryCache.set(cache_key, share_url)
             return share_url
 
@@ -37,16 +44,17 @@ class BaseService:
 
         redis_client = await get_redis_client()
         if not logo_path:
-            return ''
-        cache_key = f'logo_cache_new:{logo_path}'
+            return ""
+        cache_key = f"logo_cache_new:{logo_path}"
         # Fetch from memory first
         share_url = cls.LogoMemoryCache.get(cache_key)
         if share_url:
-            return share_url
+            return _current_browser_path(share_url)
 
         # Then fromredisFetch in cache
         share_url = await redis_client.aget(cache_key)
         if share_url:
+            share_url = _current_browser_path(share_url)
             cls.LogoMemoryCache.set(cache_key, share_url)
             return share_url
 

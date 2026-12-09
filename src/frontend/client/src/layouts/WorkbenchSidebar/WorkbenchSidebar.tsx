@@ -80,7 +80,9 @@ export function WorkbenchSidebar({ hidden = false, mobile = false, open = false,
   const homeLink = links.find((link) => link.section === 'home');
   const { shown: entries, more: moreEntries } = splitSidebarEntries(allEntries, homeLink !== undefined);
   const moreActive = moreEntries.some((entry) => entry.active);
-  const brandName = bsConfig?.homeMenuDisplayName?.trim() || DEFAULT_BRAND_NAME;
+  // Keep the slot empty until the workbench config arrives; rendering the default
+  // first makes "BISHENG" flash before the configured brand name.
+  const brandName = bsConfig ? bsConfig.homeMenuDisplayName?.trim() || DEFAULT_BRAND_NAME : '';
   const logoSrc = bsConfig?.sidebarIcon?.image ? __APP_ENV__.BASE_URL + bsConfig.sidebarIcon.image : '';
 
   // A granted 首页 starts a fresh chat; without the grant the link target is the
@@ -114,8 +116,9 @@ export function WorkbenchSidebar({ hidden = false, mobile = false, open = false,
   const brand = (
     <>
       {logoSrc ? <img src={logoSrc} className="workbench-sidebar-logo size-6 shrink-0 object-contain" alt="" /> : null}
-      <span className="workbench-sidebar-brand truncate text-h4 font-semibold text-text-1">{brandName}</span>
-    </>
+      {brandName ? (
+        <span className="workbench-sidebar-brand truncate text-h4 font-semibold text-text-1">{brandName}</span>
+      ) : null}    </>
   );
 
   const sidebar = (

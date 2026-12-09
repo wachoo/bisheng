@@ -32,6 +32,11 @@ def retry_approval_outbox(outbox_id: int) -> bool:
 
 
 async def _execute_approval_outbox_async(outbox_id: int) -> bool:
+    from bisheng.approval.application.remote_dify import execute_remote_dify_outbox
+
+    remote_result = await execute_remote_dify_outbox(outbox_id)
+    if remote_result is not None:
+        return remote_result
     outbox = await ApprovalInstanceRepository.get_outbox(outbox_id)
     if outbox is None:
         raise ValueError(f"approval outbox not found: {outbox_id}")
@@ -52,6 +57,11 @@ async def _execute_approval_outbox_async(outbox_id: int) -> bool:
 
 
 async def _retry_approval_outbox_async(outbox_id: int) -> bool:
+    from bisheng.approval.application.remote_dify import execute_remote_dify_outbox
+
+    remote_result = await execute_remote_dify_outbox(outbox_id)
+    if remote_result is not None:
+        return remote_result
     outbox = await ApprovalInstanceRepository.get_outbox(outbox_id)
     if outbox is None:
         raise ValueError(f"approval outbox not found: {outbox_id}")
@@ -91,3 +101,22 @@ def _build_outbox_executor(*, handler, instance_id: int):
             return False, str(exc)
 
     return _executor
+
+
+@bisheng_celery.task(
+    name="bisheng.worker.approval.tasks.dispatch_pending_remote_dify_outboxes",
+)
+def dispatch_pending_remote_dify_outboxes() -> int:
+    return run_async_task(_dispatch_pending_remote_dify_outboxes_async)
+
+
+async def _dispatch_pending_remote_dify_outboxes_async() -> int:
+    from bisheng.approval.application.remote_dify import (
+        dispatch_remote_dify_outbox,
+        remote_dify_outboxes_for_redelivery,
+    )
+
+    outbox_ids = await remote_dify_outboxes_for_redelivery()
+    for outbox_id in outbox_ids:
+        await dispatch_remote_dify_outbox(outbox_id)
+    return len(outbox_ids)

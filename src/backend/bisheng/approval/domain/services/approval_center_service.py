@@ -467,6 +467,20 @@ class ApprovalCenterService:
             raise ValueError(f"instance not found: {instance_id}")
         if instance.applicant_user_id != operator_user_id:
             raise PermissionError("only applicant can withdraw")
+        from bisheng.approval.application.remote_dify import is_remote_dify_approval, withdraw_remote_dify_approval
+
+        if is_remote_dify_approval(instance):
+            from bisheng.core.context.tenant import get_current_tenant_id
+
+            return await withdraw_remote_dify_approval(
+                instance_id=instance.id,
+                tenant_id=get_current_tenant_id() or instance.tenant_id,
+                app_id=instance.business_resource_id,
+                operator_user_id=operator_user_id,
+                operator_user_name=operator_user_name,
+                reason=reason,
+                ip_address=ip_address,
+            )
         # Only an in-flight request can be withdrawn. Without this the applicant
         # could re-withdraw an already approved / rejected / cancelled instance
         # by replaying the API call, and every replay re-fires ``on_withdrawn``:
@@ -644,6 +658,15 @@ class ApprovalCenterService:
             )
         if instance is None:
             return None
+        from bisheng.approval.application.remote_dify import cancel_remote_dify_by_business, is_remote_dify_approval
+
+        if is_remote_dify_approval(instance):
+            return await cancel_remote_dify_by_business(
+                instance,
+                operator_user_id=operator_user_id,
+                operator_user_name=operator_user_name,
+                reason=reason,
+            )
         if instance.status in (
             ApprovalInstanceStatus.CANCELLED,
             ApprovalInstanceStatus.REJECTED,
@@ -965,7 +988,53 @@ class ApprovalCenterService:
             raise ApprovalRequestNotFoundError()
         if instance.tenant_id != operator_tenant_id:
             raise ApprovalRequestPermissionDeniedError()
-        if not operator_is_admin and task.approver_user_id != operator_user_id:
+        from bisheng.approval.application.remote_dify import is_remote_dify_approval
+        from bisheng.approval.domain.repositories.approval_transaction import ApprovalTransaction
+
+        is_remote = is_remote_dify_approval(instance)
+        if is_remote:
+            # A session-bound repository (the API's decision transaction or the
+            # legacy ApprovalTransaction) already holds the row lock; opening a
+            # second session here would self-deadlock. Only a stateless
+            # repository needs the dedicated transaction.
+            if getattr(self.instance_repository, "session", None) is None:
+                from bisheng.core.context.tenant import tenant_execution_scope
+                from bisheng.core.database import get_async_db_session
+
+                with tenant_execution_scope(instance.tenant_id):
+                    effects = []
+                    async with get_async_db_session() as session, session.begin():
+                        repository = ApprovalTransaction(session)
+                        await repository.get_instance(instance.id)
+                        # The locked body already runs inside this transaction, so
+                        # it must not re-enter decide_task's transaction wrapper.
+                        service = self.__class__(instance_repository=repository)
+                        service._decision_effects = effects
+                        await service._decide_task_locked(
+                            task_id=task_id,
+                            action=action,
+                            operator_user_id=operator_user_id,
+                            operator_user_name=operator_user_name,
+                            operator_tenant_id=operator_tenant_id,
+                            operator_is_admin=operator_is_admin,
+                            comment=comment,
+                            ip_address=ip_address,
+                        )
+                    await repository.notify_committed()
+                    for callback, args, kwargs in effects:
+                        result = callback(*args, **kwargs)
+                        if hasattr(result, "__await__"):
+                            await result
+                return
+            if (
+                action not in {"approve", "reject"}
+                or instance.status != ApprovalInstanceStatus.PENDING
+                or task.tenant_id != instance.tenant_id
+                or instance.flow_version_id != task.flow_version_id
+                or instance.current_node_name != task.node_name
+            ):
+                raise ApprovalRequestAlreadyProcessedError()
+        if (is_remote or not operator_is_admin) and task.approver_user_id != operator_user_id:
             raise ApprovalRequestPermissionDeniedError()
         if task.status != ApprovalTaskStatus.PENDING or instance.status != ApprovalInstanceStatus.PENDING:
             raise ApprovalRequestAlreadyProcessedError()
@@ -976,7 +1045,7 @@ class ApprovalCenterService:
             from bisheng.approval.domain.services.approval_runtime_handler_factory import eligible_scenario_candidates
 
             candidates = [one.approver_user_id for one in same_node_tasks if one.status == ApprovalTaskStatus.PENDING]
-            if operator_is_admin:
+            if operator_is_admin and not is_remote:
                 candidates.append(operator_user_id)
             allowed = await eligible_scenario_candidates(instance, candidates)
             if operator_user_id not in allowed:
@@ -1034,6 +1103,11 @@ class ApprovalCenterService:
                 scenario_code=instance.scenario_code,
                 reason=comment,
             )
+            if is_remote_dify_approval(instance):
+                from bisheng.approval.application.remote_dify import finish_remote_dify_approval
+
+                await finish_remote_dify_approval(self.instance_repository, instance, "rejected")
+                return
             try:
                 from bisheng.approval.domain.services.approval_runtime_handler_factory import build_runtime_handler
 
@@ -1144,7 +1218,12 @@ class ApprovalCenterService:
                     payload_snapshot=instance.payload_snapshot,
                 )
             )
-            await self._decision_effect(self.__class__._dispatch_outbox, outbox.id)
+            from bisheng.approval.application.remote_dify import dispatch_remote_dify_outbox, is_remote_dify_approval
+
+            await self._decision_effect(
+                dispatch_remote_dify_outbox if is_remote_dify_approval(instance) else self.__class__._dispatch_outbox,
+                outbox.id,
+            )
             await self._decision_effect(
                 self.__class__._send_approval_notify,
                 sender=operator_user_id,
@@ -1164,6 +1243,10 @@ class ApprovalCenterService:
         try:
             handler = await build_runtime_handler(instance.handler_key or instance.scenario_code)
         except KeyError:
+            from bisheng.approval.application.remote_dify import is_remote_dify_approval
+
+            if is_remote_dify_approval(instance):
+                raise
             import logging
 
             logging.getLogger(__name__).error(
@@ -1183,7 +1266,12 @@ class ApprovalCenterService:
                     payload_snapshot=instance.payload_snapshot,
                 )
             )
-            await self._decision_effect(self.__class__._dispatch_outbox, outbox.id)
+            from bisheng.approval.application.remote_dify import dispatch_remote_dify_outbox, is_remote_dify_approval
+
+            await self._decision_effect(
+                dispatch_remote_dify_outbox if is_remote_dify_approval(instance) else self.__class__._dispatch_outbox,
+                outbox.id,
+            )
             await self._decision_effect(
                 self.__class__._send_approval_notify,
                 sender=operator_user_id,
@@ -1279,6 +1367,24 @@ class ApprovalCenterService:
                 scenario_code=instance.scenario_code,
                 task_id=task.id,
             )
+
+    async def _emit(self, callback, **kwargs):
+        from bisheng.approval.domain.repositories.approval_transaction import ApprovalTransaction
+
+        if isinstance(self.instance_repository, ApprovalTransaction):
+            self.instance_repository.defer(callback, **kwargs)
+        else:
+            await callback(**kwargs)
+
+    def _dispatch_after_approval(self, outbox_id):
+        from bisheng.approval.domain.repositories.approval_transaction import ApprovalTransaction
+
+        if isinstance(self.instance_repository, ApprovalTransaction):
+            from bisheng.approval.application.remote_dify import dispatch_remote_dify_outbox
+
+            self.instance_repository.defer(dispatch_remote_dify_outbox, outbox_id)
+        else:
+            self.__class__._dispatch_outbox(outbox_id)
 
     @staticmethod
     async def _send_approval_notify(

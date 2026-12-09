@@ -17,6 +17,7 @@ export function useBuildAppActions() {
   const assistant = useLazyResourceActions("assistant", APP_ACTIONS);
   const app = useLazyResourceActions("app", APP_ACTIONS);
   const bucket = (item: AppActionTarget) => item.flow_type === AppNumType.HOSTED_APP
+    || item.flow_type === AppNumType.REMOTE_DIFY
     ? app : item.flow_type === AppNumType.ASSISTANT ? assistant : workflow;
   const load = async (item: AppActionTarget) => {
     const result = await bucket(item).load(String(item.id));

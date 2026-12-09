@@ -105,6 +105,7 @@ def get_env():
     # /apps/* entry has to answer "this environment has no app factory" before
     # anyone is logged in (AC-30 / AC-62).
     env["app_runtime_enabled"] = bisheng_settings.app_runtime.enabled
+    env["remote_dify_enabled"] = bool(bisheng_settings.remote_dify.sources)
     # Open API (beta2): personal-token feature switch + management-UI tab gate.
     # Four sibling switches on purpose — each gates a different surface.
     env["personal_token_enabled"] = bool(bisheng_settings.open_api.pat_enabled)

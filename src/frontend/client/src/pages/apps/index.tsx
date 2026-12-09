@@ -7,6 +7,7 @@ export function AppCenter() {
   const menuNames = useWorkbenchMenuNames();
   const isMobileLayout = usePrefersMobileLayout();
 
+
   return (
     <section className={cn(MODULE_HOME_FRAME, 'flex-1', isMobileLayout && 'px-4 pb-5 pt-3')}>
       {!isMobileLayout && <ModuleHomeHeader title={menuNames.apps} />}

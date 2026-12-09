@@ -64,6 +64,27 @@ function buildDetail(
 }
 
 describe("AppPublishDetailPanel", () => {
+  it('shows the remote review addresses without opening a hosted release review', () => {
+    render(
+      <AppPublishDetailPanel
+        detail={buildDetail({
+          release_target: 'remote_dify',
+          remote_dify_review: {
+            submitted_url: 'https://dify.example/chat/proposed',
+            previous_url: 'https://dify.example/chat/current',
+          },
+        })}
+        scope="task"
+        localize={localize}
+        onOpenReview={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('apps.remote_dify.submitted_url')).toBeInTheDocument();
+    expect(screen.getByText('https://dify.example/chat/proposed')).toBeInTheDocument();
+    expect(screen.getByText('apps.remote_dify.previous_url')).toBeInTheDocument();
+    expect(screen.getByText('https://dify.example/chat/current')).toBeInTheDocument();
+    expect(screen.queryByTestId('app-publish-open-review')).not.toBeInTheDocument();
+  });
   it.each(["task", "instance"] as const)(
     "shows frozen plain-text release notes for %s",
     (scope) => {

@@ -166,11 +166,21 @@ export default function CardComponent<T>({
     : undefined
 
   // 新建小卡片（sheet）
-  if (!id && type === 'sheet') return <Card className="group w-[320px] cursor-pointer border-dashed border-[#BEC6D6] transition hover:border-primary hover:shadow-none bg-background-new" onClick={onClick}>
+  if (!id && type === 'sheet') return <Card
+    className="group w-[320px] cursor-pointer border-dashed border-[#BEC6D6] transition hover:border-primary hover:shadow-none bg-background-new focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+    role="button"
+    tabIndex={0}
+    onClick={onClick}
+    onKeyDown={(event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      onClick?.();
+    }}
+  >
     <CardHeader>
       <CardTitle>
         <div className="flex gap-2 items-center">
-          <div className="justify-between"><Outlined.Plus className="group-hover:text-primary transition-none" /></div>
+          <div className="justify-between">{logo || <Outlined.Plus className="group-hover:text-primary transition-none" />}</div>
           <span>{title}</span>
         </div>
       </CardTitle>

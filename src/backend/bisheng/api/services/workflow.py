@@ -73,7 +73,8 @@ SQUARE_APP_STATES: frozenset[str] = frozenset({"online", "stopped"})
 #: so such a card opens a blank screen — and no acceptance criterion covers that
 #: path, so nothing else would catch it. Not a side effect of the legality
 #: filter: these lists ask for ``visible``, which is legal for ``app``.
-CHAT_ENTRY_EXCLUDED_FLOW_TYPES: frozenset[int] = frozenset({FlowType.HOSTED_APP.value})
+APP_RESOURCE_FLOW_TYPES = frozenset({FlowType.HOSTED_APP.value, FlowType.REMOTE_DIFY.value})
+CHAT_ENTRY_EXCLUDED_FLOW_TYPES = APP_RESOURCE_FLOW_TYPES
 
 # F048 visible-first: upper bound on the number of visible app ids OpenFGA may
 # return per enabled resource type (workflow / assistant / hosted app). Matches
@@ -106,7 +107,7 @@ class WorkflowResourceAuthorizationPort:
 
 
 class WorkFlowService(BaseService):
-    SUPPORTED_APP_TYPES = {FlowType.WORKFLOW.value, FlowType.ASSISTANT.value, FlowType.HOSTED_APP.value}
+    SUPPORTED_APP_TYPES = {FlowType.WORKFLOW.value, FlowType.ASSISTANT.value, *APP_RESOURCE_FLOW_TYPES}
     #: Types that only exist where the app-factory runtime layer is deployed.
     #: Kept apart from SUPPORTED_APP_TYPES so the switch subtracts rather than
     #: the set being rebuilt in two places (F054 design K12).
@@ -115,6 +116,7 @@ class WorkFlowService(BaseService):
         FlowType.WORKFLOW.value: "workflow",
         FlowType.ASSISTANT.value: "assistant",
         FlowType.HOSTED_APP.value: "app",
+        FlowType.REMOTE_DIFY.value: "app",
     }
 
     @classmethod
@@ -139,7 +141,7 @@ class WorkFlowService(BaseService):
         result once a tag is selected — the filter box works, the list is blank.
         """
         types = [ResourceTypeEnum.WORK_FLOW, ResourceTypeEnum.ASSISTANT]
-        if FlowType.HOSTED_APP.value in cls.enabled_app_types():
+        if APP_RESOURCE_FLOW_TYPES & cls.enabled_app_types():
             types.append(ResourceTypeEnum.HOSTED_APP)
         return types
 
@@ -203,12 +205,12 @@ class WorkFlowService(BaseService):
         # Add additional information (F008: removed group_ids, AC-08)
         for one in data:
             one["user_name"] = user_dict.get(one["user_id"], one["user_id"])
-            if int(one.get("flow_type") or 0) == FlowType.HOSTED_APP.value:
+            if int(one.get("flow_type") or 0) in APP_RESOURCE_FLOW_TYPES:
                 # Owner activity is informational; exact actions decide management.
                 one["owner_active"] = owner_activity.get(one["user_id"], False)
             one["write"] = (
                 "edit" in one.get("allowed_actions", ())
-                if int(one.get("flow_type") or 0) == FlowType.HOSTED_APP.value and managed
+                if int(one.get("flow_type") or 0) in APP_RESOURCE_FLOW_TYPES and managed
                 else managed or str(one["id"]) in writeable_ids
             )
             one["version_list"] = flow_versions.get(one["id"], [])
@@ -356,6 +358,7 @@ class WorkFlowService(BaseService):
             search_description=search_description,
             cursor=cursor,
             app_state=app_state,
+            enabled_flow_types=cls.enabled_app_types(),
         )
         logger.info(
             "[perf][workflow.list.dao] user_id={} flow_type={} page={} page_size={} skip_pagination={} "
@@ -432,16 +435,16 @@ class WorkFlowService(BaseService):
     async def _managed_hosted_actions(cls, user, rows):
         from bisheng.app_runtime.application.authorization import management_actions_for_ids
 
-        ids = [str(row["id"]) for row in rows if int(row.get("flow_type") or 0) == FlowType.HOSTED_APP.value]
+        ids = [str(row["id"]) for row in rows if int(row.get("flow_type") or 0) in APP_RESOURCE_FLOW_TYPES]
         actions = await management_actions_for_ids(user, ids)
         for row in rows:
-            if int(row.get("flow_type") or 0) == FlowType.HOSTED_APP.value:
+            if int(row.get("flow_type") or 0) in APP_RESOURCE_FLOW_TYPES:
                 row["allowed_actions"] = sorted(actions.get(str(row["id"]), ()))
         return actions
 
     @classmethod
     def _managed_visible(cls, item, permission_map, required_action):
-        if int(item.get("flow_type") or 0) == FlowType.HOSTED_APP.value:
+        if int(item.get("flow_type") or 0) in APP_RESOURCE_FLOW_TYPES:
             return bool(set(item.get("allowed_actions", ())) - {"visible"})
         return required_action in permission_map.get(str(item.get("id")), frozenset())
 
@@ -498,6 +501,8 @@ class WorkFlowService(BaseService):
                 search_description=search_description,
                 cursor=batch_cursor,
                 app_state=app_state,
+                enabled_flow_types=cls.enabled_app_types(),
+                remote_app_tenant_id=None if managed else user.tenant_id,
             )
             logger.info(
                 "[perf][workflow.list.dao] user_id={} flow_type={} batch_size={} rows={} db_has_more={} took_ms={:.2f}",
@@ -522,13 +527,13 @@ class WorkFlowService(BaseService):
                     one
                     for one in batch
                     if not managed
-                    or int(one.get("flow_type") or 0) != FlowType.HOSTED_APP.value
+                    or int(one.get("flow_type") or 0) not in APP_RESOURCE_FLOW_TYPES
                     or bool(set(one.get("allowed_actions", ())) - {"visible"})
                 ]
                 writeable_ids |= {
                     str(one.get("id"))
                     for one in kept
-                    if int(one.get("flow_type") or 0) != FlowType.HOSTED_APP.value
+                    if int(one.get("flow_type") or 0) not in APP_RESOURCE_FLOW_TYPES
                     or "edit" in one.get("allowed_actions", ())
                 }
             else:
@@ -678,6 +683,8 @@ class WorkFlowService(BaseService):
                 status_exempt_flow_types=status_exempt_flow_types,
                 app_state_in=app_state_in,
                 app_type_ids=app_type_ids,
+                enabled_flow_types=cls.enabled_app_types(),
+                remote_app_tenant_id=user.tenant_id,
             )
             db_elapsed_ms += (perf_counter() - db_started) * 1000
             batches += 1
@@ -793,7 +800,7 @@ class WorkFlowService(BaseService):
                 resource_types.append(ResourceTypeEnum.WORK_FLOW)
             if flow_type in (None, FlowType.ASSISTANT.value):
                 resource_types.append(ResourceTypeEnum.ASSISTANT)
-            if flow_type in (None, FlowType.HOSTED_APP.value) and ResourceTypeEnum.HOSTED_APP in (
+            if (flow_type is None or flow_type in APP_RESOURCE_FLOW_TYPES) and ResourceTypeEnum.HOSTED_APP in (
                 cls._tag_resource_types()
             ):
                 resource_types.append(ResourceTypeEnum.HOSTED_APP)

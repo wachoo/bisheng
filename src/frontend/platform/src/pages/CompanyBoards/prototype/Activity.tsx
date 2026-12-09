@@ -3,7 +3,7 @@ import { StateView } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
 import "./leaderViews.css";
 import Directory from "./ActivityDirectory";
-import type { AssetKind, BoardOverview } from "@/controllers/API/companyBoards";
+import { isExecutionApplicable, type AssetKind, type BoardOverview } from "@/controllers/API/companyBoards";
 import type { TrendPeriod } from "@/controllers/API/activityTrends";
 import {
   aggregation,
@@ -110,7 +110,7 @@ function WorkerTable({
     [page, setPage] = useState(1);
   const departments = new Map(data.departments.map((d) => [d.id, d.name]));
   const entries = data.assets
-    .filter((a) => a.kind === "employee")
+    .filter((a) => a.kind === "employee" && isExecutionApplicable(a))
     .map((a) => {
       const m = aggregation(point, a.id);
       const attempts = (m.success || 0) + (m.failed || 0);
@@ -618,7 +618,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
         nav={nav}
       />
     );
-  const assets = data.assets;
+  const assets = data.assets.filter(isExecutionApplicable);
   const group = aggregation(point, undefined, dept);
   const rows = assets
     .filter((a) => (kind === "all" || a.kind === kind) && (topic === "all" || releaseOwners.get(a.id)?.has(topic)))

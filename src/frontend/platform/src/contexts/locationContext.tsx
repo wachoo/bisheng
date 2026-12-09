@@ -100,6 +100,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           // and the `apps/*` guide copy. Deployment-level, not a tenant
           // preference — it only changes when config.yaml changes.
           appRuntimeEnabled: !!res.app_runtime_enabled,
+          remoteDifyEnabled: !!res.remote_dify_enabled,
           // F053: personal access tokens (user-side) and the service-account /
           // personal-token management tabs on the system page.
           personalTokenEnabled: !!res.personal_token_enabled,

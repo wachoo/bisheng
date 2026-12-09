@@ -55,9 +55,9 @@ export default function LabelSelect({ labels, all, children, resource, onUpdate 
     }
 
     // flow_type -> ResourceTypeEnum. 5 (assistant) -> 3, 1 (legacy skill) -> 2,
-    // 35 (F054 hosted application) -> 10, everything else (10 = workflow) -> 5.
+    // Hosted (35) and remote Dify (40) use the application resource type (10).
     const resourceTypeOf = (flowType) =>
-        flowType === 5 ? 3 : flowType === 1 ? 2 : flowType === 35 ? 10 : 5
+        flowType === 5 ? 3 : flowType === 1 ? 2 : [35, 40].includes(flowType) ? 10 : 5
 
     const handleChecked = (id) => {
         const type = resourceTypeOf(resource.type)

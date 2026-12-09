@@ -54,7 +54,7 @@ bs_client:
   enabled: true
 #   client_id: "dsh-desktop"  # 固定协议值
 #   contract_version: "0.5.0"  # 固定协议值
-  platform_public_url: null  # 可选固定 HTTP(S) origin，不带路径
+  platform_public_url: !env ${BS_DSH_PLATFORM_PUBLIC_URL}  # 可选固定 HTTP(S) origin，不带路径；HTTPS 反代部署必须配置，否则登录 CSRF 校验失败
   trusted_proxy_hosts: [frontend, gateway]  # 只信任本部署代理的公开协议
 #   web_session_cookie_name: "access_token_cookie"  # 桌面浏览器登录 Cookie 名
 #   gateway_internal_url: null  # 已弃用；原生会话不再访问此地址

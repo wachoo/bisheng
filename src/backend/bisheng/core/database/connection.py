@@ -130,6 +130,15 @@ class DatabaseConnectionManager:
             if "connect_args" not in config:
                 config["connect_args"] = {}
             config["connect_args"]["charset"] = "utf8mb4"
+            # ``charset`` makes PyMySQL/aiomysql issue a bare ``SET NAMES
+            # utf8mb4`` after connecting, which resets collation_connection to
+            # utf8mb4's server default (utf8mb4_0900_ai_ci on stock MySQL 8)
+            # and overrides my.cnf's init_connect. Joins between a plain
+            # ``CAST(... AS CHAR)`` and a VARCHAR column then fail with 1267
+            # Illegal mix of collations, because every table is
+            # utf8mb4_unicode_ci. init_command runs after the driver's SET
+            # NAMES, so this pins the connection collation to the schema's.
+            config["connect_args"]["init_command"] = "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci"
 
         return config
 

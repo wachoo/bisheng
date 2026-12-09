@@ -1,12 +1,44 @@
 // @ts-strict-ignore
 "use client"
 
+import type { EChartsOption } from "echarts"
 import { Copy } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "~/components/ui"
 import { copyText } from "~/utils"
 import { loadScript } from "./Mermaid"
 import { useLocalize, useScrollRevealRef } from "~/hooks"
+
+const TITLED_TREE_TOP = 80
+
+function withTreeRenderingDefaults(option: EChartsOption): EChartsOption {
+    if (!option?.series) return option
+    const series = Array.isArray(option.series) ? option.series : [option.series]
+    if (!series.some(item => item?.type === "tree")) return option
+
+    const titles = Array.isArray(option.title) ? option.title : [option.title]
+    const hasTopTitle = titles.some(title => title && title.show !== false &&
+        (title.text || title.subtext) &&
+        (title.top == null || title.top === "top") && title.bottom == null)
+    const adjustedSeries = series.map(item => {
+        if (item?.type !== "tree") return item
+
+        const usesDefaultTreeBounds = item.layout !== "radial" &&
+            (item.coordinateSystem == null || item.coordinateSystem === "none") &&
+            item.top == null && item.bottom == null && item.height == null
+        const usesDefaultAnimation = item.animation == null && option.animation == null &&
+            item.animationDuration == null && option.animationDuration == null &&
+            item.animationDurationUpdate == null && option.animationDurationUpdate == null
+        return {
+            ...item,
+            // ECharts animates new nodes from their parent's position using its update transition.
+            ...(usesDefaultAnimation ? { animation: false } : {}),
+            ...(hasTopTitle && usesDefaultTreeBounds ? { top: TITLED_TREE_TOP } : {}),
+        }
+    })
+
+    return { ...option, series: Array.isArray(option.series) ? adjustedSeries : adjustedSeries[0] }
+}
 
 export default function ECharts({ option }: { option: string }) {
     const [mode, setMode] = useState<"chart" | "code">("chart")
@@ -47,7 +79,8 @@ export default function ECharts({ option }: { option: string }) {
                     chartRef.current = echartsLib.init(domRef.current)
                     const getOption = new Function("myChart", "echarts", `return ${option.trim()}`)
                     try {
-                        chartRef.current.setOption(getOption(chartRef.current, echartsLib))
+                        const chartOption = getOption(chartRef.current, echartsLib)
+                        chartRef.current.setOption(withTreeRenderingDefaults(chartOption))
                     } catch (e) {
                         console.error("[v0] ECharts option error:", e)
                     }

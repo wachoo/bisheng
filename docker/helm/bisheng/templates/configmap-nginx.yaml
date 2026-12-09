@@ -10,6 +10,20 @@ data:
       default upgrade;
       '' close;
     }
+    map $host $bs_configured_frame_policy {
+      include /etc/nginx/bisheng-remote-dify/*.map;
+    }
+    map $bs_forwarded_host $bs_forwarded_frame_host {
+      ~^(?<f124_forwarded_host>\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::[0-9]+)?$ $f124_forwarded_host;
+      default $host;
+    }
+    map $bs_forwarded_frame_host $bs_forwarded_frame_policy {
+      include /etc/nginx/bisheng-remote-dify/*.map;
+    }
+    map $bs_configured_frame_policy $bs_remote_dify_frame_policy {
+      "" "frame-src 'none'";
+      default $bs_configured_frame_policy;
+    }
     map $http_x_forwarded_proto $bs_forwarded_proto {
       default $http_x_forwarded_proto;
       "" $scheme;
@@ -37,7 +51,18 @@ data:
       location /workspace/ {
         alias /usr/share/nginx/html/client/;
         index index.html index.htm;
+        location = /workspace/index.html {
+          add_header Cache-Control "no-store" always;
+        }
         try_files $uri $uri/ /workspace/index.html;
+      }
+
+      location = /workspace/remote-dify-frame.html {
+        alias /usr/share/nginx/html/client/remote-dify-frame.html;
+        add_header Content-Security-Policy "frame-ancestors 'self'; script-src 'self'; base-uri 'none'" always;
+        add_header Content-Security-Policy $bs_remote_dify_frame_policy always;
+        add_header Content-Security-Policy $bs_forwarded_frame_policy always;
+        add_header Cache-Control "no-store" always;
       }
 
       location ~ ^(/workspace)?/api(/|$) {
@@ -80,7 +105,18 @@ data:
       location /workspace/ {
         alias /usr/share/nginx/html/client/;
         index index.html index.htm;
+        location = /workspace/index.html {
+          add_header Cache-Control "no-store" always;
+        }
         try_files $uri $uri/ /workspace/index.html;
+      }
+
+      location = /workspace/remote-dify-frame.html {
+        alias /usr/share/nginx/html/client/remote-dify-frame.html;
+        add_header Content-Security-Policy "frame-ancestors 'self'; script-src 'self'; base-uri 'none'" always;
+        add_header Content-Security-Policy $bs_remote_dify_frame_policy always;
+        add_header Content-Security-Policy $bs_forwarded_frame_policy always;
+        add_header Cache-Control "no-store" always;
       }
 
       location ~ ^(/workspace)?/api(/|$) {

@@ -408,7 +408,7 @@ export function getVariablesApi(params) {
     });
 }
 export async function getFrequently(page, limit) {
-    return await request.get('/api/v1/workstation/app/used', {
+    return await request.get('/api/v1/workbench/apps/used', {
         params: {
             page,
             limit
@@ -435,7 +435,7 @@ export async function recordUsedAppApi(flowId: string) {
 /** F027 cursor waterfall. Pass the previous response's `nextCursor` to load more;
  * omit for the first page. Returns { list, hasMore, nextCursor }. */
 export async function getUncategorized(cursor: string | null = null, pageSize: number = 8, keyword?: string) {
-    const res = await request.get('/api/v1/workstation/app/uncategorized', {
+    const res = await request.get('/api/v1/workbench/apps/uncategorized', {
         params: {
             cursor: cursor || undefined,
             limit: pageSize,
@@ -481,7 +481,7 @@ export const getChatOnlineApi = async (
         params.tag_id = tag_id
     }
 
-    const res = await request.get(`/api/v1/chat/online`, { params }) as {
+    const res = await request.get(`/api/v1/workbench/apps/online`, { params }) as {
         data?: { data?: unknown[]; has_more?: boolean; next_cursor?: string | null }
     }
     const env = res?.data || {}
@@ -522,7 +522,7 @@ export async function getAllAccessibleAppsApi(params: {
     cursor?: string | null;
     limit?: number;
 }) {
-    const res = await request.get('/api/v1/chat/online', {
+    const res = await request.get('/api/v1/workbench/apps/online', {
         params: {
             keyword: params.keyword || undefined,
             cursor: params.cursor || undefined,

@@ -9,6 +9,7 @@ import { matchPath, Navigate, NavLink, useLocation, useOutlet } from "react-rout
 import { useRecoilState } from "recoil";
 import { usePrefersMobileLayout, useScrollRevealRef } from "~/hooks";
 import { bishengConfState } from "~/pages/appChat/store/atoms";
+import { REMOTE_DIFY_ROUTE } from "~/pages/apps/remoteDifyPaths";
 import { useGetBsConfig } from "~/hooks/queries/data-provider";
 import { skillCenterPath } from "~/components/Skills/types";
 import { useAuthContext, useLocalize, useWorkbenchMenuNames } from "~/hooks";
@@ -228,6 +229,7 @@ export default function MainLayout() {
     pathForMatch = pathForMatch.slice(appBase.length) || "/";
   }
   const isAppsExploreRoute = Boolean(matchPath({ path: "/apps/explore", end: true }, pathForMatch));
+  const isRemoteDifyRoute = Boolean(matchPath({ path: `/${REMOTE_DIFY_ROUTE}`, end: true }, pathForMatch));
   const isAppChatRoute = /^\/app(\/|$)/.test(pathname);
   const isChannelRoute = /^\/channel(\/|$)/.test(pathname);
   const isSettingsRoute = /^\/settings(\/|$)/.test(pathname);
@@ -255,7 +257,7 @@ export default function MainLayout() {
   const isQueryDrivenRoute = isSkillsRoute || isSquareRoute || isCapabilitiesRoute;
   // Knowledge, channel pages and app conversations use the active router context,
   // including the selected list tab and the current detail route.
-  const isLiveRoute = isQueryDrivenRoute || isKnowledgeRoute || isChannelRoute || isAppChatRoute;
+  const isLiveRoute = isQueryDrivenRoute || isKnowledgeRoute || isChannelRoute || isAppChatRoute || isRemoteDifyRoute;
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [systemMenuOpen, setSystemMenuOpen] = useRecoilState(store.mobileSystemMenuOpenState);
   // 移动端：所有主功能页(应用会话 / apps / channel / knowledge / 主站会话 / 无权限占位页)都隐藏
@@ -367,7 +369,7 @@ export default function MainLayout() {
   if (/^\/(c|linsight)(\/|$)/.test(pathname) && pathname !== "/c/skills") lastSectionPaths.home = pathname;
   else if (/^\/(apps|app)(\/|$)/.test(pathname)) {
     // 应用广场是应用中心的子页；从其它模块再点「应用」时应回到应用中心，而非恢复广场路由
-    lastSectionPaths.apps = pathname.startsWith("/apps/explore") ? "/apps" : pathname;
+    lastSectionPaths.apps = isRemoteDifyRoute || pathname.startsWith("/apps/explore") ? "/apps" : pathname;
   } else if (/^\/channel(\/|$)/.test(pathname)) lastSectionPaths.channel = pathname;
   else if (pathname.startsWith("/knowledge")) lastSectionPaths.knowledge = pathname;
 
@@ -421,7 +423,7 @@ export default function MainLayout() {
           // button brings the workbench sidebar back.
           <WorkbenchSidebar hidden={isSettingsRoute} />
         ))}
-      {showPlatformNavigation && isMobile && isAppsArea && !isAppChatRoute && mobileSidebarOpen ? (
+      {showPlatformNavigation && isMobile && isAppsArea && !isAppChatRoute && !isRemoteDifyRoute && mobileSidebarOpen ? (
         <div
           className="fixed inset-0 z-[55] flex"
           role="dialog"

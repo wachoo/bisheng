@@ -118,6 +118,17 @@ class AppPublishScenarioHandler:
         """
         payload = _payload(req)
         release_kind = str(payload.get("release_kind") or RELEASE_KIND_INITIAL)
+        if payload.get("release_target") == "remote_dify":
+            return {
+                "scenario_code": SCENARIO_CODE,
+                "release_target": "remote_dify",
+                "app_id": req.business_resource_id,
+                "app_name": req.business_name,
+                "release_id": payload.get("release_id"),
+                "release_kind": release_kind,
+                "release_kind_text": _RELEASE_KIND_TEXT.get(release_kind, release_kind),
+                "version_no": payload.get("version_no"),
+            }
         tier = payload.get("tier") if isinstance(payload.get("tier"), dict) else {}
         return {
             "scenario_code": SCENARIO_CODE,
@@ -210,6 +221,14 @@ class AppPublishScenarioHandler:
         docstring for the return-vs-raise rule; the branches below are its only
         application.
         """
+        if payload_snapshot.get("release_target") == "remote_dify":
+            from bisheng.approval.application.remote_dify import execute_remote_dify_callback
+            from bisheng.common.errcode.approval import ApprovalRequestPermissionDeniedError
+
+            if not await execute_remote_dify_callback(instance_id, payload_snapshot):
+                raise ApprovalRequestPermissionDeniedError()
+            return {"release_id": payload_snapshot.get("release_id")}
+
         from bisheng.app_publish.domain.services.publish_online_service import PublishOnlineService
 
         return await PublishOnlineService.bring_online(instance_id, payload_snapshot)
@@ -221,12 +240,16 @@ class AppPublishScenarioHandler:
         draft, an iteration keeps running its current version. That falls out
         for free because a rejected release never wrote ``pending_version_id``.
         """
+        if payload_snapshot.get("release_target") == "remote_dify":
+            return
         from bisheng.app_publish.domain.services.publish_terminal_service import PublishTerminalService
 
         await PublishTerminalService.on_rejected(payload_snapshot, reason=reason)
 
     async def on_withdrawn(self, instance_id: int, payload_snapshot: dict, reason: str | None) -> None:
         """Withdrawn by the owner. Notification of the approvers is the engine's job, not ours."""
+        if payload_snapshot.get("release_target") == "remote_dify":
+            return
         from bisheng.app_publish.domain.services.publish_terminal_service import PublishTerminalService
 
         await PublishTerminalService.on_withdrawn(payload_snapshot, reason=reason)
@@ -238,9 +261,28 @@ class AppPublishScenarioHandler:
         version list, so there is nothing for a fifth terminal value to be read
         from (design D6).
         """
+        if payload_snapshot.get("release_target") == "remote_dify":
+            return
         from bisheng.app_publish.domain.services.publish_terminal_service import PublishTerminalService
 
         await PublishTerminalService.on_cancelled(payload_snapshot, reason=reason)
+
+    async def read_remote_dify_review(self, instance):
+        from bisheng.app_publish.domain.services.remote_dify_publish_service import RemoteDifyPublishService
+
+        return await RemoteDifyPublishService.read_review(instance)
+
+    async def apply_remote_dify(self, session, instance) -> None:
+        from bisheng.app_publish.domain.services.remote_dify_publish_service import RemoteDifyPublishService
+
+        await RemoteDifyPublishService.apply_approval(session, instance)
+
+    async def finish_remote_dify(self, session, instance, outcome, *, withdrawing_user_id=None) -> None:
+        from bisheng.app_publish.domain.services.remote_dify_publish_service import RemoteDifyPublishService
+
+        await RemoteDifyPublishService.finish_without_publish(
+            session, instance, outcome, withdrawing_user_id=withdrawing_user_id
+        )
 
 
 def _payload(req) -> dict[str, Any]:

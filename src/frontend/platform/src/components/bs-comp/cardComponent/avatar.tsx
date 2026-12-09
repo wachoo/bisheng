@@ -40,7 +40,8 @@ export default function AppAvator({ id = 1, flowType = '', url = '', className =
     const flowIcons = {
         [AppNumType.ASSISTANT]: <Outlined.Application className="" />,
         [AppNumType.FLOW]: <Outlined.BlocksAndArrows className="" />,
-        [AppNumType.HOSTED_APP]: <Boxes className="size-4 text-white" />
+        [AppNumType.HOSTED_APP]: <Boxes className="size-4 text-white" />,
+        [AppNumType.REMOTE_DIFY]: <Boxes className="size-4 text-white" />
     }
 
     return <div className={cn(`size-6 min-w-6 p-0.5 rounded-sm flex justify-center items-center text-white`, color, className)}>

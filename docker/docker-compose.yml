@@ -161,6 +161,7 @@ services:
       BIAM_REDIRECT_URI: ${BIAM_REDIRECT_URI:-}
       BISHENG_GATEWAY_HMAC_SECRET: ${BISHENG_GATEWAY_HMAC_SECRET:-}
       BS_DATABASE_URL: ${BS_DATABASE_URL:?set BS_DATABASE_URL in docker/.env}
+      BS_REMOTE_DIFY_ORIGINS: ${BS_REMOTE_DIFY_ORIGINS:-}
       BS_DSH_PLATFORM_PUBLIC_URL: ${BS_DSH_PLATFORM_PUBLIC_URL:?set BS_DSH_PLATFORM_PUBLIC_URL in docker/.env}
       BS_MILVUS_CONNECTION_ARGS: '{"host":"milvus","port":"19530","user":"","password":"","secure":false}'
       BS_MILVUS_IS_PARTITION: 'true'
@@ -222,6 +223,7 @@ services:
       BISHENG_PRO: ${BISHENG_PRO:-false}
       BISHENG_GATEWAY_HMAC_SECRET: ${BISHENG_GATEWAY_HMAC_SECRET:-}
       BS_DATABASE_URL: ${BS_DATABASE_URL:?set BS_DATABASE_URL in docker/.env}
+      BS_REMOTE_DIFY_ORIGINS: ${BS_REMOTE_DIFY_ORIGINS:-}
       BS_DSH_PLATFORM_PUBLIC_URL: ${BS_DSH_PLATFORM_PUBLIC_URL:?set BS_DSH_PLATFORM_PUBLIC_URL in docker/.env}
       BS_MILVUS_CONNECTION_ARGS: '{"host":"milvus","port":"19530","user":"","password":"","secure":false}'
       BS_MILVUS_IS_PARTITION: 'true'
@@ -280,6 +282,7 @@ services:
       - "127.0.0.1:3001:3001"
     environment:
       TZ: Asia/Shanghai
+      BS_REMOTE_DIFY_ORIGINS: ${BS_REMOTE_DIFY_ORIGINS:-}
     security_opt:
       - seccomp=unconfined
     volumes:

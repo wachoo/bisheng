@@ -71,7 +71,7 @@ from bisheng.common.errcode.app_publish import (
 )
 from bisheng.common.errcode.base import BaseErrorCode
 from bisheng.core.database import get_async_db_session
-from bisheng.database.models.app import AppDao
+from bisheng.database.models.app import APP_KIND_HOSTED, AppDao
 from bisheng.database.models.app_version import TERMINAL_STATE_ONLINE
 
 #: Outcomes of one start attempt. Returned to the outbox as ``{"status": ...}``
@@ -623,7 +623,11 @@ class PublishOnlineService:
             return None
         async with get_async_db_session() as session:
             row = await AppDao.aget(session, app_id)
-        if row is None or row.state == _APP_STATE_DELETED:
+        if (
+            row is None
+            or row.state == _APP_STATE_DELETED
+            or getattr(row, "app_kind", APP_KIND_HOSTED) != APP_KIND_HOSTED
+        ):
             return None
         return row
 

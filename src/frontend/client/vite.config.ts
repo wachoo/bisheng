@@ -34,6 +34,26 @@ const APP_BASE_URL = '/workspace';
 /** Sub-path of the admin/platform app, for cross-app links and redirects. */
 const APP_ADMIN_PATH = '/admin';
 
+function serveRemoteDifyFrame(): Plugin {
+  return {
+    name: 'bisheng:remote-dify-frame',
+    apply: 'serve',
+    enforce: 'pre',
+    configureServer(server) {
+      // Serve this static HTML before the app's development HTML rewrite.
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split('?')[0] !== `${APP_BASE_URL}/remote-dify-frame.html`) {
+          next();
+          return;
+        }
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(readFileSync(path.join(__dirname, 'public/remote-dify-frame.html')));
+      });
+    },
+  };
+}
+
 const minioPathRE = /^\/(?:workspace\/)?(?:bisheng|tmp-dir)(?:\/|$)/;
 
 function minioFileProxyPlugin(minioTarget: string): Plugin {
@@ -172,6 +192,7 @@ export default defineConfig(({ command, mode }) => {
     envDir: '../',
     envPrefix: ['VITE_', 'SCRIPT_', 'DOMAIN_', 'ALLOW_'],
     plugins: [
+      serveRemoteDifyFrame(),
       minioFileProxyPlugin(minioTarget),
       react(),
       nodePolyfills(),
@@ -192,9 +213,10 @@ export default defineConfig(({ command, mode }) => {
             'assets/maskable-icon.png',
             'manifest.webmanifest',
           ],
-          globIgnores: ['images/**/*', '**/*.map', 'index.html'],
+          // The Dify wrapper must receive the gateway's current embedding policy.
+          globIgnores: ['images/**/*', '**/*.map', 'index.html', 'remote-dify-frame.html'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/oauth/],
+          navigateFallbackDenylist: [/^\/oauth/, /^\/workspace\/remote-dify-frame\.html$/],
         },
         includeAssets: [],
         // manifest: {

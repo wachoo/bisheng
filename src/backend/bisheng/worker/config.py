@@ -24,6 +24,10 @@ beat_schedule.setdefault(
     "knowledge-space-delete-recovery",
     {"task": "bisheng.worker.knowledge.space_delete.dispatch_pending_deletes", "schedule": 60.0},
 )
+beat_schedule.setdefault(
+    "remote-dify-approval-recovery",
+    {"task": "bisheng.worker.approval.tasks.dispatch_pending_remote_dify_outboxes", "schedule": 60.0},
+)
 if settings.dsh.enabled:
     beat_schedule.setdefault(
         "dsh-content-safety-projection",

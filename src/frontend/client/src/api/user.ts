@@ -1,5 +1,22 @@
 import request from "./request";
 
+export interface NicknameProfile {
+  user_id: number;
+  user_name: string;
+  external_id: string | null;
+}
+
+export async function updateNicknameApi(nickname: string): Promise<NicknameProfile> {
+  const response: unknown = await request.patch('/api/v1/user/profile/nickname', { user_name: nickname });
+  const envelope = response as { status_code?: number; data?: NicknameProfile } | null;
+  if (Number(envelope?.status_code) !== 200 || typeof envelope?.data?.user_name !== 'string' ||
+      !Number.isSafeInteger(envelope.data.user_id) || envelope.data.user_id <= 0 ||
+      (envelope.data.external_id !== null && typeof envelope.data.external_id !== 'string')) {
+    throw new Error('Invalid nickname update response');
+  }
+  return envelope.data;
+}
+
 /**
  * 修改密码（复用后端已有 /user/change_password）
  * @param oldPassword 原密码
@@ -36,6 +53,20 @@ export async function updatePasswordApi(data: {
  */
 export async function getCurrentUserApi(): Promise<any> {
   return await request.get(`/api/v1/user/current`);
+}
+
+type AccountPhoneData = { phone_number: string | null };
+
+export async function getAccountPhone(): Promise<AccountPhoneData> {
+  const response = await request.get<{ data: AccountPhoneData }>(
+    "/api/v1/user/phone", { showError: false, skip403Redirect: true }
+  );
+  return response.data;
+}
+
+export async function saveAccountPhone(phone: string): Promise<AccountPhoneData> {
+  const response = await request.put("/api/v1/user/phone", { phone_number: phone }, { showError: false, skip403Redirect: true });
+  return response.data;
 }
 
 /**
@@ -76,19 +107,13 @@ export async function saveAvatarUrlApi(avatar: string): Promise<any> {
 export async function uploadUserAvatarFileApi(file: File): Promise<{ avatar: string }> {
   const formData = new FormData();
   formData.append("file", file);
-  
-  const resp: any = await request.postMultiPart(`/api/v1/user/avatar`, formData);
-  // unify response shape:
-  // 1) { status_code, status_message, data: { avatar: "..." } }
-  // 2) { status_code, status_message, data: { data: { avatar: "..." } } } (fallback)
-  // 3) { avatar: "..." }
-  const data = resp?.data ?? resp ?? {};
-  const avatar =
-    data?.avatar ??
-    data?.data?.avatar ??
-    resp?.avatar ??
-    "";
-  return { avatar: String(avatar) };
+
+  const response = await request.postMultiPart(`/api/v1/user/avatar`, formData) as {
+    avatar?: unknown;
+    data?: { avatar?: unknown; data?: { avatar?: unknown } };
+  } | null | undefined;
+  const avatar = response?.data?.avatar ?? response?.data?.data?.avatar ?? response?.avatar;
+  return { avatar: typeof avatar === "string" ? avatar : "" };
 }
 
 /**

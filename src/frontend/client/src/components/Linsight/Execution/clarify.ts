@@ -1,6 +1,7 @@
 /**
  * Clarify (user_input) parsing and answer composition. Split out of stepUtils.ts.
  */
+import type { RunAskUserData } from '~/store/runEventTypes';
 import type { ExecStepEventData } from './execTypes';
 
 // ── clarify / user_input parsing ─────────────────────────────────────────────
@@ -20,6 +21,8 @@ export interface ClarifyQuestion {
     question: string;
     options: string[];
     multiple: boolean;
+    /** Show this question only when the earlier question `id` was answered with `option`. */
+    when?: { id: string; option: string };
 }
 
 /** Parsed clarify request; `questions` empty => fall back to a plain textarea. */
@@ -56,11 +59,15 @@ export function parseClarifyRequest(data: ExecStepEventData): ClarifyRequest {
                 options.push(o.text);
             }
         });
+        const when = args.when;
         questions.push({
             id: String(tc?.id || `q_${idx}`),
             question,
             options,
             multiple: !!(args.multiple || args.multi_select || args.type === 'multi'),
+            ...(typeof when?.id === 'string' && typeof when?.option === 'string'
+                ? { when: { id: when.id, option: when.option } }
+                : {}),
         });
     });
 
@@ -72,14 +79,35 @@ export function parseClarifyRequest(data: ExecStepEventData): ClarifyRequest {
     return { taskId: data.task_id || '', callReason, questions, raw: data };
 }
 
-/** Compose the structured answer text submitted through user-input API. */
+/**
+ * The questions the user actually gets to see, in order: a question with `when`
+ * shows only if the question it depends on was shown and its answer includes
+ * `when.option`. Skipping or hiding a question therefore hides its follow-ups too.
+ */
+export function visibleClarifyQuestions(
+    questions: ClarifyQuestion[],
+    answers: Record<string, string[]>,
+): ClarifyQuestion[] {
+    const shown = new Set<string>();
+    return questions.filter((q) => {
+        const visible = !q.when || (shown.has(q.when.id) && (answers[q.when.id] || []).includes(q.when.option));
+        if (visible) shown.add(q.id);
+        return visible;
+    });
+}
+
+/**
+ * Compose the structured answer text submitted through user-input API. Only the
+ * questions that were shown are included; the `question: answer` prefix depends
+ * on the card's total question count, so IntentRow can pair lines by question text.
+ */
 export function composeClarifyAnswer(
     questions: ClarifyQuestion[],
     answers: Record<string, string[]>,
     skippedText: string,
 ): string {
     if (!questions.length) return answers.__free__?.join('') || '';
-    return questions
+    return visibleClarifyQuestions(questions, answers)
         .map((q) => {
             const ans = answers[q.id];
             const text = ans && ans.length ? ans.join('、') : skippedText;
@@ -114,4 +142,25 @@ export function findPendingUserInput(
         );
     });
     return [...entries].reverse().find((e) => !e.is_completed) || null;
+}
+
+/**
+ * F004 (T050): map the pending question of a run (`ask_user` event, runStore)
+ * to the step shape the card parses. Pure. The unified runtime has no task id:
+ * the answer is the next message of the conversation.
+ */
+export function runQuestionToClarifyData(pending: RunAskUserData): ExecStepEventData {
+    return {
+        call_id: pending.call_id,
+        task_id: '',
+        step_type: 'call_user_input',
+        call_reason: pending.reason || '',
+        params: {
+            tool_calls: (pending.questions || []).map((q, index) => ({
+                id: q.id || `q_${index}`,
+                name: 'ask_user',
+                args: { question: q.question, options: q.options || [], multiple: !!q.multiple, when: q.when },
+            })),
+        },
+    };
 }

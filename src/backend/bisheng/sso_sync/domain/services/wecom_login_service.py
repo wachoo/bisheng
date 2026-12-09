@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlencode, urlparse, urlunparse
 
 from loguru import logger
+from redis.exceptions import RedisError
 
+from bisheng.common.errcode.base import BaseErrorCode
 from bisheng.common.errcode.sso_sync import (
     WeComSsoConfigAmbiguousError,
     WeComSsoNotConfiguredError,
@@ -54,12 +56,15 @@ from bisheng.sso_sync.domain.services.org_sync_log_writer import (
     OrgSyncLogBuffer,
     flush_log,
 )
-from bisheng.sso_sync.domain.services.wecom_login_state import WeComLoginStateStore
+from bisheng.sso_sync.domain.services.wecom_login_state import WeComLoginStateStore, WeComPhoneState
 from bisheng.sso_sync.domain.services.wecom_oauth_client import (
     WeComMember,
     WeComOAuthClient,
     build_authorize_url,
 )
+from bisheng.sso_sync.domain.services.wecom_phone_binding import bind_verified_phone
+from bisheng.user.domain.models.user import UserDao
+from bisheng.user.domain.phone import complete_mobile
 
 WECOM_PROVIDER = "wecom"
 MODE_SILENT = "silent"
@@ -68,6 +73,7 @@ MODE_QR = "qr"
 _WECOM_UA_MARK = "wxwork"
 LOGIN_PATH = "/api/v1/user/wecom/authorize"
 CALLBACK_PATH = "/api/v1/user/wecom/callback"
+PHONE_CALLBACK_PATH = "/api/v1/user/wecom/phone/callback"
 
 
 @dataclass(frozen=True)
@@ -225,6 +231,7 @@ class WeComLoginService:
         code: str,
         state: str,
         request_ip: str,
+        public_origin: str,
     ) -> tuple[str, str]:
         """Complete the login. Returns ``(return_to, access_token)``.
 
@@ -237,7 +244,8 @@ class WeComLoginService:
         config = await cls._load_config()
         client = config.client()
 
-        userid = await client.exchange_code(code)
+        identity = await client.exchange_identity(code)
+        userid = identity.userid
         member = await client.fetch_member(userid)
 
         payload = await cls._build_payload(userid, member)
@@ -265,7 +273,75 @@ class WeComLoginService:
             userid,
             result.leaf_tenant_id,
         )
-        return login_state.return_to, result.token
+        user = await UserDao.aget_user(result.user_id)
+        if user is None or user.delete or user.external_id != userid or user.source != WECOM_SOURCE:
+            raise WeComSsoUpstreamError(detail="WeCom account changed during login")
+        if complete_mobile(user.phone_number):
+            return login_state.return_to, result.token
+
+        binding = WeComPhoneState(
+            mode=login_state.mode,
+            return_to=login_state.return_to,
+            api_origin=public_origin,
+            user_id=result.user_id,
+            userid=userid,
+            config_id=config.config_id,
+            corpid=config.corpid,
+            agent_id=config.agent_id,
+        )
+        try:
+            # Only the employee's authorized detail can establish a login identity.
+            phone = await client.fetch_authorized_phone(identity) if identity.user_ticket else None
+            if phone:
+                outcome = await bind_verified_phone(binding, phone)
+                target = login_state.return_to if outcome == "done" else phone_page(binding, outcome)
+            else:
+                state = await WeComLoginStateStore.put_phone(binding, int(settings.sso_sync.wecom.state_ttl_seconds))
+                flow = "scan" if login_state.mode == MODE_QR else "consent"
+                target = phone_page(binding, flow, state=state)
+        except (RedisError, WeComSsoUpstreamError):
+            logger.warning("wecom sso: phone enrollment unavailable after login")
+            target = phone_page(binding, "unavailable")
+        return target, result.token
+
+    @staticmethod
+    def _private_authorize(binding: WeComPhoneState, state: str) -> str:
+        return build_authorize_url(
+            mode="private",
+            corpid=binding.corpid,
+            agent_id=binding.agent_id,
+            redirect_uri=binding.api_origin + PHONE_CALLBACK_PATH,
+            state=state,
+        )
+
+    @classmethod
+    async def phone_authorize(cls, state: str) -> str:
+        binding = await WeComLoginStateStore.read_phone(state, consume=False)
+        return cls._private_authorize(binding, state)
+
+    @classmethod
+    async def phone_callback(cls, *, code: str, state: str) -> str:
+        binding = await WeComLoginStateStore.read_phone(state, consume=True)
+        if not code or code == "authdeny":
+            return phone_page(binding, "cancelled", mobile_callback=True)
+        try:
+            config = await cls._load_config()
+            if (config.config_id, config.corpid, config.agent_id) != (
+                binding.config_id,
+                binding.corpid,
+                binding.agent_id,
+            ):
+                return phone_page(binding, "unavailable", mobile_callback=True)
+            client = config.client()
+            identity = await client.exchange_identity(code)
+            if identity.userid != binding.userid:
+                return phone_page(binding, "mismatch", mobile_callback=True)
+            phone = await client.fetch_authorized_phone(identity)
+            outcome = await bind_verified_phone(binding, phone) if phone else "unavailable"
+        except BaseErrorCode as exc:
+            logger.warning("wecom sso: phone consent failed code={}", exc.code)
+            outcome = "unavailable"
+        return phone_page(binding, outcome, mobile_callback=True)
 
     @classmethod
     async def _build_payload(cls, userid: str, member: WeComMember | None) -> LoginSyncRequest:
@@ -311,7 +387,6 @@ class WeComLoginService:
             user_attrs=UserAttrsDTO(
                 name=member.name,
                 email=member.email,
-                phone=member.phone,
             ),
             # The schema requires the source timestamp; a login carries no
             # upstream revision, so "now" is the honest value (the ts guard only
@@ -375,6 +450,17 @@ class WeComLoginService:
 def build_callback_url(public_origin: str) -> str:
     """Absolute WeCom redirect target; must match the WeCom app's trusted domain."""
     return f"{public_origin.rstrip('/')}{CALLBACK_PATH}"
+
+
+def phone_page(binding: WeComPhoneState, flow: str, *, state: str = "", mobile_callback: bool = False) -> str:
+    page = urlparse(binding.return_to)
+    target = urlunparse(("", "", page.path or "/", page.params, page.query, page.fragment))
+    params = {"flow": flow, "return_to": target}
+    if state:
+        params["state"] = state
+    if mobile_callback and binding.mode == MODE_QR:
+        params["desktop"] = "1"
+    return f"{page.scheme}://{page.netloc}/wecom-phone#{urlencode(params)}"
 
 
 def quote_return_to(return_to: str) -> str:

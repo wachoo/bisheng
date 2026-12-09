@@ -57,7 +57,7 @@ export async function getDepartmentPathTreeApi(
 
 export async function createDepartmentApi(
   data: DepartmentCreateForm
-): Promise<any> {
+): Promise<Pick<DepartmentDetail, "id">> {
   return await axios.post(`/api/v1/departments/`, data)
 }
 
@@ -94,12 +94,24 @@ export interface MountTenantPayload {
   // Optional: backend auto-generates ``t{dept_id}`` when omitted.
   tenant_code?: string
   tenant_name: string
+  // Root model providers to share with the new tenant. A retry sends the same list.
+  shared_server_ids?: number[]
+}
+
+export interface MountTenantResult {
+  id: number
+  tenant_code: string
+  tenant_name: string
+  parent_tenant_id: number
+  status: string
+  // System model settings slots that are still empty after the mount.
+  model_settings_pending?: Array<{ key: string; slots: string[] }>
 }
 
 export async function mountTenantApi(
   deptIdInt: number,
   data: MountTenantPayload
-): Promise<{ id: number; tenant_code: string; tenant_name: string; parent_tenant_id: number; status: string }> {
+): Promise<MountTenantResult> {
   return await axios.post(`/api/v1/departments/${deptIdInt}/mount-tenant`, data)
 }
 
@@ -133,8 +145,10 @@ export async function getDepartmentMembersApi(
     limit: number
     keyword?: string
     is_primary?: number
+    include_descendants?: boolean
+    include_archived?: boolean
   }
-): Promise<{ data: DepartmentMember[]; total: number }> {
+): Promise<{ data: DepartmentMember[]; total: number; direct_total?: number }> {
   return await axios.get(`/api/v1/departments/${depSeg(deptId)}/members`, { params })
 }
 
@@ -142,6 +156,7 @@ export async function getDepartmentMembersApi(
 export interface GlobalMemberSearchRow {
   user_id: number
   user_name: string
+  avatar?: string | null
   external_id?: string | null
   primary_department_dept_id: string
   primary_department_path: string
@@ -198,12 +213,23 @@ export type DepartmentMemberEditForm = {
     role_ids: number[]
   }
   can_change_primary: boolean
-  affiliate_rows: { dept_id: string; name: string; role_ids: number[] }[]
+  policy_editable?: boolean
+  role_apply_status?: "APPLICABLE" | "NOT_APPLICABLE_CROSS_TENANT"
+  role_binding_mode?: "PERSON_IN_HOME_TENANT"
+  affiliate_rows: { dept_id: string; name: string; role_ids: number[]; policy_editable?: boolean }[]
   assignable_roles_catalog: Record<
     string,
     { id: number; role_name: string; role_type?: string; department_id?: number | null }[]
   >
   context_role_ids: number[]
+  assigned_roles?: {
+    id: number
+    role_name: string
+    scope: "global" | "tenant" | "other_tenant"
+    department_scoped: boolean
+    assignable: boolean
+    revocable: boolean
+  }[]
   manageable_groups: { id: number; group_name: string; visibility?: string }[]
   current_group_ids: number[]
   locked_group_ids: number[]
@@ -228,6 +254,7 @@ export async function applyDepartmentMemberEditApi(
     context_role_ids?: number[] | null
     primary_role_ids?: number[] | null
     affiliate_roles?: { dept_id: string; role_ids: number[] }[] | null
+    revoke_role_ids?: number[]
   }
 ): Promise<void> {
   await axios.post(

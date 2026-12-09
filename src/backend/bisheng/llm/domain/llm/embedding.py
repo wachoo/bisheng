@@ -7,6 +7,8 @@ from langchain_core.embeddings import Embeddings
 from loguru import logger
 from pydantic import Field
 
+from bisheng.common.errcode.server import LlmModelOfflineError
+from bisheng.common.services.failure_context import failure_boundary
 from bisheng.core.ai import (
     AzureOpenAIEmbeddings,
     OllamaEmbeddings,
@@ -161,9 +163,7 @@ class BishengEmbedding(BishengBase, Embeddings):
         if model_info.model_type != LLMModelType.EMBEDDING.value:
             raise Exception(f"Support onlyEmbeddingModel of type, not supported{model_info.model_type}Type of model")
         if not ignore_online and not model_info.online:
-            raise Exception(
-                f"{server_info.name}under{model_info.model_name}The model is offline, please contact the administrator to launch the corresponding model"
-            )
+            raise LlmModelOfflineError(server_name=server_info.name, model_name=model_info.model_name)
         logger.debug(f"init_bisheng_embedding: server_id: {server_info.id}, model_id: {model_info.id}")
         self.model_info: LLMModel = model_info
         self.server_info: LLMServer = server_info
@@ -203,6 +203,7 @@ class BishengEmbedding(BishengBase, Embeddings):
         return params
 
     @wrapper_bisheng_model_limit_check
+    @failure_boundary("model_service", "embedding", "embed")
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         """embedding"""
         ret = self.embeddings.embed_documents(texts)
@@ -214,6 +215,7 @@ class BishengEmbedding(BishengBase, Embeddings):
         return ret
 
     @wrapper_bisheng_model_limit_check
+    @failure_boundary("model_service", "embedding", "embed")
     def embed_query(self, text: str) -> list[float]:
         """embedding"""
         ret = self.embeddings.embed_query(text)

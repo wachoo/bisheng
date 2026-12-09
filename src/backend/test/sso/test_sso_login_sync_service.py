@@ -92,6 +92,14 @@ def patches(monkeypatch):
     """Wire every collaborator LoginSyncService touches. The individual
     tests override the return values as needed."""
     from bisheng.sso_sync.domain.services import login_sync_service as m
+    from bisheng.user.application import policy_bindings
+
+    monkeypatch.setattr(policy_bindings, "terminate_policy_for_relocation", AsyncMock())
+    monkeypatch.setattr(policy_bindings, "verify_resolved_policy_home", AsyncMock())
+    monkeypatch.setattr(policy_bindings, "initial_account_default_binding", AsyncMock(return_value=False))
+    monkeypatch.setattr(policy_bindings, "retire_current_policy_bindings", AsyncMock())
+    monkeypatch.setattr(policy_bindings, "seed_policy_defaults", AsyncMock())
+    monkeypatch.setattr(policy_bindings, "policy_membership_ids", AsyncMock(return_value=set()))
 
     # Redis lock: default acquire=True, release no-op. The atomic SET
     # NX EX call lives on ``async_connection.set`` — simplify R1 swapped
@@ -135,9 +143,14 @@ def patches(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        m.UserDao,
-        "aupdate_user",
-        AsyncMock(return_value=None),
+        m.UserService,
+        "apersist_profile_update",
+        AsyncMock(side_effect=lambda user: user),
+    )
+    monkeypatch.setattr(
+        m.UserService,
+        "apersist_profile_update",
+        AsyncMock(side_effect=lambda user, **_kwargs: user),
     )
     monkeypatch.setattr(
         m.UserDao,
@@ -258,13 +271,12 @@ def patches(monkeypatch):
         AsyncMock(return_value=None),
     )
 
-    # JWT signer
-    monkeypatch.setattr(m, "AuthJwt", MagicMock(return_value=MagicMock()))
-    monkeypatch.setattr(
-        m.LoginUser,
-        "create_access_token",
-        MagicMock(return_value="jwt-token-xyz"),
-    )
+    # The gateway handoff now asks the platform issuer for a pending WEB
+    # credential. Identity/org policy collaborators remain unchanged.
+    from bisheng.user import platform_auth_runtime
+
+    platform_issue = AsyncMock(return_value={"access_token": "jwt-token-xyz"})
+    monkeypatch.setattr(platform_auth_runtime, "platform_auth_service", lambda: SimpleNamespace(issue=platform_issue))
 
     return SimpleNamespace(
         module=m,
@@ -275,6 +287,7 @@ def patches(monkeypatch):
         dept_execute=dept_execute,
         membership_add=membership_add,
         membership_remove=membership_remove,
+        platform_issue=platform_issue,
     )
 
 
@@ -298,6 +311,7 @@ class TestNewUserHappyPath:
         assert resp.user_id == 7
         assert resp.leaf_tenant_id == 15
         assert resp.token == "jwt-token-xyz"
+        patches.platform_issue.assert_awaited_once_with(7, 15, "bisheng-web", pending=True)
 
     async def test_sync_user_called_with_login_trigger(self, patches):
         from bisheng.sso_sync.domain.services.login_sync_service import (
@@ -641,12 +655,12 @@ class TestDepartmentAdminFgaReconcile:
             await LoginSyncService.execute(payload, request_ip="")
 
         ops = [op for call in exec_mock.await_args_list for op in call.args[0]]
-        admin_ops = [op for op in ops if op.relation == "admin"]
+        admin_ops = [op for op in ops if op.relation.relation == "admin"]
         assert len(admin_ops) == 1
         op = admin_ops[0]
-        assert op.action == "delete"
-        assert op.user == "user:7"
-        assert op.object == "department:11"
+        assert op.action == "revoke"
+        assert (op.relation.subject.subject_type, op.relation.subject.subject_id) == ("user", "7")
+        assert (op.relation.resource.resource_type, op.relation.resource.resource_id) == ("department", "11")
         adelete.assert_awaited_once_with(7, 11)
 
     async def test_manual_admin_marker_skips_fga_on_empty_leader_list(
@@ -698,7 +712,7 @@ class TestDepartmentAdminFgaReconcile:
             await LoginSyncService.execute(payload, request_ip="")
 
         ops = [op for call in exec_mock.await_args_list for op in call.args[0]]
-        assert [op for op in ops if op.relation == "admin"] == []
+        assert [op for op in ops if op.relation.relation == "admin"] == []
 
     async def test_leader_dept_grants_admin_tuple(self, patches, monkeypatch):
         from bisheng.department.domain.services import (
@@ -743,10 +757,10 @@ class TestDepartmentAdminFgaReconcile:
             await LoginSyncService.execute(payload, request_ip="")
 
         ops = [op for call in exec_mock.await_args_list for op in call.args[0]]
-        admin_ops = [op for op in ops if op.relation == "admin"]
+        admin_ops = [op for op in ops if op.relation.relation == "admin"]
         assert len(admin_ops) == 1
         op = admin_ops[0]
-        assert op.action == "write"
+        assert op.action == "grant"
         from bisheng.database.models.department_admin_grant import (
             DEPARTMENT_ADMIN_GRANT_SOURCE_SSO,
         )
@@ -756,6 +770,61 @@ class TestDepartmentAdminFgaReconcile:
 
 @pytest.mark.asyncio
 class TestExistingUserAttrUpdate:
+    async def test_wecom_directory_cannot_overwrite_an_existing_phone(self, patches, monkeypatch):
+        m = patches.module
+        member = _user(source="wecom", phone_number="13900000000")
+        m.UserDao.aget_by_source_external_id = AsyncMock(return_value=member)
+        fill = AsyncMock()
+        monkeypatch.setattr(m, "fill_directory_phone", fill)
+        await m.LoginSyncService._upsert_user(_payload(name="New Name", phone="13800000000"), "", "wecom")
+        assert member.phone_number == "13900000000" and member.user_name == "New Name"
+        fill.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        ("incoming", "expected"),
+        [
+            (" 13800000000 ", "13800000000"),
+            (" ", None),
+            (None, "13900000000"),
+        ],
+    )
+    async def test_generic_sso_preserves_its_phone_update_contract(self, patches, monkeypatch, incoming, expected):
+        m = patches.module
+        member = _user(source="sso", phone_number="13900000000")
+        m.UserDao.aget_by_source_external_id = AsyncMock(return_value=member)
+        fill = AsyncMock()
+        monkeypatch.setattr(m, "fill_directory_phone", fill)
+        await m.LoginSyncService._upsert_user(_payload(phone=incoming), "", "sso")
+        assert m.UserService.apersist_profile_update.await_args.args[0].phone_number == expected
+        fill.assert_not_awaited()
+
+    @pytest.mark.parametrize("old_phone", [None, "138****0000"])
+    async def test_wecom_directory_claims_phone_for_existing_account_without_a_valid_number(
+        self, patches, monkeypatch, old_phone
+    ):
+        m = patches.module
+        member = _user(source="wecom", phone_number=old_phone)
+        m.UserDao.aget_by_source_external_id = AsyncMock(return_value=member)
+        fill = AsyncMock(return_value="done")
+        monkeypatch.setattr(m, "fill_directory_phone", fill)
+        await m.LoginSyncService._upsert_user(_payload(phone="13800000000"), "", "wecom")
+        fill.assert_awaited_once_with(member.user_id, "wecom", "u1", "13800000000")
+
+    async def test_new_directory_member_uses_shared_claim_after_insertion(self, patches, monkeypatch):
+        m = patches.module
+        fill = AsyncMock(return_value="conflict")
+        monkeypatch.setattr(m, "fill_directory_phone", fill)
+        user, _ = await m.LoginSyncService._upsert_user(_payload(phone="13800000000"), "", "wecom")
+        assert m.UserDao.add_user_and_default_role.await_args.args[0].phone_number is None
+        fill.assert_awaited_once_with(user.user_id, "wecom", "u1", "13800000000")
+
+    async def test_masked_wecom_mobile_preserves_existing_phone(self, patches):
+        m = patches.module
+        member = _user(source="wecom", phone_number="13800000000")
+        m.UserDao.aget_by_source_external_id = AsyncMock(return_value=member)
+        await m.LoginSyncService._upsert_user(_payload(phone="138****0000"), "", "wecom")
+        assert member.phone_number == "13800000000"
+
     async def test_name_change_triggers_update(self, patches):
         from bisheng.sso_sync.domain.services.login_sync_service import (
             LoginSyncService,
@@ -769,8 +838,9 @@ class TestExistingUserAttrUpdate:
 
         await LoginSyncService.execute(_payload(name="NewName", email="new@x.com"), request_ip="1.2.3.4")
 
-        m.UserDao.aupdate_user.assert_awaited_once()
-        updated_user = m.UserDao.aupdate_user.await_args.args[0]
+        m.UserService.apersist_profile_update.assert_awaited_once()
+        assert m.UserService.apersist_profile_update.await_args.kwargs == {"from_sync": True}
+        updated_user = m.UserService.apersist_profile_update.await_args.args[0]
         assert updated_user.user_name == "NewName"
         assert updated_user.email == "new@x.com"
 
@@ -792,8 +862,9 @@ class TestExistingUserAttrUpdate:
             request_ip="1.2.3.4",
         )
 
-        m.UserDao.aupdate_user.assert_awaited_once()
-        updated_user = m.UserDao.aupdate_user.await_args.args[0]
+        m.UserService.apersist_profile_update.assert_awaited_once()
+        assert m.UserService.apersist_profile_update.await_args.kwargs == {"from_sync": True}
+        updated_user = m.UserService.apersist_profile_update.await_args.args[0]
         assert updated_user.update_time is not None
 
 

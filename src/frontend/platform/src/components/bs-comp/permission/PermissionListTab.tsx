@@ -1,5 +1,6 @@
 // @ts-strict-ignore
 import { useSelectLabels } from '@/components/bs-comp/formFields/useSelectLabels';
+import { LoadingState } from "@/components/bs-icons/loading/LoadingState"
 import { Alert, Button, Select } from '@bisheng/ui';
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm"
 
@@ -16,7 +17,6 @@ import {
   type ResourcePermissionContext,
 } from "@/controllers/API/permission"
 import {
-  Loader2,
   LockKeyhole,
   Search,
   Trash2,
@@ -36,6 +36,7 @@ interface PermissionListTabProps {
   refreshKey?: number
   pageSize?: number
   fixedSubjectType?: SubjectType
+  systemPreset?: boolean
   onRosterChange?: (assignees: PermissionGrantAssignee[]) => void
   onMutationSuccess?: (result: MutateResourceGrantsResult) => void
 }
@@ -95,12 +96,18 @@ function RosterRow({
       data-editable={String(editable)}
       className="flex min-h-[58px] items-center gap-4 border-b border-[#F2F3F5] py-3 last:border-b-0"
     >
-      <PermissionSubjectIdentity type={assignee.subject.type} name={displayName} metadata={<>
-        <SourceBadge source={assignee.source} />
-        <PermissionModelStatus active={assignee.model.active} />
-        <span>{t(`scope.${assignee.scope.toLowerCase()}`)}</span>
-        {assignee.inherited_from && <span className="truncate">· {t("roster.inheritedFrom")}: {getInheritedSourceLabel(assignee, t)}</span>}
-      </>} />
+      <PermissionSubjectIdentity
+        type={assignee.subject.type}
+        name={displayName}
+        avatar={assignee.subject.avatar}
+        avatarName={assignee.subject.name ?? null}
+        metadata={<>
+          <SourceBadge source={assignee.source} />
+          <PermissionModelStatus active={assignee.model.active} visibilityOnly={assignee.model.visibility_only} />
+          <span>{t(`scope.${assignee.scope.toLowerCase()}`)}</span>
+          {assignee.inherited_from && <span className="truncate">· {t("roster.inheritedFrom")}: {getInheritedSourceLabel(assignee, t)}</span>}
+        </>}
+      />
 
       <div className="flex w-[176px] shrink-0 items-center justify-end gap-1">
         {editable ? (
@@ -163,6 +170,7 @@ export function PermissionListTab({
   refreshKey = 0,
   pageSize = 50,
   fixedSubjectType = "user",
+  systemPreset = false,
   onRosterChange,
   onMutationSuccess,
 }: PermissionListTabProps) {
@@ -171,12 +179,14 @@ export function PermissionListTab({
   const [models, setModels] = useState<GrantablePermissionModel[]>([])
   const [summary, setSummary] = useState<MyResourcePermissions | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
+  const [searchComposing, setSearchComposing] = useState(false)
   const [rosterKeyword, setRosterKeyword] = useState("")
   const rosterRevision = useRef(0)
   useEffect(() => {
+    if (searchComposing) return
     const timer = setTimeout(() => setRosterKeyword(searchQuery.trim()), 300)
     return () => clearTimeout(timer)
-  }, [searchQuery])
+  }, [searchQuery, searchComposing])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -190,6 +200,7 @@ export function PermissionListTab({
 
   useEffect(() => {
     setSearchQuery("")
+    setSearchComposing(false)
   }, [fixedSubjectType, resourceId])
 
   useEffect(() => {
@@ -282,9 +293,14 @@ export function PermissionListTab({
     fixedSubjectType,
   ])
 
+  const isSystemPresetTool = systemPreset && resourceType === "tool"
   const visibleAssignees = useMemo(() => assignees.filter(
-    assignee => assignee.subject.type === fixedSubjectType,
-  ), [assignees, fixedSubjectType])
+    assignee => assignee.subject.type === fixedSubjectType && !(
+      isSystemPresetTool
+      && assignee.subject.type === "user"
+      && ["", "none", "null", "undefined"].includes(assignee.subject.id.trim().toLowerCase())
+    ),
+  ), [assignees, fixedSubjectType, isSystemPresetTool])
 
   const mutateAssignee = async (
     assignee: PermissionGrantAssignee,
@@ -293,6 +309,7 @@ export function PermissionListTab({
       | { op: "REMOVE" },
   ) => {
     if (pendingAssigneeId !== null) return
+    if (change.op === "MOVE" && change.target_model_key === assignee.model.key) return
     setPendingAssigneeId(assignee.assignee_id)
     setFailed(false)
     try {
@@ -351,15 +368,9 @@ export function PermissionListTab({
       ? t("search.userGroup")
       : t(`search.${fixedSubjectType}`)
 
-  if (loading) {
+  if (loading && !context.can_manage_permission) {
     return (
-      <div
-        className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"
-        role="status"
-      >
-        <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-        {t("roster.loading")}
-      </div>
+      <LoadingState className="min-h-40" label={t("roster.loading")} />
     )
   }
 
@@ -373,6 +384,11 @@ export function PermissionListTab({
           type="search"
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
+          onCompositionStart={() => setSearchComposing(true)}
+          onCompositionEnd={(event) => {
+            setSearchComposing(false)
+            setSearchQuery(event.currentTarget.value)
+          }}
           placeholder={searchPlaceholder}
           aria-label={searchPlaceholder}
           className="h-9 w-full rounded-[6px] border border-[#EBECF0] bg-white pl-9 pr-3 text-sm text-[#212121] outline-none transition-colors placeholder:text-[#999999] focus:border-primary focus:ring-2 focus:ring-primary/10"
@@ -388,8 +404,9 @@ export function PermissionListTab({
         />
       )}
 
-      <div className="mt-3 min-h-0 flex-1 overflow-y-auto">
-        {visibleAssignees.map((assignee) => (
+      <div className="mt-3 min-h-0 flex-1 overflow-y-auto" aria-busy={loading || loadingMore}>
+        {loading && <LoadingState className="min-h-40" label={t("roster.loading")} />}
+        {!loading && visibleAssignees.map((assignee) => (
           <RosterRow
             key={assignee.assignee_id}
             assignee={assignee}
@@ -405,16 +422,16 @@ export function PermissionListTab({
             onRemove={handleRemove}
           />
         ))}
-        {visibleAssignees.length === 0 && (
+        {!loading && visibleAssignees.length === 0 && (
           <p className="py-10 text-center text-sm text-muted-foreground">
             {searchQuery.trim()
               ? t("empty.searchResults")
               : t("list.emptyForSubject")}
           </p>
         )}
-        {hasMore && (
-          <Button type="button" variant="outlined" className="mx-auto mt-3 flex min-h-9" disabled={loadingMore} onClick={() => void handleLoadMore()} color="default">
-            {loadingMore ? t("roster.loadingMore") : t("roster.loadMore")}
+        {!loading && hasMore && (
+          <Button type="button" variant="outlined" className="mx-auto mt-3 flex min-h-9" loading={loadingMore} onClick={() => void handleLoadMore()} color="default">
+            {t("roster.loadMore")}
           </Button>
         )}
       </div>

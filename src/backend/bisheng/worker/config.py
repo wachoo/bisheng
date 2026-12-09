@@ -1,3 +1,5 @@
+from celery.schedules import crontab
+
 from bisheng.common.services.config_service import settings
 from bisheng.core.config.celery_redis import build_celery_redis_config
 
@@ -16,6 +18,7 @@ enable_utc = False
 # queue is reserved for workflow DAG execution only.
 task_routes = {**settings.celery_task.task_routers}
 task_routes.setdefault("bisheng.worker.knowledge.space_delete.*", {"queue": "knowledge_celery"})
+task_routes.setdefault("bisheng.worker.knowledge.processing_jobs.*", {"queue": "knowledge_celery"})
 # redisHealth check interval, unit sec
 redis_backend_health_check_interval = 5
 
@@ -24,21 +27,28 @@ beat_schedule.setdefault(
     "knowledge-space-delete-recovery",
     {"task": "bisheng.worker.knowledge.space_delete.dispatch_pending_deletes", "schedule": 60.0},
 )
-if settings.dsh.enabled:
-    beat_schedule.setdefault(
-        "dsh-content-safety-projection",
-        {"task": "dsh.scan_content_safety", "schedule": settings.dsh.audit_state_scan_interval_seconds},
-    )
-    beat_schedule.setdefault(
-        "dsh-audit-tree-preparation",
-        {"task": "dsh.scan_audit_trees", "schedule": settings.dsh.audit_state_scan_interval_seconds},
-    )
-    beat_schedule.setdefault(
-        "dsh-model-audit-inspection",
-        {"task": "dsh.scan_model_audit", "schedule": settings.dsh.audit_state_scan_interval_seconds},
-    )
-    beat_schedule.setdefault("dsh-usage-projection", {"task": "dsh.scan_usage", "schedule": 5.0})
-    beat_schedule.setdefault(
-        "dsh-usage-inspection", {"task": "dsh.scan_usage", "schedule": 60.0, "kwargs": {"inspect_requests": True}}
-    )
-    beat_schedule.setdefault("dsh-operation-recovery", {"task": "dsh.scan_operations", "schedule": 5.0})
+beat_schedule.setdefault(
+    "knowledge-processing-recovery",
+    {"task": "bisheng.worker.knowledge.processing_jobs.dispatch_pending_processing_jobs", "schedule": 60.0},
+)
+if getattr(getattr(settings, "client_usage_telemetry", None), "enabled", False) is True:
+    for _usage_job in ("sync_model_calls", "sync_client_activity", "sync_active_intervals"):
+        beat_schedule.setdefault(
+            f"client-usage-{_usage_job}",
+            {"task": f"bisheng.worker.telemetry.client_usage.{_usage_job}", "schedule": crontab(hour=0, minute=30)},
+        )
+beat_schedule.setdefault(
+    "dsh-content-safety-projection",
+    {"task": "dsh.scan_content_safety", "schedule": settings.dsh.audit_state_scan_interval_seconds},
+)
+beat_schedule.setdefault(
+    "dsh-audit-tree-preparation",
+    {"task": "dsh.scan_audit_trees", "schedule": settings.dsh.audit_state_scan_interval_seconds},
+)
+beat_schedule.setdefault(
+    "dsh-model-audit-inspection",
+    {"task": "dsh.scan_model_audit", "schedule": settings.dsh.audit_state_scan_interval_seconds},
+)
+beat_schedule.setdefault("dsh-usage-projection", {"task": "dsh.dispatch_usage", "schedule": 2.0})
+beat_schedule.setdefault("dsh-usage-inspection", {"task": "dsh.scan_usage", "schedule": 60.0})
+beat_schedule.setdefault("dsh-operation-recovery", {"task": "dsh.scan_operations", "schedule": 5.0})

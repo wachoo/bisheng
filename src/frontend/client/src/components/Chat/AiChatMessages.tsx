@@ -4,7 +4,7 @@
  * Each node with multiple children shows SiblingSwitch for navigation.
  */
 import { ArrowDownIcon, CornerDownRightIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSetRecoilState } from "recoil";
 import { Button } from "~/components";
@@ -38,6 +38,8 @@ interface AiChatMessagesProps {
     hideHeaderTitle?: boolean;
     /** When true, renders messages as a flat list without tree/sibling navigation */
     flatMode?: boolean;
+    /** Use the input box's attachment cards in the flat workbench history. */
+    showComposerAttachments?: boolean;
     scrollOnUserMessage?: boolean;
     /** Knowledge space AI panel: full-width column, 14px body, gray user / borderless assistant */
     knowledgeChatLayout?: boolean;
@@ -188,6 +190,7 @@ export default function AiChatMessages({
     hideShare = false,
     hideHeaderTitle = false,
     flatMode = false,
+    showComposerAttachments,
     scrollOnUserMessage = false,
     knowledgeChatLayout = false,
     allowExport = false,
@@ -213,7 +216,6 @@ export default function AiChatMessages({
     const scrollRef = useRef<HTMLDivElement | null>(null);
     const messagesScrollRevealRef = useScrollRevealRef<HTMLDivElement>();
     const emptyScrollRevealRef = useScrollRevealRef<HTMLDivElement>();
-    const endRef = useRef<HTMLDivElement>(null);
     const [showScrollBtn, setShowScrollBtn] = useState(false);
     // Track whether user has manually scrolled up
     const isUserScrolledUp = useRef(false);
@@ -267,34 +269,32 @@ export default function AiChatMessages({
         setShowScrollBtn(!nearBottom);
     };
 
+    const scrollToBottom = useCallback(() => {
+        isUserScrolledUp.current = false;
+        const container = scrollRef.current;
+        // Keep the workbench shell out of the message list's scroll.
+        container?.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+    }, []);
+
     // Auto-scroll to bottom on new messages — only if user hasn't scrolled up
     useEffect(() => {
-        if (!isUserScrolledUp.current && endRef.current) {
-            endRef.current.scrollIntoView({ behavior: "smooth" });
+        if (!isUserScrolledUp.current) {
+            scrollToBottom();
         }
-    }, [messages]);
+    }, [messages, scrollToBottom]);
 
-    // ResizeObserver to detect content height changes (e.g. thinking block collapse/expand)
+    // Recheck the scroll affordance when the message content changes height.
     useEffect(() => {
-        const container = scrollRef.current;
-        if (!container) return;
-        const observer = new ResizeObserver(() => {
-            checkNearBottom();
-        });
-        // Observe the inner content div for size changes
-        const inner = container.firstElementChild;
-        if (inner) observer.observe(inner);
+        const inner = scrollRef.current?.firstElementChild;
+        if (!inner) return;
+        const observer = new ResizeObserver(checkNearBottom);
+        observer.observe(inner);
         return () => observer.disconnect();
-    }, []);
+    }, [conversationId]);
 
     // Show/hide scroll-to-bottom button and track user scroll position
     const handleScroll = () => {
         checkNearBottom();
-    };
-
-    const scrollToBottom = () => {
-        isUserScrolledUp.current = false;
-        endRef.current?.scrollIntoView({ behavior: "smooth" });
     };
 
     useScrollOnUserMessage(messages, conversationId, scrollOnUserMessage, () => {
@@ -444,6 +444,7 @@ export default function AiChatMessages({
                                             : undefined
                                     }
                                     knowledgeChatLayout={knowledgeChatLayout}
+                                    showComposerAttachments={showComposerAttachments}
                                     allowExport={allowExport}
                                     stripCitationHandlesOnCopy={stripCitationHandlesOnCopy}
                                     allowFeedback={allowFeedback}
@@ -472,7 +473,6 @@ export default function AiChatMessages({
                             />
                         )
                     )}
-                    <div ref={endRef} className="h-0 shrink-0" />
                     </SelectionMessagesProvider>
                 </div>
             </div>
@@ -486,7 +486,7 @@ export default function AiChatMessages({
                         className="flex items-center h-8 justify-center gap-2 rounded-md border border-border-base bg-white/80 px-2.5 text-sm leading-5 text-neutral-800 hover:bg-white/90 transition-colors"
                     >
                         <ArrowDownIcon size={16} />
-                        <span className="text-sm">回到底部</span>
+                        <span className="text-sm">{localize("com_ui.scroll_to_bottom")}</span>
                     </button>
                 </div>
             )}

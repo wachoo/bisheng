@@ -63,6 +63,8 @@ class TenantListItem(BaseModel):
     storage_used_gb: Optional[float] = None
     storage_quota_gb: Optional[float] = None
     create_time: Optional[datetime] = None
+    # Child Admins as [{user_id, user_name}]; None = permission lookup failed.
+    admin_users: Optional[List[Dict]] = None
 
 
 class TenantDetail(TenantListItem):
@@ -127,6 +129,9 @@ class MountTenantRequest(BaseModel):
         None, pattern=r'^[a-zA-Z][a-zA-Z0-9_-]{1,63}$', max_length=64,
     )
     tenant_name: str = Field(..., min_length=1, max_length=128)
+    # F005: Root model providers to share with the new Child. A retry of a
+    # partly failed mount sends the same list again.
+    shared_server_ids: List[int] = Field(default_factory=list, max_length=500)
 
 
 class UnmountTenantRequest(BaseModel):

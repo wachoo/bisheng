@@ -115,7 +115,7 @@ function WorkerTable({
       const m = aggregation(point, a.id);
       const attempts = (m.success || 0) + (m.failed || 0);
       const rate = attempts ? (m.success || 0) / attempts : null;
-      return { a, m, uses: m.uses("employee"), rate, dept: departments.get(a.department_id) || "—" };
+      return { a, m, uses: m.uses("employee"), rate, dept: (a.department_id != null ? departments.get(a.department_id) : undefined) || "—" };
     });
   const value = (r: (typeof entries)[number]) =>
     sort === "uses" ? r.uses : sort === "approvalRate" ? r.m.rating : r.rate;
@@ -334,7 +334,7 @@ export default function Activity(props: PrototypeViewProps) {
         <Metric
           name={t("本月 Token 消耗")}
           value={fmt(group.tokens === null ? null : group.tokens / (group.tokens >= 1e8 ? 1e8 : 1e6))}
-          unit={t(group.tokens >= 1e8 ? "亿 Token" : "百万 Token")}
+          unit={t((group.tokens ?? 0) >= 1e8 ? "亿 Token" : "百万 Token")}
           note={t("年度") + " " + fmt(annualTokens === null ? null : annualTokens / 1e8) + " " + t("亿 Token")}
           to="tokens"
           detailTitle={t("Token 消耗")}

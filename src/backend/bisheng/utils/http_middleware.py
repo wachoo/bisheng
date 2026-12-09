@@ -8,13 +8,16 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from loguru import logger
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.requests import HTTPConnection
 
 from bisheng.core.context.tenant import DEFAULT_TENANT_ID, set_current_tenant_id
-from bisheng.core.logger import trace_id_generator, trace_id_var
+from bisheng.core.logger import client_ip_var, trace_id_generator, trace_id_var
 from bisheng.utils import get_request_ip
 
 # Paths exempt from tenant context checks (login, env, health, docs, static)
 TENANT_CHECK_EXEMPT_PATHS = (
+    "/api/v1/auth/",
+    "/api/v1/internal/app-proxy/desktop-session",
     "/api/v1/user/login",
     "/api/v1/user/regist",
     "/api/v1/user/sso",
@@ -28,6 +31,7 @@ TENANT_CHECK_EXEMPT_PATHS = (
     "/api/v1/user/switch-tenant",
     "/api/v1/user/tenants",
     "/api/v1/env",
+    "/api/v1/storage/browser-bucket",
     "/api/v1/open-api/skill-packs/",
     # v2.5.1 F014: HMAC-authenticated Gateway callbacks. No JWT → no
     # tenant context from cookies; the service layer installs
@@ -39,6 +43,7 @@ TENANT_CHECK_EXEMPT_PATHS = (
     # session exists — the callback proves itself with a one-time Redis state
     # instead of a JWT, so no tenant context can be derived from cookies.
     "/api/v1/user/wecom/",
+    "/api/v1/user/biam/",
     # v2.5.1 F015: HMAC-signed relink + resolve-conflict endpoints.
     "/api/v1/internal/departments/relink",
     "/api/v1/internal/departments/relink/resolve-conflict",
@@ -70,6 +75,14 @@ TENANT_CHECK_EXEMPT_PATHS = (
     # properties of the build, not of any tenant); anything per-tenant belongs
     # behind a credential on a different path.
     "/api/v1/dev-toolkit",
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/openid-configuration",
+    "/api/v1/oauth2/openid-metadata",
+    "/api/v1/oauth2/jwks",
+    "/api/v1/oauth2/authorize",
+    "/api/v1/oauth2/token",
+    "/api/v1/oauth2/userinfo",
+    "/api/v1/oauth2/revoke",
     "/health",
     "/docs",
     "/openapi.json",
@@ -85,6 +98,8 @@ DSH_CREDENTIAL_ROUTES = frozenset(
         ("POST", "/api/v1/dsh/authorizations"),
         ("POST", "/api/v1/dsh/token"),
         ("POST", "/api/v1/dsh/logout"),
+        ("POST", "/api/v1/dsh/mobile/session/refresh"),
+        ("DELETE", "/api/v1/dsh/mobile/session"),
         ("POST", "/api/dsh/authorizations"),
         ("POST", "/api/dsh/token"),
         ("POST", "/api/dsh/logout"),
@@ -99,6 +114,7 @@ DSH_CREDENTIAL_ROUTES = frozenset(
         ("POST", "/api/v1/dsh/market/sync"),
         ("POST", "/api/v1/dsh/chat/completions"),
         ("POST", "/api/v1/dsh/responses"),
+        ("POST", "/api/v1/dsh/telemetry/events"),
         ("POST", "/api/v1/dsh/web-session"),
         ("POST", "/api/v1/internal/dsh/content-safety-events"),
     }
@@ -115,6 +131,9 @@ def owns_dsh_credential(method: str, path: str) -> bool:
                 re.fullmatch(r"/api/v1/dsh/market/plugins/[a-f0-9]{32}/versions/[a-f0-9]{32}/artifact", path)
                 or re.fullmatch(r"/api/v1/dsh/market/workbenches/[a-f0-9]{32}", path)
                 or re.fullmatch(r"/api/v1/dsh/market/workbenches/[a-f0-9]{32}/versions/[a-f0-9]{32}/artifact", path)
+                or re.fullmatch(
+                    r"/api/v1/dsh/market/workbenches/[a-f0-9]{32}/versions/[a-f0-9]{32}/screenshots/[a-f0-9]{64}", path
+                )
             )
             is not None
         )
@@ -145,6 +164,11 @@ def _extract_http_access_token(request: Request) -> str | None:
     skipping Bearer caused ``token_version`` invalidation (account disable) to never
     run for logged-in SPA sessions.
     """
+    from bisheng.user.domain.services.platform_transport import access_credential
+
+    platform = access_credential(request)
+    if platform:
+        return platform
     token = request.cookies.get("access_token_cookie")
     if token:
         return token
@@ -263,6 +287,7 @@ async def _check_is_global_super(
     user_id: int,
     *,
     role_ids: Iterable[int] | None = None,
+    force_refresh: bool = False,
 ) -> bool:
     """FGA check: ``user:{id} super_admin system:global`` with Redis caching.
 
@@ -273,18 +298,27 @@ async def _check_is_global_super(
     """
     if not user_id:
         return False
+    from bisheng.common.request_scope import get_admitted_request_scope
+
+    admitted = get_admitted_request_scope()
+    if admitted is not None and admitted.user_id == user_id:
+        # Downstream legacy helpers must not reintroduce an older positive
+        # marker after the route has already established current identity.
+        return admitted.is_super
     cache_key = f"user:{user_id}:is_super"
     try:
         from bisheng.core.cache.redis_manager import get_redis_client
 
         redis = await get_redis_client()
-        cached = await redis.aget(cache_key)
-        if cached is not None:
-            return bool(int(cached))
+        if not force_refresh:
+            cached = await redis.aget(cache_key)
+            if cached is not None:
+                return bool(int(cached))
     except Exception:
         redis = None  # Fall through to FGA; no cache writes.
 
     is_super = False
+    qualification_error = None
     try:
         from bisheng.permission.application import (
             PermissionObject,
@@ -299,7 +333,8 @@ async def _check_is_global_super(
             resource=PermissionObject("system", "global"),
         )
     except Exception as exc:
-        logger.debug("FGA super-admin check failed for user %d: %s", user_id, exc)
+        qualification_error = exc
+        logger.debug("FGA super-admin check failed for user {}: {}", user_id, exc)
 
     if not is_super:
         try:
@@ -314,13 +349,20 @@ async def _check_is_global_super(
                 resolved_role_ids = role_ids
             is_super = any(int(role_id) == AdminRole for role_id in resolved_role_ids)
         except Exception as exc:
-            logger.debug("legacy AdminRole fallback failed for user %d: %s", user_id, exc)
+            qualification_error = exc
+            logger.debug("legacy AdminRole fallback failed for user {}: {}", user_id, exc)
+
+    if force_refresh and not is_super and qualification_error is not None:
+        from bisheng.common.errcode.admin_scope import AdminScopeUnavailableError
+
+        raise AdminScopeUnavailableError() from qualification_error
 
     try:
         if redis is not None:
             await redis.aset(cache_key, int(is_super), expiration=_IS_SUPER_CACHE_TTL_SECONDS)
     except Exception:
-        pass
+        # Optional cache refresh never replaces the confirmed current decision.
+        logger.opt(exception=True).debug("Optional super-admin cache refresh failed")
     return bool(is_super)
 
 
@@ -360,6 +402,19 @@ async def _apply_token_version_and_visible(
     None otherwise. ``decoded_subject`` lets the caller share a JWT decode
     across middleware steps so the same token isn't decoded twice.
     """
+    from bisheng.user.domain.services.platform_identity import is_platform_token
+
+    if is_platform_token(token):
+        from bisheng.common.errcode.platform_auth import PlatformAuthError
+        from bisheng.user.domain.services.platform_identity import inspect_platform
+
+        try:
+            await inspect_platform(request, token)
+            return None  # Route admission owns current roles and management scope.
+        except PlatformAuthError as exc:
+            return JSONResponse(
+                status_code=exc.http_status, content=exc.payload(), headers={"Cache-Control": "no-store"}
+            )
     subject = decoded_subject if decoded_subject is not None else _decode_jwt_subject(token)
     if subject is None:
         return None  # Undecodable tokens fall through to existing logic.
@@ -438,9 +493,46 @@ class CustomMiddleware(BaseHTTPMiddleware):
         else:
             trace_id = trace_id_generator()
         ip = get_request_ip(request)
+        client_ip_var.set(ip)
         req_path = request.url.path
+        # Public and independently credentialed entrances must not interpret
+        # unrelated browser credentials before their own endpoint runs.
+        is_exempt = req_path.startswith(TENANT_CHECK_EXEMPT_PATHS) or bool(
+            re.fullmatch(r"/api/v1/apps/[A-Za-z0-9_-]+/storage(?:/.*)?", req_path)
+        )
         dsh_owned = owns_dsh_credential(request.method, req_path)
-        path = req_path if req_path.startswith(("/api/v1/dsh/", "/api/dsh/", "/api/v1/internal/dsh/")) else request.url
+        dsh_scope = dsh_owned
+        market_browser_token = None
+        if dsh_owned and req_path.startswith("/api/v1/dsh/market/"):
+            authorization = request.headers.get("authorization", "")
+            if authorization.startswith("Bearer "):
+                import jwt
+
+                candidate = authorization[7:]
+                try:
+                    desktop = jwt.get_unverified_header(candidate).get("typ") == "bisheng-dsh-access+jwt"
+                except jwt.PyJWTError:
+                    desktop = False
+                if not desktop:
+                    market_browser_token = candidate
+            else:
+                market_browser_token = request.cookies.get("access_token_cookie")
+            if market_browser_token:
+                dsh_owned = False
+        path = (
+            req_path
+            if req_path.startswith(
+                (
+                    "/api/v1/auth/",
+                    "/api/v1/dsh/",
+                    "/api/dsh/",
+                    "/api/v1/internal/dsh/",
+                    "/api/v1/user/biam/",
+                    "/api/v1/user/wecom/",
+                )
+            )
+            else request.url
+        )
         trace_id_var.set(trace_id)
 
         # Tenant context injection from JWT cookie. Decode the JWT once and
@@ -449,14 +541,51 @@ class CustomMiddleware(BaseHTTPMiddleware):
         # v2 resolves its API credential and v3 uses its default operator, and DSH
         # owns its own credential. Browser credentials must not change any of
         # those channels' identity or errors.
-        token = (
-            _extract_http_access_token(request) if _uses_browser_identity(request.url.path) and not dsh_owned else None
-        )
-        decoded_subject = _decode_jwt_subject(token) if token else None
-        tenant_id = None if dsh_owned else _set_tenant_context(token, decoded_subject=decoded_subject)
+        try:
+            selected_token = (
+                _extract_http_access_token(request)
+                if _uses_browser_identity(request.url.path)
+                and not dsh_owned
+                and not is_exempt
+                and request.url.path not in {"/api/v1/auth/login", "/api/v1/user/login"}
+                else None
+            )
+        except Exception as exc:
+            from bisheng.common.errcode.platform_auth import PlatformAuthError
 
+            if isinstance(exc, PlatformAuthError):
+                return JSONResponse(
+                    status_code=exc.http_status, content=exc.payload(), headers={"Cache-Control": "no-store"}
+                )
+            raise
+        token = (
+            (market_browser_token or selected_token)
+            if _uses_browser_identity(request.url.path) and not dsh_owned and not is_exempt
+            else None
+        )
+        if req_path.startswith("/api/v1/auth/"):
+            token = None  # Each declared auth route owns its distinct proof.
+        from bisheng.user.domain.services.platform_identity import is_platform_token
+
+        if token and is_platform_token(token):
+            from bisheng.common.errcode.platform_auth import PlatformAuthError
+            from bisheng.user.platform_auth_runtime import get_platform_auth
+
+            try:
+                claims = get_platform_auth(request).decode(token)
+                decoded_subject = {
+                    "user_id": int(claims["sub"]),
+                    "tenant_id": int(claims["tenant_id"]),
+                    "token_version": claims["token_version"],
+                }
+            except PlatformAuthError as exc:
+                return JSONResponse(
+                    status_code=exc.http_status, content=exc.payload(), headers={"Cache-Control": "no-store"}
+                )
+        else:
+            decoded_subject = _decode_jwt_subject(token) if token else None
         dsh_scope_tokens = []
-        if dsh_owned:
+        if dsh_scope:
             from bisheng.core.context import tenant as tenant_context
 
             dsh_scope_tokens = [
@@ -467,11 +596,7 @@ class CustomMiddleware(BaseHTTPMiddleware):
                 tenant_context._bypass_tenant_filter.set(False),
                 tenant_context._strict_tenant_filter.set(False),
             ]
-
-        req_path = request.url.path
-        is_exempt = req_path.startswith(TENANT_CHECK_EXEMPT_PATHS) or bool(
-            re.fullmatch(r"/api/v1/apps/[A-Za-z0-9_-]+/storage(?:/.*)?", req_path)
-        )
+        tenant_id = None if dsh_owned else _set_tenant_context(token, decoded_subject=decoded_subject)
 
         # Exempt paths run before tenant context is established (login,
         # register, SSO/LDAP callbacks, captcha, env, internal sync hooks).
@@ -524,6 +649,8 @@ class CustomMiddleware(BaseHTTPMiddleware):
             status_code = 500
             try:
                 response = await call_next(request)
+                if getattr(request.state, "_session_activity_recorded", False):
+                    response.headers["X-Auth-Activity-Recorded"] = "1"
                 status_code = response.status_code
                 response.headers["X-Process-Time"] = str(round(time() - start_time, 4))
                 response.headers["X-Trace-ID"] = trace_id
@@ -557,6 +684,7 @@ class WebSocketLoggingMiddleware:
         if scope["type"] == "websocket":
             trace_id = trace_id_generator()
             trace_id_var.set(trace_id)
+            client_ip_var.set(get_request_ip(HTTPConnection(scope)))
 
             # Anonymous v3 sockets must not inherit a visitor's login tenant.
             token = (

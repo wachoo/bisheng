@@ -2,7 +2,7 @@
 import { Outlined } from "bisheng-icons";
 import type { FocusEvent, KeyboardEvent, MouseEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useRecoilValue } from "recoil";
 import { NotificationSeverity } from "~/common";
 import {
@@ -17,6 +17,7 @@ import store from "~/store";
 import { conversationTaskRunningState } from "~/store/linsight";
 import { cn } from "~/utils";
 import { ConvoOptions } from "./ConvoOptions";
+import { ConversationHistoryDate } from "./ConversationHistoryDate";
 import { useTitleReveal } from "./useTitleReveal";
 
 type KeyEvent = KeyboardEvent<HTMLInputElement>;
@@ -40,10 +41,11 @@ export default function Conversation({
   className,
 }: ConversationProps) {
   const params = useParams();
+  const { pathname } = useLocation();
 
   const currentConvoId = useMemo(
-    () => params.conversationId,
-    [params.conversationId]
+    () => params.conversationId ?? pathname.match(/^\/(?:c|linsight|app)\/([^/]+)/)?.[1],
+    [params.conversationId, pathname]
   );
   const updateConvoMutation = useUpdateConversationMutation(
     currentConvoId ?? ""
@@ -53,8 +55,6 @@ export default function Conversation({
   const { navigateWithLastTools } = useNavigateToConvo();
   const { showToast } = useToastContext();
   const { conversationId, title } = conversation;
-  const updatedAt = new Date(conversation.updatedAt ?? '');
-  const hasDate = Number.isFinite(updatedAt.getTime());
   // Task-mode execution indicator: true while this conversation's linsight
   // session is still running, driving the sidebar spinner.
   const isTaskRunning = useRecoilValue(
@@ -83,11 +83,12 @@ export default function Conversation({
 
     event.preventDefault();
 
-    if (currentConvoId === conversationId || isPopoverActive) {
+    if (isPopoverActive) {
       return;
     }
 
     toggleNav();
+    if (currentConvoId === conversationId) return;
 
     // set document title
     if (typeof title === "string" && title.length > 0) {
@@ -195,13 +196,15 @@ export default function Conversation({
   );
 
   const titleReveal = useTitleReveal(title ?? "");
+  const titleLineHeight = compact && !isSmallScreen ? "leading-[22px]" : "leading-[20px]";
   return (
     <div
       data-active={isActiveConvo}
       onPointerEnter={titleReveal.reveal} onPointerLeave={titleReveal.reset}
       onFocus={titleReveal.reveal} onBlur={titleReveal.reset}
       className={cn(
-        "dsh-history-row group relative w-full content-stretch flex gap-[8px] items-center mb-1 rounded-lg shrink-0 transition-colors",
+        "dsh-history-row group relative w-full content-stretch flex gap-[8px] items-center mb-1 rounded-lg shrink-0 transition-colors coarse-pointer:py-0",
+        compact ? "coarse-pointer:min-h-8" : "coarse-pointer:min-h-11",
         // Mobile rows: 8px left / 6px right, 8px vertical (desktop nav uses 12px/6px).
         isSmallScreen
           ? "pl-[8px] pr-[6px] py-[8px]"
@@ -222,11 +225,11 @@ export default function Conversation({
       )}
     >
       {renaming ? (
-        <div className="flex h-5 grow cursor-pointer items-center gap-[8px] overflow-hidden whitespace-nowrap break-all">
+        <div className="flex grow cursor-pointer items-center gap-[8px] overflow-hidden whitespace-nowrap break-all">
           <input
             ref={inputRef}
             type="text"
-            className="w-full bg-transparent text-[14px] leading-[20px] focus-visible:outline-none text-text-1"
+            className={cn("w-full bg-transparent text-[14px] focus-visible:outline-none text-text-1", titleLineHeight)}
             value={titleInput ?? ""}
             onChange={(e) => setTitleInput(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -259,7 +262,8 @@ export default function Conversation({
           data-testid="convo-item"
           onClick={clickHandler}
           className={cn(
-            "flex grow cursor-pointer items-center gap-[8px] overflow-hidden whitespace-nowrap break-all"
+            "flex grow cursor-pointer items-center gap-[8px] overflow-hidden whitespace-nowrap break-all",
+            compact ? "coarse-pointer:min-h-8" : "coarse-pointer:min-h-11",
           )}
           title={title ?? ""}
         >
@@ -285,7 +289,7 @@ export default function Conversation({
               ref={titleReveal.ref}
               className={cn(
                 "dsh-history-label text-text-1 text-[14px] font-normal truncate",
-                compact && !isSmallScreen ? "leading-[22px]" : "leading-[20px]",
+                titleLineHeight,
               )}
             >
               {title}
@@ -293,10 +297,12 @@ export default function Conversation({
           </div>
         </a>
       )}
-      {!renaming && hasDate && (
-        <time className="dsh-history-time" dateTime={updatedAt.toISOString()}>
-          {updatedAt.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' })}
-        </time>
+      {!renaming && !isPopoverPresent && (
+        <ConversationHistoryDate
+          updatedAt={conversation.updatedAt}
+          createdAt={conversation.createdAt}
+          className="dsh-history-time coarse-pointer:hidden"
+        />
       )}
       {/* While renaming, drop the options slot entirely — an empty flex item
           would still cost the row an extra 8px gap before the right padding. */}
@@ -304,14 +310,11 @@ export default function Conversation({
       <div
         className={cn(
           "dsh-history-options",
-          isSmallScreen
-            ? "flex w-[48px] justify-end items-center shrink-0"
-            : // While running, keep the slot visible so the spinner shows without
-              // hover; otherwise reveal the options menu on hover or keyboard focus.
-              isPopoverPresent || isTaskRunning
-              ? "flex items-center"
-              : "hidden items-center group-has-[:focus-visible]:flex group-hover:flex",
-          "coarse-pointer:flex",
+          // Do not reserve space next to the date while the menu is hidden.
+          isPopoverPresent || isTaskRunning
+            ? "flex"
+            : "hidden group-has-[:focus-visible]:flex group-hover:flex",
+          "shrink-0 items-center coarse-pointer:flex coarse-pointer:gap-1",
         )}
       >
         {isTaskRunning && (
@@ -330,14 +333,14 @@ export default function Conversation({
         )}
         <div
           className={cn(
-            // When running, the menu is hover-only so it swaps in for the
-            // spinner; otherwise it always fills this (already hover-gated) slot.
+            // Keep the menu reachable on touch while the running spinner is shown.
             isTaskRunning && !isPopoverPresent
-              ? "hidden group-has-[:focus-visible]:flex group-hover:flex"
+              ? "hidden group-has-[:focus-visible]:flex group-hover:flex coarse-pointer:flex"
               : "flex",
           )}
         >
           <ConvoOptions
+            compact={compact}
             title={title}
             retainView={retainView}
             renameHandler={renameHandler}

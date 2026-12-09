@@ -1,6 +1,7 @@
 import ReactDOM from "react-dom/client";
+import { WeComPhonePage } from "./pages/LoginPage/WeComPhonePage";
 import App from "./App";
-import { rememberDesktopLoginReturnTo } from "./utils/loginReturnTo";
+import { rememberDesktopLoginReturnTo, rememberOAuthConsentLoginReturnTo } from "./utils/loginReturnTo";
 import ContextWrapper from "./contexts";
 import reportWebVitals from "./reportWebVitals";
 import './i18n';
@@ -10,7 +11,9 @@ import "./style/index.css";
 import '@bisheng/ui/tokens.css';
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createPlatformQueryClient } from "./queryClient";
+import { DSH_BROWSER_CONFIG_QUERY_KEY, subscribeDshBrowserConfigChanges } from '@bisheng/api-client';
 import { installPlatformThemeBridge } from './utils/platformThemeBridge';
+import { PlatformLoadingProvider } from './components/bs-icons/loading/PlatformLoadingProvider';
 
 const stopThemeBridge = installPlatformThemeBridge();
 if (import.meta.hot) import.meta.hot.dispose(stopThemeBridge);
@@ -45,6 +48,7 @@ if (import.meta.hot) import.meta.hot.dispose(stopThemeBridge);
 
 // Preserve consent before UserContext or SSO can redirect an expired session.
 rememberDesktopLoginReturnTo();
+rememberOAuthConsentLoginReturnTo();
 
 const root = ReactDOM.createRoot(
   document.getElementById("root") as HTMLElement
@@ -64,12 +68,25 @@ window.addEventListener('vite:preloadError', (event) => {
 });
 
 
-const queryClient = createPlatformQueryClient();
-root.render(
-  <QueryClientProvider client={queryClient}>
-    <ContextWrapper>
-      <App />
-    </ContextWrapper>
-  </QueryClientProvider>
-);
+// The phone may have no platform session when it opens the result of a desktop scan.
+// Mount this callback outside the session providers so their redirects cannot hide it.
+const phonePagePath = (import.meta.env.BASE_URL || "/").replace(/\/$/, "") + "/wecom-phone";
+if (window.location.pathname.replace(/\/$/, "") === phonePagePath) {
+  root.render(<WeComPhonePage />);
+} else {
+  const queryClient = createPlatformQueryClient();
+  const stopDshConfigSync = subscribeDshBrowserConfigChanges(() => {
+    void queryClient.invalidateQueries({ queryKey: DSH_BROWSER_CONFIG_QUERY_KEY });
+  });
+  if (import.meta.hot) import.meta.hot.dispose(stopDshConfigSync);
+  root.render(
+    <PlatformLoadingProvider>
+      <QueryClientProvider client={queryClient}>
+        <ContextWrapper>
+          <App />
+        </ContextWrapper>
+      </QueryClientProvider>
+    </PlatformLoadingProvider>
+  );
+}
 reportWebVitals();

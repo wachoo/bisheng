@@ -9,6 +9,7 @@ from sqlalchemy import (
     UniqueConstraint,
     and_,
     delete,
+    exists,
     func,
     or_,
     text,
@@ -107,7 +108,13 @@ class RoleDao(RoleBase):
 
     @classmethod
     def get_role_by_groups(
-        cls, group: list[int], keyword: str | None = None, page: int = 0, limit: int = 0, *, exclude_company_roles: bool = False
+        cls,
+        group: list[int],
+        keyword: str | None = None,
+        page: int = 0,
+        limit: int = 0,
+        *,
+        exclude_company_roles: bool = False,
     ) -> list[Role]:
         statement = select(Role).where(Role.id > AdminRole)
         if exclude_company_roles:
@@ -123,7 +130,9 @@ class RoleDao(RoleBase):
             return session.exec(statement).all()
 
     @classmethod
-    def count_role_by_groups(cls, group: list[int], keyword: str | None = None, *, exclude_company_roles: bool = False) -> int:
+    def count_role_by_groups(
+        cls, group: list[int], keyword: str | None = None, *, exclude_company_roles: bool = False
+    ) -> int:
         statement = select(func.count(Role.id)).where(Role.id > AdminRole)
         if exclude_company_roles:
             statement = statement.where(Role.id.not_in(RoleAccessDao.company_board_roles_query()))
@@ -250,8 +259,6 @@ class RoleDao(RoleBase):
             keyword: Optional keyword filter on role_name.
             department_ids: When set (department admin): **global** preset roles plus
                 **tenant** roles whose ``department_id`` is NULL (global scope) or in this subtree.
-            tenant_custom_roles_only: When True and ``department_ids`` is None (tenant admin),
-                exclude ``global`` roles so the list only contains editable tenant roles.
         """
         # bypass_tenant_filter is used by callers, so explicitly scope tenant roles
         stmt = select(Role).where(
@@ -261,8 +268,41 @@ class RoleDao(RoleBase):
                 and_(Role.role_type == "tenant", True if tenant_id is None else Role.tenant_id == tenant_id),
             ),
         )
-        if keyword:
-            stmt = stmt.where(Role.role_name.like(f"%{keyword}%"))
+        normalized_keyword = (keyword or "").strip()
+        if normalized_keyword:
+            from bisheng.common.subject_search import escape_like
+            from bisheng.database.models.department import UserDepartment
+            from bisheng.user.domain.models.user import User
+
+            like_pattern = f"%{escape_like(normalized_keyword)}%"
+            role_name_match = Role.role_name.like(like_pattern, escape="/")
+            # 部门管理员无任何可管理部门时，不参与关联用户匹配
+            if department_ids is not None and not department_ids:
+                stmt = stmt.where(role_name_match)
+            else:
+                user_match_conditions = [
+                    UserRole.role_id == Role.id,
+                    User.user_name.like(like_pattern, escape="/"),
+                ]
+                # 关联用户严格受当前管理视图租户隔离约束（防止共享角色命中其他租户用户）
+                if tenant_id is not None:
+                    user_match_conditions.append(UserRole.tenant_id == tenant_id)
+                if department_ids is not None:
+                    user_match_conditions.append(
+                        exists(
+                            select(1).where(
+                                UserDepartment.user_id == UserRole.user_id,
+                                UserDepartment.department_id.in_(department_ids),
+                            )
+                        )
+                    )
+                user_match_subquery = (
+                    select(1)
+                    .select_from(UserRole)
+                    .join(User, User.user_id == UserRole.user_id)
+                    .where(*user_match_conditions)
+                )
+                stmt = stmt.where(or_(role_name_match, exists(user_match_subquery)))
         if department_ids is not None:
             if not department_ids:
                 stmt = stmt.where(
@@ -318,7 +358,7 @@ class RoleDao(RoleBase):
             tenant_custom_roles_only,
             exclude_company_roles,
         )
-        stmt = stmt.order_by(Role.create_time.desc())
+        stmt = stmt.order_by(Role.create_time.desc(), Role.id.desc())
         if page and limit:
             stmt = stmt.offset((page - 1) * limit).limit(limit)
         with bypass_tenant_filter():

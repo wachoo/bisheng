@@ -76,7 +76,7 @@ function patch(response: DemoResponse) {
     return;
   }
 
-  if (path === '/api/v1/workstation/app/used') {
+  if (path === '/api/v1/workbench/apps/used' || path === '/api/v1/workstation/app/used') {
     // Paged: sample apps ride on the first page only, and `total` grows with them so
     // the page's "has more" arithmetic still adds up.
     if (Number((params as { page?: number } | undefined)?.page ?? 1) !== 1) return;

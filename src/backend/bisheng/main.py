@@ -17,6 +17,7 @@ from bisheng.common.errcode import BaseErrorCode
 from bisheng.common.exceptions.auth import AuthJWTException
 from bisheng.common.init_data import init_default_data
 from bisheng.common.middleware.admin_scope import AdminScopeMiddleware
+from bisheng.common.middleware.remote_dify import RemoteDifyNoStoreMiddleware, is_remote_dify_request
 from bisheng.common.services.config_service import settings
 from bisheng.core.context import close_app_context, initialize_app_context
 from bisheng.core.logger import set_logger_config
@@ -35,6 +36,7 @@ from bisheng.utils.threadpool import thread_pool
 
 def handle_http_exception(req: Request, exc: Exception) -> JSONResponse:
     http_status = status.HTTP_200_OK
+    remote_dify = is_remote_dify_request(req.url.path)
     if isinstance(exc, HTTPException):
         detail = exc.detail
         msg = {
@@ -50,11 +52,16 @@ def handle_http_exception(req: Request, exc: Exception) -> JSONResponse:
         logger.exception("Unhandled exception")
         msg = {"status_code": 500, "status_message": str(exc)}
         http_status = status.HTTP_500_INTERNAL_SERVER_ERROR
-    logger.error(f"{req.method} {req.url} {exc!s}")
+    if remote_dify:
+        logger.error("{} {} denied ({})", req.method, req.url.path, msg["status_code"])
+    else:
+        logger.error(f"{req.method} {req.url} {exc!s}")
     return JSONResponse(status_code=http_status, content=msg)
 
 
 def handle_request_validation_error(req: Request, exc: RequestValidationError) -> JSONResponse:
+    if is_remote_dify_request(req.url.path):
+        return JSONResponse(content={"status_code": 422, "status_message": "Invalid application request"})
     # Pydantic validator context can contain ValueError instances.
     msg = jsonable_encoder(
         {"status_code": status.HTTP_422_UNPROCESSABLE_ENTITY, "status_message": exc.errors()},
@@ -292,6 +299,7 @@ def create_app():
     app.add_middleware(OpenApiAuditMiddleware)
     app.add_middleware(CustomMiddleware)
     app.add_middleware(WebSocketLoggingMiddleware)
+    app.add_middleware(RemoteDifyNoStoreMiddleware)
 
     @app.exception_handler(AuthJWTException)
     def authjwt_exception_handler(request: Request, exc: AuthJWTException):

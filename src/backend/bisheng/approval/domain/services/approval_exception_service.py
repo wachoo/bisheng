@@ -34,14 +34,56 @@ class ApprovalExceptionService:
         operator_user_id: int,
         approver_user_ids: list[int] | None = None,
         ip_address: str | None = None,
+        tenant_id: int | None = None,
+        transaction=None,
     ):
-        service = cls(instance_repository=ApprovalInstanceRepository)
+        service = cls(instance_repository=transaction or ApprovalInstanceRepository)
         exception = await service._get_exception(exception_id)
         instance = await service._get_instance(exception.instance_id)
 
+        from bisheng.approval.application.remote_dify import is_remote_dify_approval
+        from bisheng.common.errcode.approval import ApprovalRequestPermissionDeniedError
+
+        if is_remote_dify_approval(instance):
+            if tenant_id is not None and instance.tenant_id != tenant_id:
+                raise ApprovalRequestPermissionDeniedError()
+            if action not in {"retry", "assign_approvers"}:
+                raise ApprovalRequestPermissionDeniedError()
+            if exception.exception_type == "execute_failed" and action != "retry":
+                raise ApprovalRequestPermissionDeniedError()
+            if transaction is None and exception.exception_type != "execute_failed":
+                from bisheng.approval.domain.repositories.approval_transaction import ApprovalTransaction
+                from bisheng.core.context.tenant import tenant_execution_scope
+                from bisheng.core.database import get_async_db_session
+
+                with tenant_execution_scope(instance.tenant_id):
+                    async with get_async_db_session() as session, session.begin():
+                        repository = ApprovalTransaction(session)
+                        await repository.get_instance(instance.id)
+                        result = await cls.retry_exception_api(
+                            exception_id=exception_id,
+                            action=action,
+                            operator_user_id=operator_user_id,
+                            approver_user_ids=approver_user_ids,
+                            ip_address=ip_address,
+                            tenant_id=instance.tenant_id,
+                            transaction=repository,
+                        )
+                    await repository.notify_committed()
+                    return result
+            if exception.exception_type != "execute_failed" and (
+                exception.status != "open" or instance.status != ApprovalInstanceStatus.EXCEPTION
+            ):
+                raise ApprovalRequestPermissionDeniedError()
+            if action == "assign_approvers" and (
+                exception.exception_type != "approver_empty" or not instance.flow_version_id
+            ):
+                raise ApprovalRequestPermissionDeniedError()
+
         if action == "skip_node":
             await service.skip_node(exception_id=exception_id, resolved_by_user_id=operator_user_id)
-            await service._write_audit_log(
+            await service._emit(
+                service._write_audit_log,
                 action="approval.exception.skip_node",
                 tenant_id=instance.tenant_id,
                 operator_user_id=operator_user_id,
@@ -65,7 +107,8 @@ class ApprovalExceptionService:
             new_task_ids = [
                 t.id for t in await service.instance_repository.list_tasks(instance.id) if t.id not in existing_task_ids
             ]
-            await service._write_audit_log(
+            await service._emit(
+                service._write_audit_log,
                 action="approval.exception.assign_approver",
                 tenant_id=instance.tenant_id,
                 operator_user_id=operator_user_id,
@@ -86,7 +129,8 @@ class ApprovalExceptionService:
                 exception_id=exception_id,
                 resolved_by_user_id=operator_user_id,
             )
-            await service._write_audit_log(
+            await service._emit(
+                service._write_audit_log,
                 action="approval.exception.retry",
                 tenant_id=instance.tenant_id,
                 operator_user_id=operator_user_id,
@@ -107,7 +151,8 @@ class ApprovalExceptionService:
                 resolved_by_user_id=operator_user_id,
                 scenario_code=instance.scenario_code,
             )
-            await service._write_audit_log(
+            await service._emit(
+                service._write_audit_log,
                 action="approval.exception.retry",
                 tenant_id=instance.tenant_id,
                 operator_user_id=operator_user_id,
@@ -128,7 +173,10 @@ class ApprovalExceptionService:
         elif exception.exception_type == "approver_empty":
             from bisheng.common.errcode.approval import ApprovalApproverEmptyError
 
-            _route_rule, _flow_version_id, node = await service._resolve_retry_route(instance)
+            if is_remote_dify_approval(instance):
+                node = await service._remote_exception_node(instance, exception)
+            else:
+                _route_rule, _flow_version_id, node = await service._resolve_retry_route(instance)
             handler = await service._build_handler(instance.scenario_code)
             req = service._build_gate_request(instance)
             approver_user_ids = await handler.resolve_approvers(getattr(node, "approver_config", {}) or {}, req)
@@ -143,7 +191,8 @@ class ApprovalExceptionService:
         else:
             raise ValueError(f"unsupported exception type: {exception.exception_type}")
 
-        await service._write_audit_log(
+        await service._emit(
+            service._write_audit_log,
             action="approval.exception.retry",
             tenant_id=instance.tenant_id,
             operator_user_id=operator_user_id,
@@ -163,12 +212,27 @@ class ApprovalExceptionService:
         operator_user_id: int,
         reason: str,
         ip_address: str | None = None,
+        tenant_id: int | None = None,
     ):
         if not reason or not reason.strip():
             raise ValueError("cancel reason is required")
         service = cls(instance_repository=ApprovalInstanceRepository)
         exception = await service._get_exception(exception_id)
         instance = await service._get_instance(exception.instance_id)
+
+        from bisheng.approval.application.remote_dify import cancel_remote_dify_exception, is_remote_dify_approval
+        from bisheng.common.errcode.approval import ApprovalRequestPermissionDeniedError
+
+        if is_remote_dify_approval(instance):
+            if tenant_id is not None and instance.tenant_id != tenant_id:
+                raise ApprovalRequestPermissionDeniedError()
+            return await cancel_remote_dify_exception(
+                instance,
+                exception_id=exception_id,
+                operator_user_id=operator_user_id,
+                reason=reason.strip(),
+                ip_address=ip_address,
+            )
 
         # Cancel all pending tasks
         tasks = await service.instance_repository.list_tasks(instance.id)
@@ -278,7 +342,12 @@ class ApprovalExceptionService:
         approver_user_ids = await validate_scenario_candidates(instance, approver_user_ids)
 
         if node is None:
-            node = await self._resolve_exception_node(instance, exception)
+            from bisheng.approval.application.remote_dify import is_remote_dify_approval
+
+            if is_remote_dify_approval(instance):
+                node = await self._remote_exception_node(instance, exception)
+            else:
+                node = await self._resolve_exception_node(instance, exception)
         created_tasks = await self._create_tasks(
             instance_id=instance.id,
             tenant_id=instance.tenant_id,
@@ -298,6 +367,17 @@ class ApprovalExceptionService:
             scenario_code=instance.scenario_code,
             tasks=created_tasks,
         )
+
+    @staticmethod
+    async def _remote_exception_node(instance, exception):
+        from bisheng.common.errcode.approval import ApprovalRetryNoFlowNodesError
+
+        nodes = await ApprovalScenarioRepository.list_node_definitions(instance.tenant_id, instance.flow_version_id)
+        node_code = (exception.detail or {}).get("node_code")
+        node = next((candidate for candidate in nodes if candidate.node_code == node_code), None)
+        if node is None:
+            raise ApprovalRetryNoFlowNodesError()
+        return node
 
     async def _resolve_exception_node(self, instance, exception):
         """Resolve a node-like object (with node_code/node_name/node_order/node_mode) for the
@@ -355,6 +435,12 @@ class ApprovalExceptionService:
     async def skip_node(self, *, exception_id: int, resolved_by_user_id: int) -> None:
         exception = await self._get_exception(exception_id)
         instance = await self._get_instance(exception.instance_id)
+
+        from bisheng.approval.application.remote_dify import is_remote_dify_approval
+        from bisheng.common.errcode.approval import ApprovalRequestPermissionDeniedError
+
+        if is_remote_dify_approval(instance):
+            raise ApprovalRequestPermissionDeniedError()
         detail = exception.detail or {}
 
         node_code = detail.get("node_code", "")
@@ -490,7 +576,8 @@ class ApprovalExceptionService:
 
         # Notify the new approvers that they have a pending task
         for task in created_tasks:
-            await self._notify_user(
+            await self._emit(
+                self._notify_user,
                 sender=operator_user_id,
                 receiver_user_id=task.approver_user_id,
                 action_code="approval_task_pending",
@@ -509,6 +596,12 @@ class ApprovalExceptionService:
     ) -> None:
         exception = await self._get_exception(exception_id)
         instance = await self._get_instance(exception.instance_id)
+
+        from bisheng.approval.application.remote_dify import is_remote_dify_approval
+        from bisheng.common.errcode.approval import ApprovalRequestPermissionDeniedError
+
+        if is_remote_dify_approval(instance):
+            raise ApprovalRequestPermissionDeniedError()
         success = executor(instance.id)
         if success:
             instance.status = ApprovalInstanceStatus.EXECUTED
@@ -528,6 +621,18 @@ class ApprovalExceptionService:
         if not outboxes:
             raise ValueError(f"outbox not found for instance: {instance.id}")
         outbox = outboxes[-1]
+        from bisheng.approval.application.remote_dify import execute_remote_dify_outbox, is_remote_dify_approval
+        from bisheng.common.errcode.approval import ApprovalRequestPermissionDeniedError
+
+        if is_remote_dify_approval(instance):
+            if len(outboxes) != 1:
+                raise ApprovalRequestPermissionDeniedError()
+            return (
+                await execute_remote_dify_outbox(
+                    outbox.id, retry_exception_id=exception_id, retry_operator_id=resolved_by_user_id
+                )
+                is True
+            )
         handler = await self._build_handler(scenario_code)
         try:
             await handler.on_approved(instance.id, outbox.payload_snapshot)
@@ -578,7 +683,8 @@ class ApprovalExceptionService:
         tasks: list[ApprovalTask],
     ) -> None:
         for task in tasks:
-            await self._notify_user(
+            await self._emit(
+                self._notify_user,
                 sender=sender,
                 receiver_user_id=task.approver_user_id,
                 action_code="approval_task_pending",
@@ -591,6 +697,12 @@ class ApprovalExceptionService:
     async def mark_manually_completed(self, *, exception_id: int, resolved_by_user_id: int) -> None:
         exception = await self._get_exception(exception_id)
         instance = await self._get_instance(exception.instance_id)
+
+        from bisheng.approval.application.remote_dify import is_remote_dify_approval
+        from bisheng.common.errcode.approval import ApprovalRequestPermissionDeniedError
+
+        if is_remote_dify_approval(instance):
+            raise ApprovalRequestPermissionDeniedError()
         if exception.exception_type != "execute_failed":
             raise ValueError("mark_manually_completed only applies to execute_failed exceptions")
         instance.status = ApprovalInstanceStatus.EXECUTED
@@ -614,6 +726,14 @@ class ApprovalExceptionService:
                 detail={"exception_id": exception.id, "exception_type": exception.exception_type},
             )
         )
+
+    async def _emit(self, callback, **kwargs):
+        from bisheng.approval.domain.repositories.approval_transaction import ApprovalTransaction
+
+        if isinstance(self.instance_repository, ApprovalTransaction):
+            self.instance_repository.defer(callback, **kwargs)
+        else:
+            await callback(**kwargs)
 
     @staticmethod
     async def _lookup_user_name(user_id: int | None) -> str | None:
@@ -659,9 +779,12 @@ class ApprovalExceptionService:
         req = self._build_gate_request(instance)
 
         # Re-run full condition matching (respects enabled flag and match_config)
-        _gate = ApprovalGate(registry=None)
+        from bisheng.approval.application.remote_dify import is_remote_dify_approval
+        from bisheng.approval.domain.services.approval_registry import ApprovalRegistry
+
+        _gate = ApprovalGate(registry=ApprovalRegistry.with_default_presets())
         matched_route = await _gate._match_first_route(route_rules, req)
-        if matched_route is None:
+        if matched_route is None or (is_remote_dify_approval(instance) and matched_route.route_type != "flow"):
             raise ApprovalRetryNoFlowRouteError()
 
         if matched_route.route_type == "pass":

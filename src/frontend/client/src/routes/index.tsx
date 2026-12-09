@@ -26,6 +26,7 @@ import { LoadingIcon } from '~/components/ui/icon/Loading';
 
 import { usePrefersMobileLayout } from '~/hooks';
 import { squareTypePath } from '~/pages/square/squarePaths';
+import { REMOTE_DIFY_ROUTE } from '~/pages/apps/remoteDifyPaths';
 
 // Route-level code splitting (ledger #27): only the primary landing path
 // (login + main layout + chat home) ships in the entry chunk; every other
@@ -35,6 +36,9 @@ const AppChat = lazy(() => import('@/pages/appChat'));
 const AppChatEntry = lazy(() => import('@/pages/appChat/AppChatEntry'));
 const AgentCenter = lazy(() => import('@/pages/apps'));
 const ExplorePlaza = lazy(() => import('@/pages/apps/explore'));
+const RemoteDifyPage = lazy(() =>
+  import('~/pages/apps/RemoteDifyPage').then((module) => ({ default: module.RemoteDifyPage })),
+);
 const Share = lazy(() => import('@/pages/share'));
 const SkillCenterPage = lazy(() =>
   import('~/pages/skills/SkillCenterPage').then((module) => ({ default: module.SkillCenterPage })),
@@ -230,6 +234,14 @@ export const router = createBrowserRouter([
             element: suspended(
               <MenuApprovalPluginGate pluginId="apps">
                 <AppsExploreRoute />
+              </MenuApprovalPluginGate>
+            ),
+          },
+          {
+            path: REMOTE_DIFY_ROUTE,
+            element: suspended(
+              <MenuApprovalPluginGate pluginId="apps">
+                <RemoteDifyPage />
               </MenuApprovalPluginGate>
             ),
           },

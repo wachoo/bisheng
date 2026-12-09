@@ -37,6 +37,16 @@ async def read_current_person_facts(user_ids):
     return result
 
 
+async def resolve_current_person_in_tenant(user_id: int, tenant_id: int) -> UserPayload:
+    """Rebuild the identity of an active person for delayed work in a verified tenant."""
+    facts = (await read_current_person_facts([user_id])).get(user_id)
+    if not facts or facts["state"] != "active" or facts["tenant_id"] != tenant_id:
+        raise PermissionDeniedError(reason="current_person_tenant_mismatch")
+    return await UserPayload.init_login_user(
+        user_id=facts["id"], user_name=facts["name"], tenant_id=facts["tenant_id"], token_version=facts["token_version"]
+    )
+
+
 async def resolve_web_creation_identity(reference):
     try:
         expires = datetime.fromisoformat(reference["expires_at"])

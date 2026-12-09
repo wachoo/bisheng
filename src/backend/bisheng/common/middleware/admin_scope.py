@@ -49,6 +49,7 @@ MANAGEMENT_API_PREFIXES: tuple[str, ...] = (
     "/api/v1/flows",
     "/api/v1/assistant",
     "/api/v1/apps",
+    "/api/v1/remote-dify-apps",
     "/api/v1/approval/admin",
     "/api/v1/audit",
     "/api/v1/app-runtime-audit",
@@ -62,6 +63,9 @@ MANAGEMENT_API_PREFIXES: tuple[str, ...] = (
 
 # Explicit mutating management routes only: shared reads and calls need no new header.
 _EXPECTED_SCOPE_WRITES = (
+    (frozenset({"POST"}), r"/api/v1/remote-dify-apps"),
+    (frozenset({"PATCH"}), r"/api/v1/remote-dify-apps/[^/]+"),
+    (frozenset({"POST"}), r"/api/v1/remote-dify-apps/[^/]+/(?:publish|withdraw|stop|resume)"),
     (frozenset({"POST", "DELETE"}), r"/api/v1/skill/template/(?:create|[0-9]+)"),
     (frozenset({"PATCH", "DELETE"}), r"/api/v1/apps/[^/]+"),
     (frozenset({"POST"}), r"/api/v1/apps/[^/]+/actions/[^/]+"),

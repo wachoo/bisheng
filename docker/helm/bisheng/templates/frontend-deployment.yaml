@@ -41,6 +41,8 @@ spec:
           env:
             - name: TZ
               value: {{ .Values.timezone | quote }}
+            - name: BS_REMOTE_DIFY_ORIGINS
+              value: {{ .Values.remoteDifyOrigins | default "" | quote }}
             {{- with .Values.frontend.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

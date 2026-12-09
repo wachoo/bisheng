@@ -1,4 +1,68 @@
 {
+  "remoteDify": {
+    "typeName": "远端 Dify 应用",
+    "createTitle": "添加远端 Dify 应用",
+    "editTitle": "配置 Dify 应用",
+    "configure": "配置",
+    "name": "应用名称",
+    "logo": "应用图标",
+    "uploadLogo": "上传应用图标",
+    "uploadingLogo": "正在上传图标…",
+    "removeLogo": "移除图标",
+    "description": "应用描述",
+    "draftUrl": "Dify WebApp URL",
+    "urlHint": "请粘贴已发布 WebApp 的访问链接，或从 Dify 嵌入代码中复制 URL。",
+    "urlExample": "例如 http://dify.example.com/chat/example-app",
+    "effectiveUrl": "当前版本地址",
+    "noEffectiveUrl": "尚未发布",
+    "nextOpen": "恢复上线",
+    "staged": "恢复上线时将启用最新发布的地址。",
+    "create": "添加应用",
+    "save": "保存草稿",
+    "publish": "发布",
+    "stop": "下线",
+    "resume": "恢复上线",
+    "withdraw": "撤回申请",
+    "refresh": "重新加载",
+    "loadFailed": "暂时无法读取 Dify 应用，请重试。",
+    "approvalTitle": "发布审批",
+    "reviewTitle": "Dify WebApp 地址",
+    "submittedUrl": "本次申请地址",
+    "previousUrl": "提交时的生效地址",
+    "state": {
+      "draft": "草稿",
+      "online": "已上线",
+      "stopped": "已下线",
+      "deleted": "已删除"
+    },
+    "approval": {
+      "pending": "待审批",
+      "approved": "已批准，待生效",
+      "executing": "生效中",
+      "executed": "已批准",
+      "rejected": "已驳回",
+      "exception": "审批异常",
+      "withdrawn": "已撤回",
+      "cancelled": "已取消",
+      "execute_failed": "生效失败",
+      "unknown": "状态未知"
+    },
+    "confirm": {
+      "stop": "确定在工作台下线「{{name}}」？",
+      "resume": "确定用最新发布的地址恢复「{{name}}」？",
+      "publish": "确定发布「{{name}}」，让有使用权限的人在工作台打开吗？",
+      "publishUpdate": "确定让工作台使用「{{name}}」已保存的地址吗？",
+      "publishStaged": "确定发布「{{name}}」已保存的地址吗？地址在恢复上线后生效。"
+    },
+    "done": {
+      "save": "草稿已保存",
+      "publish": "应用已发布",
+      "publishStaged": "恢复上线后即可使用已发布的地址",
+      "stop": "应用已下线",
+      "resume": "应用已恢复上线",
+      "withdraw": "已撤回发布申请"
+    }
+  },
   "license": {
     "name": {
       "gateway": "Gateway 授权",

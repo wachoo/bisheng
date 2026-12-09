@@ -1,4 +1,6 @@
 {
+  "16117": "Enter the WebApp URL for a published Dify app from an approved instance.",
+  "16118": "Dify WebApp sources are unavailable. Contact an administrator.",
   "10993": "Your tenant has changed. Reopen the knowledge-base creation form.",
   "403": "No permission to perform this action",
   "404": "Resource not found",

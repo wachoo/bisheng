@@ -18,6 +18,7 @@ from bisheng.core.config.multi_tenant import MultiTenantConf
 from bisheng.core.config.open_platform import OpenApiConf, OpenMcpConf, OpenPlatformConf
 from bisheng.core.config.openfga import OpenFGAConf
 from bisheng.core.config.reconcile import ReconcileConf
+from bisheng.core.config.remote_dify import DEFAULT_REMOTE_DIFY_PATH_PREFIXES, RemoteDifyConf, RemoteDifySource
 from bisheng.core.config.sso_sync import SSOSyncConf
 from bisheng.core.config.user_tenant_sync import UserTenantSyncConf
 
@@ -1095,6 +1096,7 @@ class Settings(BaseModel):
     # wiring. Sibling key of open_platform, never merged with it — any
     # combination of the two must boot (AC-61).
     app_runtime: AppRuntimeConf = AppRuntimeConf()
+    remote_dify: RemoteDifyConf = Field(default_factory=RemoteDifyConf, validate_default=True)
     open_mcp: OpenMcpConf = OpenMcpConf()
     openfga: OpenFGAConf = OpenFGAConf()
     user_tenant_sync: UserTenantSyncConf = UserTenantSyncConf()
@@ -1105,6 +1107,24 @@ class Settings(BaseModel):
     database_pool: DatabasePoolConf = DatabasePoolConf()
     metric_log: MetricLogConf = MetricLogConf()
     sandbox_conf: SandboxConf = Field(default_factory=SandboxConf)
+
+    @field_validator("remote_dify", mode="after")
+    @classmethod
+    def match_remote_dify_ingress_origins(cls, config: RemoteDifyConf) -> RemoteDifyConf:
+        origins = os.getenv("BS_REMOTE_DIFY_ORIGINS", "").split()
+        if not origins:
+            return config
+        ingress_config = RemoteDifyConf(
+            sources=tuple(
+                RemoteDifySource(origin=origin, webapp_path_prefixes=DEFAULT_REMOTE_DIFY_PATH_PREFIXES)
+                for origin in origins
+            )
+        )
+        if config.sources:
+            if {source.origin for source in config.sources} != {source.origin for source in ingress_config.sources}:
+                raise ValueError("remote_dify.sources must match BS_REMOTE_DIFY_ORIGINS")
+            return config
+        return ingress_config
 
     @field_validator("database_url")
     @classmethod

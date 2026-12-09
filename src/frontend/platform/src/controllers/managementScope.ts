@@ -24,6 +24,8 @@ export function requiresManagementScope(method: string, raw: string): boolean {
   const rules: [readonly string[], RegExp][] = [
     [['POST', 'DELETE'], /^\/api\/v1\/skill\/template\/(?:create|[0-9]+)$/],
     [['PATCH','DELETE'], /^\/api\/v1\/apps\/[^/]+$/],
+    [['POST'], /^\/api\/v1\/remote-dify-apps(?:\/[^/]+\/(?:publish|stop|resume|withdraw))?$/],
+    [['PATCH'], /^\/api\/v1\/remote-dify-apps\/[^/]+$/],
     [['POST'], /^\/api\/v1\/apps\/[^/]+\/actions\/[^/]+$/],
     [['POST','PUT','DELETE'], /^\/api\/v1\/apps\/[^/]+\/secrets\/[^/]+$/],
     [['PATCH'], /^\/api\/v1\/apps\/[^/]+\/data\/tables\/[^/]+\/rows(?:\/[^/]+)?$/],

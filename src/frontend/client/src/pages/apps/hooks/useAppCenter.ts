@@ -7,6 +7,7 @@ import { getFrequently, pinAppApi, recordUsedAppApi } from "~/api/apps";
 import { useToastContext } from "~/Providers";
 import { useLocalize } from "~/hooks";
 import { getAppShareUrl } from "~/pages/apps/appUtils";
+import { isRemoteDifyApp, remoteDifyPath } from "~/pages/apps/remoteDifyPaths";
 import {
   appSearchQueryState,
   filteredAppsSelector,
@@ -162,6 +163,10 @@ export function useAppCenter() {
   const continueChat = useCallback(
     (app: AppItem) => {
       if (blockDemoApp(app)) return;
+      if (isRemoteDifyApp(app)) {
+        navigate(remoteDifyPath(app.id), { state: { appSurfaceReturn: "/apps" } });
+        return;
+      }
       // Hosted applications (flow_type 35) are web surfaces, not conversations:
       // they must open `/apps/{slug}` (served outside this SPA), not the chat route
       // they have none of. Open in a NEW tab so the app center stays put — a
@@ -198,6 +203,10 @@ export function useAppCenter() {
   const startChat = useCallback(
     (app: AppItem) => {
       if (blockDemoApp(app)) return;
+      if (isRemoteDifyApp(app)) {
+        navigate(remoteDifyPath(app.id), { state: { appSurfaceReturn: "/apps" } });
+        return;
+      }
       const chatId = generateUUID(32);
       const returnTo = normalizeAppChatReturn(location.pathname) ?? "/apps";
       writeAppChatOrigin(chatId, "center");
@@ -221,7 +230,7 @@ export function useAppCenter() {
   /** Copy share link to clipboard */
   const shareApp = useCallback(
     async (app: AppItem) => {
-      if (app.can_share !== true) return;
+      if (isRemoteDifyApp(app) || app.can_share !== true) return;
       const url = getAppShareUrl(app.id, app.flow_type);
       try {
         await copyText(url);

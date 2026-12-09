@@ -962,10 +962,7 @@
   },
   "src/pages/BuildPage/apps.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
+      "count": 4
     }
   },
   "src/pages/BuildPage/assistant/CreateAssistant.tsx": {

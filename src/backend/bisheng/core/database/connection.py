@@ -29,6 +29,30 @@ def _redacted_database_url(url: str) -> str:
     return make_url(url).render_as_string(hide_password=True)
 
 
+def _install_mysql_connect_collation(engine: Engine) -> None:
+    """Pin every new MySQL connection's collation to the schema's one.
+
+    BiSheng's schema is ``utf8mb4_unicode_ci``, but ``charset=utf8mb4`` makes
+    PyMySQL/aiomysql issue a bare ``SET NAMES utf8mb4``, which resets
+    ``collation_connection`` to utf8mb4's server default
+    (``utf8mb4_0900_ai_ci`` on stock MySQL 8). SQLAlchemy's aiomysql dialect
+    then re-runs ``SET NAMES <character_set_name>`` in its ``on_connect``
+    hook, after any ``init_command``, so neither my.cnf's ``init_connect`` nor
+    a connect arg can win. Any join between a plain ``CAST(... AS CHAR)``
+    and a VARCHAR column then fails with ``1267 Illegal mix of collations``.
+    A ``connect`` listener runs after the dialect's ``on_connect`` and is the
+    only hook that reliably holds.
+    """
+
+    @event.listens_for(engine, "connect")
+    def _set_connection_collation(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci")
+        finally:
+            cursor.close()
+
+
 def _install_db_metric_events(engine: Engine, engine_name: str) -> None:
     """Attach cursor-timing metric listeners to a sync Engine (F042 T005).
 
@@ -130,15 +154,6 @@ class DatabaseConnectionManager:
             if "connect_args" not in config:
                 config["connect_args"] = {}
             config["connect_args"]["charset"] = "utf8mb4"
-            # ``charset`` makes PyMySQL/aiomysql issue a bare ``SET NAMES
-            # utf8mb4`` after connecting, which resets collation_connection to
-            # utf8mb4's server default (utf8mb4_0900_ai_ci on stock MySQL 8)
-            # and overrides my.cnf's init_connect. Joins between a plain
-            # ``CAST(... AS CHAR)`` and a VARCHAR column then fail with 1267
-            # Illegal mix of collations, because every table is
-            # utf8mb4_unicode_ci. init_command runs after the driver's SET
-            # NAMES, so this pins the connection collation to the schema's.
-            config["connect_args"]["init_command"] = "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci"
 
         return config
 
@@ -215,6 +230,8 @@ class DatabaseConnectionManager:
             # DaMeng URLs are already normalized in __init__ (schema moved to
             # the query string), so database_url is used as-is for every engine.
             self._engine = create_engine(self.database_url, **config)
+            if make_url(self.database_url).get_backend_name() == "mysql":
+                _install_mysql_connect_collation(self._engine)
             _install_db_metric_events(self._engine, "sync")
             logger.debug("Created sync database engine for %s", _redacted_database_url(self.database_url))
 
@@ -230,6 +247,8 @@ class DatabaseConnectionManager:
             config.pop("poolclass", None)
 
             self._async_engine = create_async_engine(self.async_database_url, **config)
+            if make_url(self.database_url).get_backend_name() == "mysql":
+                _install_mysql_connect_collation(self._async_engine.sync_engine)
             # Cursor events fire on the underlying sync engine; the async pool is
             # reached via sync_engine.pool (design §5 坑 9).
             _install_db_metric_events(self._async_engine.sync_engine, "async")

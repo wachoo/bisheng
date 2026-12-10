@@ -251,10 +251,8 @@ export default function MainLayout() {
                                 (isSuperAdmin || user.web_menu?.includes("company_" + board)) &&
                                 window.APP_CONFIG?.companyBoardMenus?.[board] !== false &&
                                 <NavLink key={board} to={"/" + board} className={pendingNavClass("company_" + board)}>
-                                    <Outlined.Dashboard className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                    <span className="ml-[14px] text-[14px] leading-[48px] whitespace-nowrap">
-                                        {t(board === "leadboard" ? "menu.companyLeadboard" : "menu.companyMonitorboard")}
-                                    </span>
+                                    <Outlined.Dashboard />
+                                    <span>{t(board === "leadboard" ? "menu.companyLeadboard" : "menu.companyMonitorboard")}</span>
                                 </NavLink>
                             ))}
                             {showAdminNav("board") && window.APP_CONFIG?.companyBoardMenus?.dashboard !== false && (
@@ -273,10 +271,8 @@ export default function MainLayout() {
                             {(isSuperAdmin || (user.web_menu?.includes("company_monitorboard") && user.web_menu?.includes("company_board_ledger"))) &&
                                 window.APP_CONFIG?.companyBoardMenus?.monitorboard !== false && (
                                 <NavLink to={ledgerPath} className={pendingNavClass("company_board_ledger")}>
-                                    <Outlined.Edit className="h-4 w-4 my-4 mr-2 shrink-0" />
-                                    <span className="ml-[14px] text-[14px] leading-[48px] whitespace-nowrap">
-                                        {t("menu.companyBoardLedger")}
-                                    </span>
+                                    <Outlined.Edit />
+                                    <span>{t("menu.companyBoardLedger")}</span>
                                 </NavLink>
                             )}
                             {(showAdminNav("build") || canManageWorkbenchConfig) && (
@@ -458,7 +454,7 @@ export default function MainLayout() {
                                             >
                                                 <Link
                                                     className="m-0 flex h-full w-full flex-col items-center justify-center p-0"
-                                                    to={"https://m7a7tqsztt.feishu.cn/wiki/ZxW6wZyAJicX4WkG0NqcWsbynde"}
+                                                    to={"https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273"}
                                                     target="_blank"
                                                 >
                                                     <Outlined.BookOpenText className=" mx-auto w-5 h-5" />
@@ -502,7 +498,7 @@ export default function MainLayout() {
                                 <GithubIcon className="side-bar-button-size mx-auto" />
                                 Github
                             </a>
-                            <a href={"https://m7a7tqsztt.feishu.cn/wiki/ZxW6wZyAJicX4WkG0NqcWsbynde"} target="_blank">
+                            <a href={"https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273"} target="_blank">
                                 <Outlined.BookOpenText className="side-bar-button-size mx-auto" />{" "}
                                 {t("menu.onlineDocumentation")}
                             </a>

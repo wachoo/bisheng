@@ -88,7 +88,7 @@ describe('DshPage navigation', () => {
         const labels = [
             'dsh.unified.credits', 'dsh.unified.usage', 'dsh.unified.models',
             'dsh.auditTab', 'dsh.contentSafety.title', 'dsh.accessSettings',
-            'dsh.enterprisePlugins',
+            'dsh.clientDownload', 'dsh.enterprisePlugins',
         ]
         expect(tabs).toHaveLength(labels.length)
         labels.forEach((label, index) => expect(tabs[index]).toHaveAccessibleName(label))
@@ -194,7 +194,7 @@ describe('DshPage navigation', () => {
         { user_id: 4, user_name: 'child', role: 'user', is_child_admin: true },
     ])('preserves management access for $user_name administrators', user => {
         renderPage('/dsh', user)
-        expect(screen.getAllByRole('tab')).toHaveLength(7)
+        expect(screen.getAllByRole('tab')).toHaveLength(user.is_child_admin ? 7 : 8)
         expect(screen.getByTestId('dsh-section')).toHaveTextContent('credits')
         expect(screen.getByRole('tab', { name: 'dsh.contentSafety.title' })).toBeInTheDocument()
     })
@@ -203,7 +203,7 @@ describe('DshPage navigation', () => {
         browserConfig.isPro = isPro
         renderPage('/dsh', { user_id: 1, user_name: 'admin', role: 'admin', tenant_id: 1 })
         expect(screen.queryByRole('tab', { name: 'dsh.contentSafety.title' })).toBeNull()
-        expect(screen.getAllByRole('tab')).toHaveLength(6)
+        expect(screen.getAllByRole('tab')).toHaveLength(7)
         expect(screen.queryByRole('heading', { name: 'dsh.contentSafety.title', hidden: true })).toBeNull()
         expect(getDshSafetyCapabilities).not.toHaveBeenCalled()
         expect(getDshSensitivePolicy).not.toHaveBeenCalled()

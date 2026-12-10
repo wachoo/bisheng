@@ -18,6 +18,7 @@ from bisheng.knowledge.domain.models.knowledge import (
     KnowledgeDao,
     KnowledgeState,
     KnowledgeTypeEnum,
+    requires_space_content_grant,
 )
 from bisheng.knowledge.domain.models.knowledge_file import (
     FileType,
@@ -249,6 +250,7 @@ class KnowledgeContainerPermissionRecord:
     owner_user_id: int
     permission_version: int
     context_version: str
+    requires_content_grant: bool = False
 
 
 class KnowledgeContainerPermissionLoader(Protocol):
@@ -324,6 +326,7 @@ class KnowledgeContainerDaoPermissionLoader:
             resource_id=str(row.id),
             status=status,
             kind=kind,
+            requires_content_grant=requires_space_content_grant(row),
             owner_user_id=int(row.user_id or 0),
             permission_version=version,
             context_version=context_version,
@@ -364,6 +367,7 @@ class KnowledgeContainerDaoPermissionLoader:
                     resource_id=str(row.id),
                     status=status,
                     kind=kind,
+                    requires_content_grant=requires_space_content_grant(row),
                     owner_user_id=int(row.user_id or 0),
                     permission_version=snapshot.version,
                     context_version=context_version,
@@ -777,6 +781,7 @@ class F048KnowledgeContainerPermissionAdapter:
             resource_type=record.resource_type,
             resource_id=record.resource_id,
             resource_version=record.permission_version,
+            requires_content_grant=record.requires_content_grant,
             context_version=record.context_version,
         )
 
@@ -801,6 +806,7 @@ class F048KnowledgeContainerPermissionAdapter:
             resource_type=record.resource_type,
             resource_id=record.resource_id,
             resource_version=record.permission_version,
+            requires_content_grant=record.requires_content_grant,
             context_version=record.context_version,
         )
 
@@ -819,6 +825,7 @@ class KnowledgeFilePermissionRecord:
     parent_type: str
     parent_id: str
     mode: str
+    requires_content_grant: bool = False
     ancestor_ids: tuple[str, ...] = ()
 
 
@@ -928,6 +935,7 @@ class KnowledgeFileDaoPermissionLoader:
                     parent_id=parent_id,
                     mode=snapshot.mode,
                     ancestor_ids=ancestors,
+                    requires_content_grant=requires_space_content_grant(knowledge),
                 )
             )
         emit_metric(
@@ -973,7 +981,7 @@ class KnowledgeFileDaoPermissionLoader:
             parent_type = "knowledge_space" if knowledge.type == KnowledgeTypeEnum.SPACE.value else "knowledge_library"
             parent_id = str(knowledge.id)
         tenant_id = int(row.tenant_id or 0)
-        if tenant_id <= 0:
+        if tenant_id <= 0 or tenant_id != knowledge.tenant_id:
             return None
         version, permission_context = await self._versions.get_permission_version(
             tenant_id=tenant_id,
@@ -1012,6 +1020,7 @@ class KnowledgeFileDaoPermissionLoader:
             parent_id=parent_id,
             mode=mode_row.mode,
             ancestor_ids=ancestors,
+            requires_content_grant=requires_space_content_grant(knowledge),
         )
 
 
@@ -1344,6 +1353,7 @@ class F048KnowledgeFilePermissionAdapter:
             resource_type=record.resource_type,
             resource_id=record.resource_id,
             resource_version=record.permission_version,
+            requires_content_grant=record.requires_content_grant,
             context_version=record.context_version,
             parent_type=record.parent_type,
             parent_id=record.parent_id,
@@ -1380,6 +1390,7 @@ class F048KnowledgeFilePermissionAdapter:
             resource_type=record.resource_type,
             resource_id=record.resource_id,
             resource_version=record.permission_version,
+            requires_content_grant=record.requires_content_grant,
             context_version=record.context_version,
             parent_type=record.parent_type,
             parent_id=record.parent_id,

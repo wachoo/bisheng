@@ -74,8 +74,11 @@ async function verify(page) {
   const date = new Date(period + "-01T00:00:00Z");
   date.setUTCMonth(date.getUTCMonth() - 1);
   const previous = date.toISOString().slice(0, 7);
-  await details.getByLabel("统计月份").fill(previous);
-  await page.waitForURL((url) => url.searchParams.get("period") === previous);
+  await details.locator("[data-range-picker]").click();
+  await page.getByRole("radio", { name: "按月", exact: true }).click();
+  await page.getByLabel("按月", { exact: true }).fill(previous);
+  await page.getByRole("button", { name: "应用", exact: true }).click();
+  await page.waitForURL(url => url.searchParams.get("detailRange") === "month:" + previous);
   await details.locator("[data-back]").click();
   await page.getByRole("region", { name: "Skill · 使用排行", exact: true }).waitFor();
   assert.equal(await skill.getAttribute("aria-pressed"), "true");

@@ -1,4 +1,39 @@
 {
+  "range": {
+    "launched": "稼働済み",
+    "healthDefinition": "集計期間の実行成功率に応じて分類します。",
+    "employeeRegister": "デジタル従業員構築台帳",
+    "trend": "実行推移",
+    "viewCounts": "期間ごとの件数を表示",
+    "operationalLedger": "資産運用台帳",
+    "sceneDefinition": "集計期間内に関連するデジタル従業員が成功したサービスを集計します。同一実行は複数のシナリオを通じて1回、同一利用者は複数の従業員を通じて1人と数えます。",
+    "label": "集計期間",
+    "all": "全期間",
+    "year": "今年",
+    "month": "月別",
+    "dates": "日付指定",
+    "apply": "適用",
+    "invalidDates": "有効な開始日と終了日を指定してください。",
+    "undated": "産出日時不明",
+    "period": "期間",
+    "department": "部署",
+    "allDepartments": "すべての部署",
+    "unassigned": "未所属",
+    "search": "名前、部署、テーマで検索",
+    "asset": "資産名",
+    "type": "種類",
+    "employee": "デジタル従業員",
+    "published": "初回公開日",
+    "topics": "関連テーマ",
+    "planYear": "年度",
+    "runs": "期間内の成功実行",
+    "rating": "高評価率",
+    "lastUsed": "最終利用",
+    "records": "利用明細",
+    "fresh": "新規資産",
+    "connected": "接続済み",
+    "planned": "計画数"
+  },
   "sceneService": {
     "uses": "本年の利用回数",
     "users": "利用者数",
@@ -13,6 +48,7 @@
     "definition": "関連するデジタル従業員の本年の成功した実行を集計します。複数のシナリオで共有する実行は1回、複数の従業員を利用した利用者は1人として数えます。「—」は確認できる実行記録がないことを示します。"
   },
   "monitorView": {
+    "dailyTrend": "日別実行推移",
     "successDefinition": "成功回数 / 完了した実行回数",
     "noMonitoring": "監視記録はありません",
     "unknownHealth": "健全性を判定するデータがありません",
@@ -63,7 +99,8 @@
   "forms": {
     "annual": "年度整備計画",
     "knowledge": "ナレッジ接続計画",
-    "assetMoved": "テーマ、関連シナリオ、事例は資産の作成・編集画面で登録できます。"
+    "assetMoved": "テーマ、関連シナリオ、事例は資産の作成・編集画面で登録できます。",
+    "spaceAttribution": "ナレッジスペースの分類"
   },
   "navigation": {
     "detail": "データ明細",
@@ -83,7 +120,7 @@
       "bytes": "24 KBを超えています。行数またはセルの内容を減らしてください。",
       "quote": "引用符付きのセルが正しく閉じられているか確認してください。"
     },
-    "title": "看板入力台帳",
+    "title": "ボード管理",
     "all": "すべての台帳",
     "denied": "台帳を管理する権限がありません。",
     "saved": "保存しました。対象期間の看板で確認できます。",
@@ -207,7 +244,7 @@
   "activity": "利用状況",
   "monitor": "実行監視",
   "feedback": "フィードバック",
-  "register": "台帳管理",
+  "register": "ボード管理",
   "employeeUses": "デジタル従業員の成功タスク",
   "knowledgeUses": "ナレッジ検索成功",
   "skillUses": "スキルの実呼び出し",
@@ -325,5 +362,40 @@
   "loadFailed": "データの読み込みに失敗しました",
   "retry": "再試行",
   "loading": "データを読み込んでいます…",
-  "denied": "このアカウントには閲覧権限がありません"
+  "denied": "このアカウントには閲覧権限がありません",
+  "spaces": {
+    "departmentSpaces": "部門ナレッジスペース",
+    "all": "すべてのスペース",
+    "manage": "部門スペースを管理",
+    "scope": "表示範囲",
+    "name": "名称",
+    "department": "所属部門",
+    "status": "稼働状態",
+    "access": "参加方法",
+    "display": "一覧表示",
+    "hidden": "非表示",
+    "shown": "表示",
+    "empty": "データがありません",
+    "by": "設定対象",
+    "space": "ナレッジスペース",
+    "search": "名称を検索",
+    "select": "選択",
+    "topic": "テーマ",
+    "category": "業務分類",
+    "apply": "選択した {{count}} 件に適用",
+    "inherit": "継承に戻す",
+    "saved": "{{count}} 件を更新しました",
+    "states": {
+      "0": "未公開",
+      "1": "利用可能",
+      "2": "コピー中",
+      "3": "再構築中",
+      "4": "失敗"
+    },
+    "accessTypes": {
+      "public": "公開",
+      "private": "非公開",
+      "approval": "承認制"
+    }
+  }
 }

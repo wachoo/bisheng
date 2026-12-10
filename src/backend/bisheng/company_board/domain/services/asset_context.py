@@ -24,6 +24,7 @@ from bisheng.company_board.domain.services.knowledge_progress import (
     legacy_connections,
     system_other_category_id,
 )
+from bisheng.company_board.domain.repositories.space_attribution import department_by_space, latest_rules, selected_binding
 from bisheng.core.database import get_async_db_session
 from bisheng.database.models.app import App
 from bisheng.database.models.assistant import Assistant
@@ -99,6 +100,20 @@ async def require_asset_editor(user, tenant, asset_key):
 async def attach_asset_topics(tenant, year, cutoff, assets, rows):
     opts = await binding_options(tenant, year, rows, cutoff)
     by_key = await latest_bindings(tenant, cutoff)
+    if any(a.get("knowledge_type") == KnowledgeTypeEnum.SPACE.value for a in assets):
+        async with get_async_db_session() as db:
+            space_depts = await department_by_space(db, tenant)
+            rules = await latest_rules(db, tenant, cutoff)
+        for asset in assets:
+            if asset.get("knowledge_type") == KnowledgeTypeEnum.SPACE.value:
+                key = asset["id"]
+                ident = int(key.split(":")[1])
+                dept = space_depts.get(ident)
+                if ident in space_depts:
+                    asset["department_id"] = dept
+                selected = selected_binding(rules, ident, dept)
+                if selected:
+                    by_key[key] = selected
     old = await legacy_assignments(tenant, year, cutoff, rows)
     known = {r["id"] for r in rows if r["kind"] == "topic"}
     edited_assets = set()
@@ -107,10 +122,15 @@ async def attach_asset_topics(tenant, year, cutoff, assets, rows):
         if key in by_key:
             edited_assets.add(asset["id"])
         prior = old.get(asset["id"])
+        binding = by_key.get(key)
+        if asset.get("builtin_tool"):
+            # Built-in tools are governed together by the system topic policy.
+            prior = binding = None
+            edited_assets.add(asset["id"])
         ident, name = (
             (prior["topic"], prior["topic_name"])
-            if key not in by_key and prior
-            else effective_topic(by_key.get(key), opts)
+            if binding is None and prior
+            else effective_topic(binding, opts)
         )
         asset["topic_id"] = ident
         if asset["kind"] == "knowledge" and key in by_key:

@@ -13,6 +13,16 @@ from uuid import uuid4
 from langchain_core.callbacks.base import BaseCallbackHandler
 
 current_observation = ContextVar("web_board_observation", default=None)
+current_workflow_deliveries = ContextVar("workflow_board_deliveries", default=None)
+
+
+@contextmanager
+def observe_workflow_deliveries(receipts):
+    token = current_workflow_deliveries.set(receipts)
+    try:
+        yield
+    finally:
+        current_workflow_deliveries.reset(token)
 
 # Classify files when the assistant registers a generated delivery.
 DOCUMENT_OUTPUT_SUFFIXES = {
@@ -58,6 +68,7 @@ class BoardObservation(BaseCallbackHandler):
         self.started_at = None
         self.input_message_id = None
         self.version_members = set()
+        self.delivered_files: dict[str, datetime] = {}
         self.started = False
         self.incomplete = False
         self.lock = RLock()

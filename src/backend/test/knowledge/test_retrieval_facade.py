@@ -183,6 +183,47 @@ async def test_admin_actor_scans_tenant_but_personal_scope_does_not(
     assert fake_visible_objects.calls
 
 
+async def test_admin_scope_counts_visible_matches_across_raw_pages(
+    monkeypatch, fake_engine, knowledge_rows, fake_visibility
+):
+    from bisheng.knowledge.domain.services import retrieval_facade_service as facade_mod
+
+    monkeypatch.setattr(facade_mod, "RETRIEVAL_SCOPE_MAX", 2)
+    for ident in range(8, 0, -1):
+        row = knowledge_rows(ident, SPACE, name="新空间" if ident > 2 else "查找旧空间")
+        row.tenant_id = 2 if ident == 2 else 1
+        row.update_time = ident
+    rows = list(knowledge_rows.table.values())
+    pages = []
+
+    async def scan(name, knowledge_type, *, limit, cursor):
+        assert limit == 2
+        pages.append((knowledge_type, cursor))
+        return [
+            row
+            for row in rows
+            if row.type == knowledge_type.value and (cursor is None or (row.update_time, row.id) < cursor)
+        ][:limit]
+
+    monkeypatch.setattr(facade_mod.KnowledgeDao, "aget_all_knowledge", scan)
+    # The first two pages contain only restricted spaces. ID 2 is in another tenant.
+    fake_visibility.granted["knowledge_space"] = {4, 2, 1}
+    admin = user_identity(tenant_admin=True)
+    items = await RetrievalFacadeService.list_accessible_knowledge(admin, limit=2)
+    assert [item.knowledge_id for item in items] == [4, 1]
+    assert pages[-1] == (KnowledgeTypeEnum.SPACE, (3, 3))
+    search = await RetrievalFacadeService.list_accessible_knowledge(admin, name="旧空间", limit=1)
+    assert [item.knowledge_id for item in search] == [1]
+    result = await RetrievalFacadeService.retrieve(admin, RetrievalRequest(query="q"))
+    assert result.effective_scope == [4, 1]
+
+    fake_visibility.granted["knowledge_space"].add(3)
+    with pytest.raises(RetrievalScopeTooLargeError):
+        await RetrievalFacadeService.retrieve(admin, RetrievalRequest(query="q"))
+    with pytest.raises(KnowledgeUnreachableError):
+        await RetrievalFacadeService.retrieve(admin, RetrievalRequest(query="q", knowledge_ids=[8]))
+
+
 # ---------------------------------------------------------------------------
 # AC-11 / AC-27 — one answer for every kind of unreachable
 # ---------------------------------------------------------------------------

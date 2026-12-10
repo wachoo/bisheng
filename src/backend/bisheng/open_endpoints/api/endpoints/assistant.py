@@ -25,6 +25,7 @@ from bisheng.common.errcode.open_api import OpenApiCredentialInvalidError
 from bisheng.common.schemas.api import PageData, resp_200
 from bisheng.common.schemas.telemetry.event_data_schema import ApplicationAliveEventData, ApplicationProcessEventData
 from bisheng.common.services import telemetry_service
+from bisheng.company_board.domain.services.runtime import record_saved_assistant_reply
 from bisheng.core.logger import trace_id_var
 from bisheng.open_api.application.access_context import open_api_access_context, validate_bearer
 from bisheng.open_api.domain.context import OpenApiExecutionSnapshot, get_current_open_api_principal
@@ -206,6 +207,7 @@ async def chat(*, websocket: WebSocket, assistant_id: str, chat_id: str | None =
                 websocket,
                 session_subject=session_subject,
                 message_admission=message_admission,
+                board_delivery_sink=record_saved_assistant_reply if session_subject.subject_type == "user" else None,
             )
     except WebSocketException as exc:
         logger.error("websocket exception: {}", exc)

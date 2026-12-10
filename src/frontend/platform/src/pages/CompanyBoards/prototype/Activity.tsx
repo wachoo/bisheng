@@ -1,3 +1,5 @@
+import { rangeDays } from "../drilldownRange";
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { StateView } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
@@ -17,6 +19,7 @@ import {
   sceneAssets,
   pct,
   useBoardOverview,
+  useDetailTrends,
   useBoardTrends,
 } from "./ActivityData";
 import { Chart, Link, Metric, Options, Panel, Table, TrendNotice, useText } from "./ActivityWidgets";
@@ -53,6 +56,10 @@ function Tabs({
   );
 }
 function released(data: BoardOverview) {
+  if (data.detail_range) {
+    const ids = new Set(data.ledger.filter(r => r.kind === "release").map(r => r.asset_key));
+    return data.assets.filter(a => a.published_in_range ?? ids.has(a.id));
+  }
   const keys = new Set(
     monthlyReleases(data)
       .filter((r) => r.asset_key)
@@ -338,14 +345,13 @@ export function ActivityDetail(props: PrototypeDetailProps) {
 function Detail(props: PrototypeDetailProps & { route: string; scope: string }) {
   const { data, open, route, scope } = props,
     t = useText(),
-    request = useBoardTrends(data, props.board),
-    series = request.data,
-    month = data.month || 12;
+    request = useDetailTrends(props.board),
+    series = request.data;
+  const { t: boardText } = useTranslation("companyBoards");
   const [kind, setKind] = useState(scope || (route === "app-ranking" ? "employee" : "all")),
     [dept, setDept] = useState("all"),
-    [when, setWhen] = useState("month"),
     [topic, setTopic] = useState("all");
-  const point = when === "90" ? series?.last90 : series?.months[(Number(when) || month) - 1];
+  const point = series?.total;
   const depOptions = [
     ["all", t("全公司")],
     ...data.departments.map((d) => [String(d.id), d.name]),
@@ -366,8 +372,6 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
     const params = new URLSearchParams();
     if (id.startsWith("asset:") && !directory) {
       if (dept !== "all") params.set("department", dept);
-      params.set("window", Number(when) ? "month" : when);
-      if (Number(when)) params.set("month", when);
     }
     return <Link open={open} to={id + (params.size ? "?" + params.toString() : "")} title={name} />;
   };
@@ -375,7 +379,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
     <div className="al-tabs al-register-views" role="group" aria-label={t("资产台账视图")}>
       {[
         ["activity-catalog", "发布目录"],
-        ["activity-new", "月度新增"],
+        ["activity-new", boardText("range.fresh")],
         ["usage-ledger", "使用明细"],
         ["app-ranking", "分类使用榜"],
       ].map(([k, name]) => (
@@ -407,16 +411,16 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
   if (route === "usage-data" || route === "tokens") {
     const tokens = route === "tokens";
     return (
-      <Panel title={t("月度数据")}>
+      <Panel title={boardText("range.records")}>
         <Table
           heads={(tokens
-            ? ["月份", "Token 消耗（百万）"]
-            : ["月份", "资产使用次数", "AI 交互轮次数（全公司）"]
+            ? [boardText("range.period"), "Token 消耗（百万）"]
+            : [boardText("range.period"), "资产使用次数", "AI 交互轮次数（全公司）"]
           ).map(t)}
-          rows={Array.from({ length: month }, (_, i) => {
-            const m = aggregation(series?.months[i]);
+          rows={(series?.buckets ?? []).map(bucket => {
+            const m = aggregation(bucket);
             return [
-              i + 1 + " " + t("月"),
+              bucket.key,
               ...(tokens
                 ? [fmt(m.tokens === null ? null : m.tokens / 1e6)]
                 : [
@@ -443,7 +447,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
         <Table
           heads={[
             "部门",
-            "本月新增资产",
+            boardText("range.fresh"),
             "员工执行",
             "知识库检索",
             "Skill 使用",
@@ -467,6 +471,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
       <Directory
         props={props}
         point={point}
+        days={rangeDays(props.range, data.cutoff, series?.buckets[0]?.start_date)}
         fresh={released(data)}
         published={publishedDirectory(data)}
         nav={nav}
@@ -499,16 +504,6 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
         <Panel title={t("完整排行")}>
           <div className="al-toolbar al-operations-filters">
             {filterKind}
-            <Options
-              label={t("周期")}
-              value={when}
-              set={setWhen}
-              options={[
-                ["month", t("当前月份")],
-                ["90", t("近 90 天")],
-                ...Array.from({ length: month }, (_, i) => [String(i + 1), i + 1 + " " + t("月")]),
-              ]}
-            />
             {filterDept}
             <Options
               label={t("所属专题")}

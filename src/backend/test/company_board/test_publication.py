@@ -1,25 +1,32 @@
 import unittest
 from contextlib import asynccontextmanager
 from datetime import date, datetime
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import event
+from sqlalchemy import event, insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import Session
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from bisheng.company_board.domain.models.feedback import BoardRating
 from bisheng.company_board.domain.models.ledger import BoardLedger
+from bisheng.company_board.domain.models.runtime_event import BoardRuntimeEvent
 from bisheng.company_board.domain.models.supplement import BoardSupplement
 from bisheng.company_board.domain.repositories import ledger
-from bisheng.company_board.domain.repositories.catalog import load_catalog
 from bisheng.company_board.domain.repositories import publication as pub
+from bisheng.company_board.domain.repositories.catalog import load_catalog
+from bisheng.company_board.domain.services.drilldown_range import resolve_drilldown_window
+from bisheng.company_board.domain.services.publication_report import employee_construction, publication_report
 from bisheng.database.models.app import App, AppDao
 from bisheng.database.models.assistant import Assistant, AssistantStatus
 from bisheng.database.models.audit_log import AuditLog
 from bisheng.database.models.department import Department, UserDepartment
 from bisheng.database.models.flow import Flow, FlowStatus, FlowType
+from bisheng.knowledge.domain.models.department_knowledge_space import DepartmentKnowledgeSpace
 from bisheng.knowledge.domain.models.knowledge import (
     AuthTypeEnum,
     Knowledge,
@@ -39,6 +46,9 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
         async with self.engine.begin() as conn:
             for model in (
                 BoardLedger,
+                BoardRating,
+                DepartmentKnowledgeSpace,
+                BoardRuntimeEvent,
                 BoardSupplement,
                 Department,
                 UserDepartment,
@@ -71,7 +81,7 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
             listeners.extend([(model, "after_insert", pub.inserted), (model, "after_update", pub.changed)])
         for args in listeners:
             if not event.contains(*args):
-                self.addCleanup(event.remove, *args)
+                self.addCleanup(lambda args=args: event.remove(*args) if event.contains(*args) else None)
 
     async def asyncTearDown(self):
         await self.engine.dispose()
@@ -85,16 +95,40 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
                 (2, 2, '{"annotations":{"title":"批量询价"}}'),
                 (3, 2, "legacy"),
                 (4, 0, '{"title":"内部配置"}'),
+                (5, 1, "{}"),
             ]:
-                db.add(GptsTools(id=ident, type=7, tenant_id=1, is_preset=kind,
-                                 name=f"quote_{ident}", tool_key=f"key_{ident}", extra=extra))
+                db.add(
+                    GptsTools(
+                        id=ident,
+                        type=7,
+                        tenant_id=1,
+                        is_preset=kind,
+                        name=f"quote_{ident}",
+                        tool_key=f"key_{ident}",
+                        extra=extra,
+                    )
+                )
             await db.commit()
         with patch("bisheng.company_board.domain.repositories.catalog.get_async_db_session", self.session):
             _, assets = await load_catalog(1)
-        self.assertEqual({row["id"]: row["name"] for row in assets}, {
-            "tool:1":"物资询价", "tool:2":"批量询价", "tool:3":"quote_3", "tool:4":"quote_4",
-        })
+        self.assertEqual(
+            {row["id"]: row["name"] for row in assets},
+            {
+                "tool:1": "物资询价",
+                "tool:2": "批量询价",
+                "tool:3": "quote_3",
+                "tool:4": "quote_4",
+                "tool:5": "quote_5",
+            },
+        )
         self.assertTrue(all(row["context_key"] == "toolset:7" for row in assets))
+        from bisheng.company_board.domain.services.asset_context import attach_asset_topics
+
+        rows = []
+        with patch("bisheng.company_board.domain.repositories.asset_context.get_async_db_session", self.session):
+            await attach_asset_topics(1, self.day.year, self.day, assets, rows)
+        default = next(r["id"] for r in rows if r["name"] == "AI先锋行动")
+        self.assertEqual(next(a["topic_id"] for a in assets if a["id"] == "tool:5"), default)
 
     async def releases(self, tenant=1):
         async with self.session() as db:
@@ -110,6 +144,398 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
                     )
                 ).all()
             )
+
+    async def test_department_space_ownership_precedes_creator_and_release_owner(self):
+        for module in ("catalog", "asset_context"):
+            self.enterContext(
+                patch(f"bisheng.company_board.domain.repositories.{module}.get_async_db_session", self.session)
+            )
+        self.enterContext(
+            patch("bisheng.company_board.domain.services.asset_context.get_async_db_session", self.session)
+        )
+        async with self.session() as db:
+            db.add_all(
+                [
+                    Department(id=1, tenant_id=1, dept_id="c", name="葛洲坝供应链公司"),
+                    Department(id=2, tenant_id=1, dept_id="hr", name="人资部", parent_id=1),
+                    Department(id=3, tenant_id=1, dept_id="it", name="信息部", parent_id=1),
+                    Department(id=4, tenant_id=1, dept_id="staff", name="人事组", parent_id=2),
+                    Department(id=5, tenant_id=1, dept_id="outside", name="其他单位"),
+                    Department(id=6, tenant_id=2, dept_id="foreign", name="其他租户"),
+                    Knowledge(
+                        id=107,
+                        name="本租户自建空间",
+                        type=KnowledgeTypeEnum.SPACE.value,
+                        tenant_id=1,
+                        user_id=7,
+                        create_time=datetime(2025, 6, 1),
+                    ),
+                    DepartmentKnowledgeSpace(space_id=107, department_id=6, created_by=7, tenant_id=2),
+                    UserDepartment(id=1, user_id=7, department_id=3),
+                ]
+            )
+            for ident, owner in ((102, 4), (105, 5)):
+                db.add(
+                    Knowledge(
+                        id=ident,
+                        name=f"空间{ident}",
+                        type=KnowledgeTypeEnum.SPACE.value,
+                        tenant_id=1,
+                        user_id=7,
+                        create_time=datetime(2025, 6, 1),
+                    )
+                )
+                db.add(DepartmentKnowledgeSpace(space_id=ident, department_id=owner, created_by=7, tenant_id=1))
+                db.add(
+                    BoardLedger(
+                        tenant_id=1,
+                        id=str(ident),
+                        revision=1,
+                        kind="release",
+                        year=2025,
+                        name="首次发布",
+                        asset_key=f"knowledge:{ident}",
+                        department_id=3,
+                        effective_date=date(2025, 7, 1),
+                        operator_id=7,
+                    )
+                )
+            await db.commit()
+        _, catalog = await load_catalog(1)
+        expected = {"knowledge:102": 2, "knowledge:105": None, "knowledge:107": 3}
+        self.assertEqual({a["id"]: a["department_id"] for a in catalog}, expected)
+        facts = await ledger.resolve_asset_first_publish(1, catalog=catalog)
+        self.assertEqual(facts, {key: (dept, date(2025, 6, 1)) for key, dept in expected.items()})
+        self.assertEqual(await ledger.release_departments(1, self.day), {"knowledge:102": 2, "knowledge:107": 3})
+        window = resolve_drilldown_window("all", datetime(2026, 12, 8, tzinfo=ZoneInfo("Asia/Shanghai")))
+        _, assets, rows, _ = await publication_report(1, 2026, window.cutoff, window=window)
+        self.assertEqual({a["id"]: a["department_id"] for a in assets}, expected)
+        self.assertEqual({r["asset_key"]: r["department_id"] for r in rows if r["kind"] == "release"}, expected)
+
+    async def test_construction_cutoff_uses_first_publication_before_filtering_and_paging(self):
+        now = datetime(2026, 12, 8, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
+        for module in (
+            "catalog",
+            "asset_context",
+            "runtime",
+            "scene_usage",
+            "feedback",
+            "scene_links",
+            "planning",
+            "supplement",
+            "planning_departments",
+            "employee_construction",
+        ):
+            self.enterContext(
+                patch(f"bisheng.company_board.domain.repositories.{module}.get_async_db_session", self.session)
+            )
+        async with self.session() as db:
+            db.add_all(
+                [
+                    Department(id=1, tenant_id=1, dept_id="root", name="葛洲坝供应链公司"),
+                    BoardLedger(
+                        tenant_id=1,
+                        id="goal-25",
+                        revision=1,
+                        year=2025,
+                        kind="goal",
+                        indicator="employee",
+                        name="员工",
+                        effective_date=date(2025, 1, 1),
+                        target=10,
+                        operator_id=7,
+                    ),
+                    BoardLedger(
+                        tenant_id=1,
+                        id="goal-26",
+                        revision=1,
+                        year=2026,
+                        kind="goal",
+                        indicator="employee",
+                        name="员工",
+                        effective_date=date(2026, 1, 1),
+                        target=20,
+                        operator_id=7,
+                    ),
+                    BoardLedger(
+                        tenant_id=1,
+                        id="goal-26",
+                        revision=2,
+                        year=2026,
+                        kind="goal",
+                        indicator="employee",
+                        name="员工",
+                        effective_date=date(2026, 12, 1),
+                        target=25,
+                        operator_id=7,
+                    ),
+                    Department(id=2, tenant_id=1, dept_id="purchase", name="采购", parent_id=1),
+                    Department(id=3, tenant_id=1, dept_id="group", name="组", parent_id=2),
+                    UserDepartment(id=1, department_id=3, user_id=7),
+                ]
+            )
+            for key, created in (
+                ("A", "2025-02-02"),
+                ("B", "2026-11-01"),
+                ("C", "2026-11-03"),
+                ("D", "2026-12-03"),
+                ("E", "2026-12-01"),
+                ("F", "2026-11-01"),
+            ):
+                db.add(
+                    Assistant(
+                        id=key,
+                        name=f"员工{key}",
+                        user_id=7,
+                        tenant_id=1,
+                        create_time=datetime.fromisoformat(created),
+                        status=(AssistantStatus.OFFLINE if key == "E" else AssistantStatus.ONLINE).value,
+                    )
+                )
+            for key, day in (("A", date(2025, 3, 1)), ("B", date(2026, 11, 15)), ("C", date(2026, 12, 3))):
+                db.add(
+                    BoardLedger(
+                        tenant_id=1,
+                        id=key,
+                        revision=1,
+                        year=day.year,
+                        kind="release",
+                        name=key,
+                        asset_key=f"assistant:{key}",
+                        effective_date=day,
+                        operator_id=7,
+                    )
+                )
+            db.add(
+                BoardSupplement(
+                    tenant_id=1,
+                    id="watch-f",
+                    revision=1,
+                    kind="publication-watch",
+                    year=2026,
+                    parent_id="assistant:F",
+                    name="F",
+                    business_date=date(2026, 12, 5),
+                    recorded_at=now.replace(tzinfo=None),
+                    operator_id=7,
+                    payload="{}",
+                )
+            )
+            db.add(Assistant(id="other", name="其他租户", tenant_id=2, status=AssistantStatus.ONLINE.value))
+            db.add(
+                Assistant(
+                    id="later",
+                    name="尚未到查询时刻",
+                    tenant_id=1,
+                    status=AssistantStatus.ONLINE.value,
+                    create_time=datetime(2026, 12, 8, 12, 1),
+                )
+            )
+            for hour in (11, 12):
+                db.add(
+                    Knowledge(
+                        id=hour,
+                        name=f"知识库{hour}",
+                        tenant_id=1,
+                        user_id=7,
+                        type=KnowledgeTypeEnum.NORMAL.value,
+                        create_time=datetime(2026, 12, 8, hour),
+                    )
+                )
+            await db.commit()
+
+        async def page(value, department=None, search="", page=1, page_size=20):
+            window = resolve_drilldown_window(value, now)
+            return await employee_construction(1, window, department, search, page, page_size)
+
+        for value, expected in (("all", "FDCBA"), ("year", "FDCB"), ("month:2026-11", "B"), ("month:2026-12", "FDC")):
+            result = await page(value)
+            self.assertEqual({r["asset_key"][-1] for r in result["data"]}, set(expected))
+            self.assertEqual(result["total"], len(expected))
+            self.assertTrue(all(r["department_id"] == 2 for r in result["data"]))
+        window = resolve_drilldown_window("month:2026-11", now)
+        _, catalog, rows, _ = await publication_report(1, 2026, window.cutoff, window=window)
+        self.assertEqual({r["id"][-1] for r in catalog}, {"A", "B"})
+        self.assertEqual([r["asset_key"] for r in rows if r["kind"] == "release"], ["assistant:B"])
+        self.assertEqual((await page("all", "2", "员工D"))["total"], 1)
+        self.assertEqual((await page("all", search="采购"))["total"], 5)
+        self.assertEqual((await page("all", search="先锋"))["total"], 5)
+        self.assertEqual((await page("all", department="unassigned"))["total"], 0)
+        combined = []
+        for p in range(1, 4):
+            part = await page("all", page=p, page_size=2)
+            self.assertEqual(part["total"], 5)
+            combined.extend(r["asset_key"] for r in part["data"])
+        self.assertEqual(combined, ["assistant:F", "assistant:C", "assistant:D", "assistant:B", "assistant:A"])
+
+        from fastapi import FastAPI
+        from httpx import ASGITransport, AsyncClient
+
+        from bisheng.common.dependencies.user_deps import UserPayload
+        from bisheng.company_board.api.router import router
+
+        app = FastAPI()
+        app.include_router(router, prefix="/api/v1")
+        app.dependency_overrides[UserPayload.get_login_user] = lambda: SimpleNamespace(
+            tenant_id=1, user_id=7, is_global_super=False, is_admin=lambda: True
+        )
+        self.enterContext(
+            patch(
+                "bisheng.company_board.api.drilldown_range.resolve_drilldown_window",
+                side_effect=lambda value: resolve_drilldown_window(value, now),
+            )
+        )
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://board-test") as client:
+            url = "/api/v1/company-boards/employee-construction"
+            response = await client.get(url, params={"detail_range": "month:2026-12", "page": 2, "page_size": 2})
+            self.assertEqual(response.status_code, 200, response.text)
+            data = response.json()["data"]
+            self.assertEqual((data["total"], [r["asset_key"] for r in data["data"]]), (3, ["assistant:D"]))
+            self.enterContext(
+                patch("bisheng.company_board.domain.services.knowledge_progress.get_async_db_session", self.session)
+            )
+            for value, target, completed in (("all", 35, 5), ("month:2026-11", 20, 1), ("month:2026-12", 25, 3)):
+                report = await client.get(
+                    "/api/v1/company-boards/overview", params={"board": "lead", "detail_range": value}
+                )
+                self.assertEqual(report.status_code, 200, report.text)
+                strategy = report.json()["data"]["strategy"]
+                self.assertEqual((strategy["employee_target"], strategy["employee_built"]), (target, completed))
+                self.assertEqual(strategy["knowledge_verified"], 0 if value == "month:2026-11" else 1)
+                if value == "all":
+                    self.assertEqual(
+                        [(r["year"], r["employee_target"]) for r in strategy["plans"]], [(2025, 10), (2026, 25)]
+                    )
+            self.assertEqual((await client.get(url, params={"page": 0})).status_code, 422)
+            self.assertEqual((await client.get(url, params={"detail_range": "invalid"})).status_code, 422)
+            with patch(
+                "bisheng.company_board.domain.services.boards.board_access", AsyncMock(return_value={"lead": False})
+            ):
+                self.assertIn((await client.get(url)).status_code, (401, 403))
+
+    async def test_employee_page_counts_online_matches_and_retains_first_release_history(self):
+        now = datetime(2026, 12, 8, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
+        self.enterContext(
+            patch("bisheng.company_board.domain.repositories.employee_construction.get_async_db_session", self.session)
+        )
+        async with self.session() as db:
+            await db.execute(
+                insert(Assistant.__table__),
+                [
+                    dict(
+                        id=f"z{i:03d}",
+                        name=f"公开员工{i}",
+                        tenant_id=1,
+                        user_id=7,
+                        status=AssistantStatus.ONLINE.value,
+                        create_time=datetime(2026, 11, 1),
+                    )
+                    for i in range(405)
+                ],
+            )
+            db.add_all(
+                [
+                    Flow(
+                        id="old", tenant_id=1, name="历史工作流", user_id=7,
+                        status=FlowStatus.OFFLINE.value, flow_type=FlowType.WORKFLOW.value,
+                    ),
+                    Assistant(
+                        id="deleted", tenant_id=1, name="已删除助手", user_id=7,
+                        status=AssistantStatus.OFFLINE.value, is_delete=1,
+                    ),
+                    BoardLedger(
+                        id="topic1", tenant_id=1, revision=1, year=2026, name="材料审核", kind="topic", operator_id=7
+                    ),
+                    BoardLedger(
+                        id="scene1",
+                        tenant_id=1,
+                        revision=1,
+                        year=2026,
+                        name="审核",
+                        parent_id="topic1",
+                        kind="scene",
+                        operator_id=7,
+                    ),
+                    BoardLedger(
+                        id="offline",
+                        tenant_id=1,
+                        revision=1,
+                        year=2026,
+                        name="历史员工",
+                        asset_key="flow:old",
+                        kind="release",
+                        parent_id="scene1",
+                        effective_date=date(2026, 10, 1),
+                        operator_id=7,
+                    ),
+                    BoardLedger(
+                        id="deleted", tenant_id=1, revision=1, year=2026, name="已删除助手",
+                        asset_key="assistant:deleted", kind="release", parent_id="scene1",
+                        effective_date=date(2026, 12, 1), operator_id=7,
+                    ),
+                    BoardSupplement(
+                        id="bound",
+                        tenant_id=1,
+                        revision=1,
+                        year=2026,
+                        name="材料审核",
+                        kind="asset-binding",
+                        parent_id="assistant:z403",
+                        business_date=date(2026, 11, 2),
+                        recorded_at=datetime(2026, 11, 2),
+                        operator_id=7,
+                        payload='{"topic":"topic1","topic_name":"原材料审核"}',
+                    ),
+                    BoardSupplement(
+                        id="bound",
+                        tenant_id=1,
+                        revision=2,
+                        year=2026,
+                        name="清空",
+                        kind="asset-binding",
+                        parent_id="assistant:z403",
+                        business_date=date(2026, 12, 10),
+                        recorded_at=datetime(2026, 12, 10),
+                        operator_id=7,
+                        payload='{"topic":null}',
+                    ),
+                ]
+            )
+            await db.commit()
+        window = resolve_drilldown_window("all", now)
+        with patch(
+            "bisheng.company_board.domain.services.publication_report.publication_report",
+            side_effect=AssertionError("employee pages must not materialize the full overview"),
+        ):
+            last = await employee_construction(1, window, None, "", 21, 20)
+            self.assertEqual(
+                (last["total"], [r["asset_key"] for r in last["data"]]),
+                (405, [f"assistant:z{i:03d}" for i in range(400, 405)]),
+            )
+            for search, topic in (("审核", None), ("", "topic1")):
+                later = await employee_construction(1, window, None, search, 2, 1, topic=topic)
+                self.assertEqual((later["total"], later["data"]), (1, []))
+                first = await employee_construction(1, window, None, search, 1, 1, topic=topic)
+                self.assertEqual(first["data"][0]["asset_key"], "assistant:z403")
+
+        with (
+            patch("bisheng.company_board.domain.services.publication_report.query_employee_page", return_value=None),
+            patch("bisheng.company_board.domain.repositories.catalog.get_async_db_session", self.session),
+            patch("bisheng.company_board.domain.repositories.asset_context.get_async_db_session", self.session),
+            patch("bisheng.company_board.domain.services.asset_context.get_async_db_session", self.session),
+        ):
+            fallback = await employee_construction(1, window, None, "", 21, 20)
+            self.assertEqual(fallback, last)
+
+        async with self.session() as db:
+            flow = await db.get(Flow, "old")
+            flow.status = FlowStatus.ONLINE.value
+            await db.commit()
+        october = resolve_drilldown_window("month:2026-10", now)
+        republished = await employee_construction(1, october, None, "", 1, 20)
+        self.assertEqual(republished["total"], 1)
+        self.assertEqual(republished["data"][0]["asset_key"], "flow:old")
+        self.assertEqual(republished["data"][0]["effective_date"], date(2026, 10, 1))
 
     async def test_new_assets_fulfil_year_plan_republish_and_rollback(self):
         pub.install_publication_tracking()
@@ -180,11 +606,11 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((actual["flow:w"].department_id, actual["flow:w"].year), (10, 2026))
         self.assertTrue(all(r.effective_date == self.day for r in actual.values()))
         self.assertEqual(await ledger.release_info(1, date(2025, 12, 31)), {})
-        self.assertEqual(await ledger.release_info(1, self.day), {
-            "assistant:a": (None, self.day), "flow:w": (2, self.day)
-        })
+        self.assertEqual(
+            await ledger.release_info(1, self.day), {"assistant:a": (None, self.day), "flow:w": (2, self.day)}
+        )
         rows = await ledger.list_ledger(1, 2026, self.day)
-        self.assertEqual({r["asset_key"]:r["department_id"] for r in rows}, {"assistant:a":None,"flow:w":2})
+        self.assertEqual({r["asset_key"]: r["department_id"] for r in rows}, {"assistant:a": None, "flow:w": 2})
 
     @staticmethod
     def application(ident, tenant=1):
@@ -226,7 +652,10 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
             db.add_all([self.audit("old", "2026-09-20"), self.audit("unknown", "2026-09-20")])
             await db.commit()
         await KnowledgeDao.async_update_state(401, KnowledgeState.PUBLISHED)
-        self.assertEqual(await ledger.release_info(1, self.day), {"app:old": (None, date(2024, 6, 3))})
+        self.assertEqual(
+            await ledger.release_info(1, self.day),
+            {"app:old": (None, date(2024, 6, 3)), "assistant:legacy": (None, date(2024, 1, 1))},
+        )
         rows = await ledger.list_ledger(1, 2024)
         self.assertEqual(
             [(r["asset_key"], r["name"], r["effective_date"]) for r in rows], [("app:old", "托管old", date(2024, 6, 3))]
@@ -264,7 +693,9 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
                     await AppDao.aupdate_state_cas(db, "degraded", from_states=("stopped",), to_state="online")
                 )
             await db.commit()
-        self.assertEqual(await ledger.release_info(1, self.day), {"app:degraded": (None, self.day)})
+        self.assertEqual(
+            await ledger.release_info(1, self.day), {"app:new": (None, self.day), "app:degraded": (None, self.day)}
+        )
 
     async def test_real_knowledge_skill_updates_and_tool_visibility(self):
         pub.install_publication_tracking()

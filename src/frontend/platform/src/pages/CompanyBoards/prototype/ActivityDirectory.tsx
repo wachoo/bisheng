@@ -1,3 +1,4 @@
+import { beijingDate } from "../drilldownRange";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TrendPeriod } from "@/controllers/API/activityTrends";
@@ -23,12 +24,14 @@ export default function Directory({
   props,
   point,
   fresh,
+  days,
   published,
   nav,
 }: {
   props: PrototypeDetailProps;
   point?: TrendPeriod;
   fresh: BoardAsset[];
+  days: number | null;
   published: BoardAsset[] | null;
   nav: ReactNode;
 }) {
@@ -112,9 +115,9 @@ export default function Directory({
     </button>
   );
   const searchLabel = t(isNew ? "搜索资产或部门" : category === "knowledge" ? "搜索资产、业务分类或部门" : "搜索资产、业务方向或部门");
-  const historical = !isNew && data.catalog_as_of.slice(0, 7) !== data.cutoff.slice(0, 7);
+  const historical = !isNew && data.cutoff < beijingDate();
   const historyNote = historical ? (
-    <p className="al-caption">{t("历史目录仅展示已登记首发日期且当前仍在目录内的资产。")}</p>
+    <p className="al-caption">{t("historicalCatalogPublicationRule")}</p>
   ) : null;
   const toolbar = (
     <div className={"al-toolbar" + (isNew ? " al-drill-toolbar" : "")}>
@@ -134,15 +137,6 @@ export default function Directory({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {isNew && (
-        <input
-          type="month"
-          className="al-select"
-          value={props.period}
-          aria-label={t("统计月份")}
-          onChange={(e) => e.target.value && props.changePeriod(e.target.value)}
-        />
-      )}
     </div>
   );
   if (isNew)
@@ -201,7 +195,6 @@ export default function Directory({
       </>
     );
   const total = usage(entries),
-    days = Number(data.cutoff.slice(8, 10)),
     groups = new Map<string, typeof entries>();
   entries.forEach((r) => {
     const name = r.a.kind === "knowledge" ? (r.a.knowledge_category_name || t("未归类")) : (profiles.get(r.a.id) || t("未登记业务方向"));
@@ -234,7 +227,7 @@ export default function Directory({
             </>
           ) : (
             <>
-              {kpi(t("日均使用"), total === null ? null : total / days, t("次 / 日"))}
+              {kpi(t("日均使用"), total === null || !days ? null : total / days, t("次 / 日"))}
               {category !== "skill" &&
                 kpi(t("成功率"), pct(total != null && total + failures ? total / (total + failures) : null))}
             </>

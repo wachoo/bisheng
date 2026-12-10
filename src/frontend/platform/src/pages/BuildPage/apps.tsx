@@ -18,13 +18,13 @@ import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 import { useSelectLabels } from "@/components/bs-comp/formFields/useSelectLabels";
 
 import { userContext } from "@/contexts/userContext";
-import { changeAssistantStatusApi, deleteAssistantApi } from "@/controllers/API/assistant";
+import { changeAssistantStatusApi, deleteAssistantApi, updateAssistantBasicInfoApi } from "@/controllers/API/assistant";
 import { createAssistantsApi, getAssistantDetailApi, saveAssistanttApi } from "@/controllers/API/assistant";
 import { deleteFlowFromDatabase, getAppsApi, getFlowApi } from "@/controllers/API/flow";
-import type { HostedAppActionResult } from "@/controllers/API/hostedApp";
+import { updateHostedAppMetaApi, type HostedAppActionResult } from "@/controllers/API/hostedApp";
 import { copyReportTemplate, createWorkflowApi, onlineWorkflow } from "@/controllers/API/workflow";
 import { handleUiRequest } from "@/controllers/request";
-import { AppNumType, AppType } from "@/types/app";
+import { AppNumType, AppNumToType, AppType, AppTypeToNum } from "@/types/app";
 import { locationContext } from "@/contexts/locationContext";
 import { HostedAppCard } from "./HostedAppCard";
 import type { HostedAppActionKind } from "./useHostedAppActions";
@@ -144,12 +144,6 @@ function LabelFilterSelect({ options, value, onChange }: LabelFilterSelectProps)
     />
 }
 
-const TypeNames = {
-    5: AppType.ASSISTANT,
-    10: AppType.FLOW,
-    35: AppType.HOSTED_APP
-}
-
 /**
  * A row of the app list. The endpoint projects all three application types onto
  * one column set, so `flow_type` (and, for hosted apps, `app_state`) is what
@@ -233,7 +227,9 @@ export default function Apps() {
         user.role === 'admin' ||
         hasResourceAction(resourceActions, id, 'visible') ||
         listedAppIds.has(String(id));
-    const canEdit = (id: string | number) => hasResourceAction(resourceActions, id, 'edit');
+    const canEdit = (item: AppListRow) => hasResourceAction(
+        item.flow_type === AppNumType.ASSISTANT ? assistantActions : workflowActions, item.id, 'edit',
+    );
     const canPublish = (id: string | number) => hasResourceAction(resourceActions, id, 'publish');
     const canUnpublish = (id: string | number) => hasResourceAction(resourceActions, id, 'unpublish');
     const canManage = (id: string | number) => hasResourceAction(resourceActions, id, 'manage_permission');
@@ -444,13 +440,14 @@ export default function Apps() {
                         {
                             visibleApps.map((item) => item.flow_type === AppNumType.HOSTED_APP ? (
                                 <HostedAppCard
-                                    key={item.id}
+                                    key={item.flow_type + ':' + item.id}
                                     item={item}
                                     currentUser={user}
                                     isAdmin={user.role === 'admin'}
                                     canDelete={canDelete(item.id)}
                                     canSwitch={item.status === 2 ? canUnpublish(item.id) : canPublish(item.id)}
                                     canManagePermission={canManage(item.id)}
+                                    onEditDetails={(app) => createAppModalRef.current?.edit(AppType.HOSTED_APP, app)}
                                     onPermission={handleOpenPermission}
                                     onChanged={handleHostedAppChanged}
                                     labelPannel={
@@ -465,12 +462,12 @@ export default function Apps() {
                                 />
                             ) : (
                                 <CardComponent<FlowType>
-                                    key={item.id}
+                                    key={item.flow_type + ':' + item.id}
                                     data={item}
                                     id={item.id}
                                     logo={<AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />}
-                                    type={TypeNames[item.flow_type]}
-                                    edit={canEdit(item.id)}
+                                    type={AppNumToType[item.flow_type]}
+                                    edit={canEdit(item)}
                                     // edit={item.write}
                                     title={item.name}
                                     isAdmin={user.role === 'admin'}
@@ -478,7 +475,7 @@ export default function Apps() {
                                     checked={item.status === 2}
                                     user={item.user_name}
                                     currentUser={user}
-                                    onClick={() => canEdit(item.id) && handleSetting(item)}
+                                    onClick={() => canEdit(item) && handleSetting(item)}
                                     // onSwitchClick={() => {
                                     //     !item.write && item.status !== 2 && message({
                                     //         description: t('build.noPermissionToPublish', { type: typeCnNames[item.flow_type] }),
@@ -489,8 +486,8 @@ export default function Apps() {
                                     onAddTemp={canManageTemplates ? toggleTempModal : undefined}
                                     onCheckedChange={handleCheckedChange}
                                     onDelete={canDelete(item.id) ? handleDelete : undefined}
-                                    onEditDetails={item.flow_type === AppNumType.FLOW && canEdit(item.id)
-                                        ? () => createAppModalRef.current?.edit(AppType.FLOW, item)
+                                    onEditDetails={canEdit(item)
+                                        ? () => createAppModalRef.current?.edit(AppNumToType[item.flow_type], item)
                                         : undefined}
                                     onPermission={canManage(item.id) ? handleOpenPermission : undefined}
                                     showSwitch={item.status === 2 ? canUnpublish(item.id) : canPublish(item.id)}
@@ -539,9 +536,16 @@ export default function Apps() {
                 holds the "manage your applications" caption. */}
         </div>
         {/* create flow&assistant */}
-        <CreateApp ref={createAppModalRef} onSave={async ({ name, description, logo, viewUrl }, id) => {
-            await onlineWorkflow({ id, name, description, logo: viewUrl ? logo : '' });
-            refreshData((item) => String(item.id) === id, {
+        <CreateApp ref={createAppModalRef} onSave={async ({ name, description, logo, viewUrl }, id, type) => {
+            const changedLogo = logo === undefined ? {} : { logo };
+            if (type === AppType.ASSISTANT) {
+                await updateAssistantBasicInfoApi(id, { name, desc: description, ...changedLogo });
+            } else if (type === AppType.HOSTED_APP) {
+                await updateHostedAppMetaApi(id, { name, description, ...changedLogo });
+            } else {
+                await onlineWorkflow({ id, name, description, ...changedLogo });
+            }
+            refreshData((item: AppListRow) => String(item.id) === id && item.flow_type === AppTypeToNum[type], {
                 name,
                 description,
                 ...(viewUrl && { logo: viewUrl }),

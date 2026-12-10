@@ -26,8 +26,8 @@ export interface SupplementalRow {
 
 const endpoint = "/api/v1/company-boards/registers";
 
-export function getBoardRegisters(board: CompanyBoard | "manage", year: number, month: number) {
-  return request.get<unknown, SupplementalRow[]>(endpoint, { params: { board, year, month } });
+export function getBoardRegisters(board: CompanyBoard | "manage", year: number, month: number, detail_range?: string) {
+  return request.get<unknown, SupplementalRow[]>(endpoint, { params: detail_range ? { board, detail_range } : { board, year, month } });
 }
 
 export function saveBoardRegister(data: SupplementalRow) {

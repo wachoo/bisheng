@@ -1,10 +1,11 @@
+import { BoardLayerContext } from "../BoardLayerContext";
 import { useContext } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { PrototypeViewProps } from "./types";
 import { getMonitoring, type MonitorSnapshot } from "@/controllers/API/companyMonitoring";
 import { userContext } from "@/contexts/userContext";
 import { getBoardOverview, type AssetKind, type BoardOverview, type CompanyBoard } from "@/controllers/API/companyBoards";
-import { getActivityTrends, getEmployeeUsage, type TrendPeriod, type TrendRow } from "@/controllers/API/activityTrends";
+import { getActivityTrends, getRangeTrends, getEmployeeUsage, type TrendPeriod, type TrendRow } from "@/controllers/API/activityTrends";
 
 export const kinds: AssetKind[] = ["employee", "knowledge", "skill", "tool"];
 export const kindNames = { employee: "数字员工", knowledge: "知识库", skill: "Skill", tool: "工具/MCP" };
@@ -53,31 +54,35 @@ export function associatedAssets(props: PrototypeViewProps, topic: string) {
 }
 
 export function useEmployeeUsage(scope: string, enabled: boolean) {
+  const { active } = useContext(BoardLayerContext);
   const { user } = useContext(userContext);
   return useQuery({
     queryKey: ["company-boards", "employee-usage", user?.user_id, user?.tenant_id, scope],
     queryFn: () => getEmployeeUsage(scope),
-    enabled,
+    enabled: enabled && active,
     staleTime: 60000,
   });
 }
 export function useTopicMonitoring(props: PrototypeViewProps, enabled: boolean) {
+  const { active, range } = useContext(BoardLayerContext);
   const { user } = useContext(userContext);
   const scope = { topic: "", scene: "", department: "", kind: "" };
   return useQuery<MonitorSnapshot>({
-    queryKey: ["company-board-monitoring", user?.tenant_id, user?.user_id, props.board, props.period, scope],
-    queryFn: () => getMonitoring(props.board, props.period, scope),
-    enabled,
+    queryKey: ["company-board-monitoring", user?.tenant_id, user?.user_id, props.board, props.period, range, scope],
+    queryFn: () => getMonitoring(props.board, props.period, scope, range),
+    enabled: enabled && active,
     staleTime: 60000,
   });
 }
 
 export function useBoardOverview(board: CompanyBoard, year: number, month: number, enabled: boolean) {
+  const { active, range } = useContext(BoardLayerContext);
   const { user } = useContext(userContext);
   return useQuery({
-    queryKey: ["company-boards", "overview", user?.user_id, user?.tenant_id, board, year, month],
-    queryFn: () => getBoardOverview(board, year, month),
-    enabled,
+    queryKey: ["company-boards", "overview", user?.user_id, user?.tenant_id, board, year, month, range],
+    queryFn: () => getBoardOverview(board, year, month, range),
+    keepPreviousData: true,
+    enabled: enabled && active,
   });
 }
 
@@ -86,11 +91,23 @@ export function useBoardTrends(
   board: CompanyBoard,
   enabled = true,
 ) {
+  const { active, range } = useContext(BoardLayerContext);
   const { user } = useContext(userContext);
   return useQuery({
-    queryKey: ["company-boards", "trends", user?.user_id, user?.tenant_id, board, year, month],
+    queryKey: ["company-boards", "trends", user?.user_id, user?.tenant_id, board, year, month, range],
     queryFn: () => getActivityTrends(board, year, month || 12),
-    enabled,
+    enabled: enabled && active,
+    staleTime: 60000,
+  });
+}
+
+export function useDetailTrends(board: CompanyBoard, enabled = true) {
+  const { active, range = "all" } = useContext(BoardLayerContext);
+  const { user } = useContext(userContext);
+  return useQuery({
+    queryKey: ["company-boards", "detail-trends", user?.user_id, user?.tenant_id, board, range],
+    queryFn: () => getRangeTrends(board, range),
+    enabled: active && enabled,
     staleTime: 60000,
   });
 }
@@ -118,13 +135,8 @@ export function aggregation(period?: TrendPeriod, asset?: string, department = "
   const explicitPositive = count(ratedRows, "rated_positive");
   const negativeRatings = count(ratedRows, "rated_negative");
   const hasEvents = rows.length > 0;
-  const files =
-    period?.files_known && hasEvents
-      ? count(
-          rows.filter((r) => r.kind === "file"),
-          "successful",
-        )
-      : null;
+  const fileRows = rows.filter((row) => row.kind === "file");
+  const files = hasEvents && (period?.files_known || fileRows.length > 0) ? count(fileRows, "successful") : null;
   const versions = hasEvents
     ? count(
         rows.filter((r) => r.kind === "version"),
@@ -141,6 +153,8 @@ export function aggregation(period?: TrendPeriod, asset?: string, department = "
   const metered = rows.filter((r) => r.tokens !== null);
   const tokens = metered.length ? metered.reduce((sum, r) => sum + (r.tokens ?? 0), 0) : null;
   const rounds = employees.length ? employees.reduce((sum, r) => sum + r.rounds, 0) : null;
+  const deliveries = (files ?? 0) + (versions ?? 0);
+  const confirmedDeliveries = deliveries > 0 || files !== null ? deliveries : null;
   const outputs = rows.filter((r) => (r.kind === "file" || r.kind === "version") && r.successful > 0);
   return {
     rows,
@@ -150,7 +164,8 @@ export function aggregation(period?: TrendPeriod, asset?: string, department = "
     tokens,
     rounds,
     outputs,
-    deliveries: files === null || versions === null ? null : files + versions,
+    deliveries: confirmedDeliveries,
+    deliveriesPartial: period?.files_known === false && confirmedDeliveries !== null,
     success: hasEvents ? success : null,
     failed: hasEvents ? failed : null,
     hours: timed ? count(employees, "active_seconds") / 3600 : null,

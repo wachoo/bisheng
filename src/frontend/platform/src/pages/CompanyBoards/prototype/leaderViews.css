@@ -23,15 +23,29 @@
 #ai-leader #al-adoption .lv-metric-direction[data-direction=up] { color: var(--al-success); }
 #ai-leader #al-adoption .lv-metric-direction[data-direction=down] { color: var(--al-danger); }
 
-#al-business .al-cloud-toolbar,
 #al-adoption .al-adoption-chart-controls {
   align-items: center;
   flex-wrap: wrap;
+}
+#ai-leader #al-business .al-cloud-toolbar {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+#ai-leader #al-business .al-bubble-filters {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 36px;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 #ai-leader #al-business .al-bubble-filters button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex: none;
+  white-space: nowrap;
   min-height: 28px;
   padding: 3px 9px;
   border: 1px solid var(--al-line);
@@ -40,6 +54,7 @@
   font-size: 12px;
   line-height: 20px;
 }
+#ai-leader #al-business .al-bubble-filters button:focus-visible { outline-offset: -2px; }
 #ai-leader #al-business .al-bubble-filters button[aria-pressed=true] {
   color: var(--al-blue);
   border-color: color-mix(in srgb, var(--al-blue) 30%, var(--al-paper));
@@ -400,8 +415,14 @@
     font-size: 12px;
   }
 }
+@container board-content (min-width: 900px) {
+  .company-board-screen #ai-leader[data-active-screen=business][data-overview=true] {
+    height: 100cqh;
+    min-height: 620px;
+  }
+}
 @container board-content (min-width: 900px) and (max-width: 1099px) {
-  .company-board-screen #ai-leader:is([data-active-screen=business], [data-active-screen=adoption])[data-overview=true] {
+  .company-board-screen #ai-leader[data-active-screen=adoption][data-overview=true] {
     height: max(650px, 100cqh);
   }
   #ai-leader #al-business .al-business-overview {

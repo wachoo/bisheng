@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { useLayerPage } from "../BoardLayerContext";
 import { useState } from "react";
 import { StateView } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
@@ -11,13 +13,14 @@ const healthTone: Record<string, string> = { 正常: "ok", 关注: "watch", 异�
 
 function HealthHelp() {
   const t = useText();
+  const { t: boardText } = useTranslation("companyBoards");
   return (
     <details className="wr-help">
       <summary title={t("健康程度口径")} aria-label={t("查看健康程度口径")}>
         <Outlined.Info aria-hidden />
       </summary>
       <div>
-        {t("按所选月份的执行成功率分级。")}
+        {boardText("range.healthDefinition")}
         <br />
         {t("绿 · 正常 ≥ 98%")}
         <br />
@@ -44,7 +47,7 @@ export function ActivityRanking({
   full?: boolean;
 }) {
   const t = useText();
-  const { data, open, period, changePeriod } = view;
+  const { data, open } = view;
   const employee = kind === "employee";
   const kindName = t(kindNames[kind]);
   const title = full ? t("数字员工排行") : employee ? t("数字员工使用详榜") : kindName + " · " + t("使用排行");
@@ -52,7 +55,7 @@ export function ActivityRanking({
   const [sort, setSort] = useState("uses"),
     [dir, setDir] = useState(-1),
     [search, setSearch] = useState(""),
-    [page, setPage] = useState(1);
+    [page, setPage] = useLayerPage();
   const departments = new Map(data.departments.map((d) => [d.id, d.name]));
   const entries = assets
     .filter((a) => a.kind === kind)
@@ -169,13 +172,6 @@ export function ActivityRanking({
     <>
       {full && (
         <div className="al-toolbar wr-filters">
-          <input
-            type="month"
-            className="al-select"
-            aria-label={t("统计月份")}
-            value={period}
-            onChange={(e) => e.target.value && changePeriod(e.target.value)}
-          />
           <div className="wr-query">
             <input
               className="al-search"

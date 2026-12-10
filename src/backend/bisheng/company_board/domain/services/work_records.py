@@ -19,4 +19,11 @@ async def read_work_records(user, query: WorkRecordQuery, kind: Literal["hours",
     await require_access(user, "lead")
     start, end = work_record_window(query, datetime.now(UTC).replace(tzinfo=None))
     load = work_hour_page if kind == "hours" else deliverable_page
-    return await load(tenant_for(user), start, end, (query.page - 1) * query.page_size, query.page_size)
+    return await load(
+        tenant_for(user),
+        start,
+        end,
+        (query.page - 1) * query.page_size,
+        query.page_size,
+        include_undated=query.start_date is None and query.end_date is None,
+    )

@@ -5,22 +5,22 @@ import "./leaderViews.css";
 import type { BoardAsset } from "@/controllers/API/companyBoards";
 import type { MonitorSnapshot } from "@/controllers/API/companyMonitoring";
 import { health } from "./MonitorParts";
-import { aggregation, associatedAssets, fmt, formatLaborEfficiency, pct, personDaysForHours, topicColors, useBoardTrends, useTopicMonitoring } from "./ActivityData";
+import { aggregation, associatedAssets, fmt, formatLaborEfficiency, pct, personDaysForHours, topicColors, useBoardTrends, useDetailTrends, useTopicMonitoring } from "./ActivityData";
 import { Chart, Link, Metric, Panel, Table, TrendNotice, useText } from "./ActivityWidgets";
+import { countDeliveryTypes, deliveryTypeLabels } from "./deliveryTypes";
 import { EmployeeUsageCloud } from "./EmployeeUsageCloud";
 import type { PrototypeDetailProps, PrototypeViewProps } from "./types";
 
 function deliveryBreakdown(metrics: ReturnType<typeof aggregation>, t: (key: string) => string) {
   if (metrics.deliveries === null) return undefined;
-  const counts = { document: 0, image: 0, page: 0, other: 0, unclassified: 0 };
-  const labels = { document: "文档", image: "图片", page: "前端页面", other: "其他", unclassified: "未归类" };
-  for (const row of metrics.outputs) counts[row.output_category ?? "unclassified"] += row.successful;
-  return (Object.keys(counts) as (keyof typeof counts)[])
-    .filter(key => counts[key] > 0)
-    .sort((a, b) => counts[b] - counts[a])
+  const counts = countDeliveryTypes(metrics.outputs.map(row => ({ category: row.output_category, count: row.successful })));
+  const summary = Array.from(deliveryTypeLabels, ([category, label]) => ({ label, count: counts.get(category) ?? 0 }))
+    .filter(row => row.count > 0)
+    .sort((a, b) => b.count - a.count)
     .slice(0, 3)
-    .map(key => t(labels[key]) + " " + fmt(counts[key]))
-    .join(" · ");
+    .map(({ label, count }) => t(label) + " " + fmt(count));
+  if (metrics.deliveriesPartial) summary.unshift(t("delivery.confirmed"));
+  return summary.join(" · ");
 }
 
 function topicSummary(props: PrototypeViewProps, id: string, snapshot?: MonitorSnapshot) {
@@ -37,7 +37,7 @@ function topicSummary(props: PrototypeViewProps, id: string, snapshot?: MonitorS
 }
 export default function Impact(props: PrototypeViewProps) {
   const { data, open } = props;
-  const { i18n } = useTranslation();
+  const { i18n, t: activityText } = useTranslation("activityCharts");
   const t = useText();
   const query = useBoardTrends(data, props.board),
     series = query.data;
@@ -103,7 +103,7 @@ export default function Impact(props: PrototypeViewProps) {
           name={t("年度交付物产出")}
           value={fmt(totals.deliveries)}
           unit={t("件")}
-          note={deliveryBreakdown(totals, t)}
+          note={deliveryBreakdown(totals, activityText)}
           open={open}
           to="deliveries:year"
           detailTitle={t("交付物产出明细")}
@@ -249,8 +249,9 @@ export default function Impact(props: PrototypeViewProps) {
 
 export function ImpactDetail(props: PrototypeDetailProps) {
   const { target, data, open } = props;
+  const { t: boardText } = useTranslation("companyBoards");
   const t = useText(),
-    query = useBoardTrends(data, props.board);
+    query = useDetailTrends(props.board, target.startsWith("ratings") || target.startsWith("applications"));
   const [needle, setNeedle] = useState(""),
     [topic, setTopic] = useState("all");
   const [route, scope] = target.split(":");
@@ -258,27 +259,24 @@ export function ImpactDetail(props: PrototypeDetailProps) {
     props,
     route === "topic-scenes" || (route === "topic-register" && data.ledger.some((r) => r.kind === "topic")),
   );
-  const maxMonth = data.month || 12;
-  const selected = scope === "year" ? 0 : Number(scope) || maxMonth;
-  const series = query.data,
-    point = selected ? series?.months[selected - 1] : series?.year;
-  const months = Array.from({ length: maxMonth }, (_, i) => aggregation(series?.months[i]));
+  const series = query.data;
+  const point = series?.total;
   const topics = data.ledger.filter((r) => r.kind === "topic");
   if (query.isError) return <TrendNotice retry={query.refetch} />;
   if (monitoring.isError) return <TrendNotice retry={monitoring.refetch} />;
   if (route === "ratings")
     return (
       <Panel
-        title={t("月度好评率")}
+        title={t("好评率")}
         action={
           <strong>
-            {t("年度累计")} {pct(aggregation(series?.year).rating)}
+            {t("好评率")} {pct(aggregation(point).rating)}
           </strong>
         }
       >
         <Table
-          heads={[t("月份"), t("好评率")]}
-          rows={months.map((m, i) => [i + 1 + " " + t("月"), pct(m.rating)])}
+          heads={[boardText("range.period"), t("好评率")]}
+          rows={(series?.buckets ?? []).map(bucket => [bucket.key, pct(aggregation(bucket).rating)])}
         />
       </Panel>
     );
@@ -289,7 +287,7 @@ export function ImpactDetail(props: PrototypeDetailProps) {
         action={<Link open={open} to="strategy:special" title={t("sceneDevelopmentDetails")} />}
       >
         <Table
-          heads={["专题", "年度计划资产", "年度已上线", "本期运行管理资产", "本期异常资产", "未监测"].map(t)}
+          heads={[boardText("range.planYear"), "专题", "年度计划资产", "年度已上线", "本期运行管理资产", "本期异常资产", "未监测"].map(t)}
           rows={topics.map((r) => {
             const scenes = new Set(
               data.ledger.filter((s) => s.kind === "scene" && s.parent_id === r.id).map((s) => s.id),
@@ -297,6 +295,7 @@ export function ImpactDetail(props: PrototypeDetailProps) {
             const plan = data.ledger.filter((s) => s.kind === "release" && s.parent_id && scenes.has(s.parent_id));
             const stat = topicSummary(props, r.id, monitoring.data);
             return [
+              String(r.year),
               <Link key={r.id} to={"topic-operations:" + r.id} title={r.name} open={open} />,
               plan.length,
               plan.filter((s) => s.effective_date && s.effective_date <= data.cutoff).length,
@@ -385,7 +384,7 @@ export function ImpactDetail(props: PrototypeDetailProps) {
           rows={assets.map(({ a, m }) => [
             <Link
               open={open}
-              to={"asset:" + a.id + "?window=" + (scope === "year" ? "year" : "month")}
+              to={"asset:" + a.id}
               title={a.name}
             />,
             dep(a),

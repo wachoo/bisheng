@@ -363,24 +363,34 @@ class ChatClient:
                 if isinstance(result, Exception):
                     logger.opt(exception=result).error("Assistant stop finalization failed for {}", self.client_key)
 
-    async def save_stopped_response(self, turn: AssistantTurn):
+    async def record_saved_deliveries(self, turn: AssistantTurn, answer, message, observation):
+        if not message or not (files := turn.published_file_times(answer)):
+            return
+        if observation:
+            observation.delivered_files.update(files)
+        elif delivery_sink := self.kwargs.get("board_delivery_sink"):
+            await delivery_sink(self.client_id, self.user_id, message, files)
+
+    async def save_stopped_response(self, turn: AssistantTurn, observation=None):
         timeline = turn.timeline()
         reasoning = "".join(step["text"] for step in timeline if step["type"] == "reasoning")
         if reasoning:
             res = await self.add_message("bot", reasoning, "reasoning_answer", "break_answer")
             await self.send_response("reasoning_answer", "end", "", message_id=res.id if res else None)
         # An empty answer carries the terminal marker when stopped before the first token.
-        res = await self.add_message(
-            "bot", "".join(turn.answer_chunks), "answer", "break_answer", assistant_timeline=timeline
-        )
+        answer = "".join(turn.answer_chunks)
+        res = await self.add_message("bot", answer, "answer", "break_answer", assistant_timeline=timeline)
+        await self.record_saved_deliveries(turn, answer, res, observation)
         await self.send_response("answer", "end", "", message_id=res.id if res else None, assistant_timeline=timeline)
+        return res
 
     async def handle_gpts_message(self, message: dict[any, any]):
         if not message:
             return
         logger.debug("receive assistant message, client_key: {}", self.client_key)
         question_saved = False
-        turn = AssistantTurn()
+        storage = settings.get_minio_conf()
+        turn = AssistantTurn((storage.sharepoint, storage.endpoint) if storage else ())
         turn_token = current_assistant_turn.set(turn)
 
         observation = None
@@ -479,6 +489,7 @@ class ChatClient:
             res = await self.add_message("bot", answer, "answer", assistant_timeline=timeline)
             if res:
                 terminal_message_id = res.id
+                await self.record_saved_deliveries(turn, answer, res, observation)
                 await save_message_citations(
                     message_id=res.id,
                     items=citation_items,
@@ -515,7 +526,9 @@ class ChatClient:
             self.finalizing_tasks.add(asyncio.current_task())
             if question_saved:
                 try:
-                    await self.save_stopped_response(turn)
+                    stopped = await self.save_stopped_response(turn, observation)
+                    if stopped and observation and observation.delivered_files:
+                        terminal_message_id = stopped.id
                 except Exception as exc:
                     logger.exception("Failed to save stopped assistant response")
                     await AssistantOtherError(exception=exc).websocket_close_message(

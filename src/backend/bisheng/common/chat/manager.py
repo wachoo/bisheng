@@ -245,6 +245,7 @@ class ChatManager:
         execution_snapshot: dict | None = None,
         message_admission: Callable[[], AbstractAsyncContextManager[ChatMessageExecution]] | None = None,
         board_sink: Callable | None = None,
+        board_delivery_sink: Callable | None = None,
     ):
         start_time = time.time()
         client_key = generate_uuid()
@@ -260,6 +261,7 @@ class ChatManager:
                 websocket,
                 graph_data=graph_data,
                 board_sink=board_sink,
+                board_delivery_sink=board_delivery_sink,
                 session_subject=session_subject,
                 execution_snapshot=execution_snapshot,
             )

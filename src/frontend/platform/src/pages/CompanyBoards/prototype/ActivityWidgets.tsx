@@ -1,6 +1,7 @@
+import { useLayerPage } from "../BoardLayerContext";
 import { Button } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/bs-ui/popover";
 import { fmt } from "./ActivityData";
@@ -163,7 +164,7 @@ export function Table({
   pagination?: { page: number; total: number; setPage: (page: number) => void };
 }) {
   const t = useText();
-  const [localPage, setLocalPage] = useState(1);
+  const [localPage, setLocalPage] = useLayerPage();
   const total = pagination?.total ?? rows.length;
   const last = Math.max(1, Math.ceil(total / pageSize));
   const here = pagination?.page ?? Math.min(localPage, last);
@@ -225,11 +226,12 @@ type ChartProps = {
   unit: string;
   name: string;
   selected: number;
-  firstMonth?: number;
+  labels?: string[];
   line?: { values: (number | null)[]; name: string; unit: string; percent?: boolean };
 };
-export function Chart({ values, unit, name, selected, line, firstMonth = 1 }: ChartProps) {
+export function Chart({ values, unit, name, selected, line, labels }: ChartProps) {
   const t = useText();
+  const bucket = (i: number) => labels?.[i] ?? (i + 1) + t("chartMonth");
   const width = 540,
     bottom = 139,
     height = 132,
@@ -304,8 +306,7 @@ export function Chart({ values, unit, name, selected, line, firstMonth = 1 }: Ch
                     opacity={selected === 0 || i + 1 === selected ? 1 : 0.42}
                   >
                     <title>
-                      {firstMonth + i}
-                      {t("chartMonth")} · {name} {fmt(v)} {unit}
+                      {bucket(i)} · {name} {fmt(v)} {unit}
                     </title>
                   </rect>
                 ),
@@ -332,8 +333,7 @@ export function Chart({ values, unit, name, selected, line, firstMonth = 1 }: Ch
                         strokeWidth="1.5"
                       >
                         <title>
-                          {firstMonth + i}
-                          {t("chartMonth")} · {line.name} {fmt(n)} {line.unit}
+                          {bucket(i)} · {line.name} {fmt(n)} {line.unit}
                         </title>
                       </circle>
                     ),
@@ -343,9 +343,8 @@ export function Chart({ values, unit, name, selected, line, firstMonth = 1 }: Ch
             </svg>
             <div className="al-x-axis">
               {values.map((_, i) => (
-                <span key={i}>
-                  {firstMonth + i}
-                  {t("chartMonth")}
+                <span key={i} title={bucket(i)}>
+                  {labels && i % Math.ceil(values.length / 6) !== 0 ? "" : bucket(i)}
                 </span>
               ))}
             </div>

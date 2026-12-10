@@ -254,7 +254,7 @@
   "资产台账视图": "資産台帳の表示",
   "运行趋势读取失败。": "稼働推移を取得できませんでした。",
   "重试": "再試行",
-  "历史目录仅展示已登记首发日期且当前仍在目录内的资产。": "過去の目録には、初回公開日を記録済みで現在も掲載中の資産が含まれます。",
+  "historicalCatalogPublicationRule": "過去の目録には現在も掲載中の資産が表示され、初回公開日が不明な場合は作成日で絞り込みます。",
   "亿 Token": "億トークン",
   "场景使用与评价": "シナリオの利用と評価",
   "场景": "シナリオ",
@@ -302,5 +302,21 @@
   "chartTenThousand": "万",
   "chartUnit": "単位",
   "chartUnknown": "照合できるデータはありません",
-  "chartMonth": "月"
+  "chartMonth": "月",
+  "delivery": {
+    "archive": "圧縮ファイル",
+    "confirmed": "確認済み",
+    "output_time": "作成日時（北京時間）",
+    "partial_outputs": "一部の過去の成果物は確認できなかったため、確認済みの記録を表示しています。",
+    "pdf": "PDF",
+    "presentation": "プレゼンテーション",
+    "source": "作成元",
+    "source_assistant": "アプリ",
+    "source_workbench": "ワークスペース",
+    "source_workflow": "ワークフロー",
+    "spreadsheet": "スプレッドシート",
+    "unknown": "不明",
+    "unknown_type": "種類不明",
+    "word": "Word"
+  }
 }

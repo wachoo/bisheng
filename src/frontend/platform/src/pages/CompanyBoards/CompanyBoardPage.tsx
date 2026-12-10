@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Segmented } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -13,9 +13,13 @@ import {
 import { userContext } from "@/contexts/userContext";
 import {
   getBoardAccess,
-  type CompanyBoard,
+  type BoardAccess, type CompanyBoard,
 } from "@/controllers/API/companyBoards";
 import { getBoardRegisters } from "@/controllers/API/companyRegisters";
+import { BoardLayerContext } from "./BoardLayerContext";
+import { EmployeeConstruction } from "./prototype/EmployeeConstruction";
+import { DrilldownRangePicker } from "./DrilldownRangePicker";
+import { beijingDate, detailRanges, legacyRange, serializeDrilldownRange, type DrilldownRange } from "./drilldownRange";
 import { currentBoardMonth, formatBoardMonth, resolveBoardMonth } from "./boardPeriod";
 import Activity, { ActivityDetail } from "./prototype/Activity";
 import { useBoardOverview } from "./prototype/ActivityData";
@@ -121,260 +125,210 @@ function Detail(props: PrototypeDetailProps) {
     return <ActivityDetail {...props} />;
   return <p className="al-empty">{t("navigation.unknownDetail")}</p>;
 }
-export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
-  const { t, i18n } = useTranslation(["companyBoards", "boardPlans", "activityCharts"]);
+type BoardLayerProps = {
+  board: CompanyBoard;
+  access: BoardAccess;
+  period: string;
+  view: "strategy" | "impact" | "activity" | "monitor";
+  open: PrototypeViewProps["open"];
+  changePeriod: (period: string) => void;
+  step?: Step;
+  onReady: () => void;
+};
+
+function BoardLayer({ board, access, period, view, step, open, changePeriod, onReady }: BoardLayerProps) {
+  const { t, i18n } = useTranslation(["companyBoards", "boardPlans"]);
+  const { active, range } = useContext(BoardLayerContext);
   const { user } = useContext(userContext);
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate(),
-    location = useLocation();
-  const today = currentBoardMonth();
-  const period = resolveBoardMonth(params.get("period"), today);
   const [year, month] = period.split("-").map(Number);
-  const current =
-    board === "monitor"
-      ? { view: "monitor", anchor: "operations" } as const
-      : leadViews.find((v) => v.view === params.get("view")) ?? leadViews[0];
-  const identity = [user?.user_id, user?.tenant_id];
+  const overview = useBoardOverview(board, year, month, active);
+  const rows = useQuery({
+    queryKey: ["company-boards", "registers", user?.user_id, user?.tenant_id, board, year, month, range],
+    queryFn: () => getBoardRegisters(board, year, month, range),
+    enabled: active,
+    keepPreviousData: true,
+  });
+  useLayoutEffect(() => {
+    if (active && overview.data && rows.data) onReady();
+  }, [active, overview.data, rows.data, onReady]);
+  const failed = [overview, rows].find(query => query.isError);
+  if (failed) return <p role="alert" className="al-empty">{t("loadFailed")}{" "}
+    <button className="al-link" onClick={() => void failed.refetch()}>{t("retry")}</button></p>;
+  if (!overview.data || !rows.data) return <p role="status" className="al-empty">{t("loading")}</p>;
+  const department = board === "monitor" && params.get("om-department");
+  if (department && !overview.data.departments.some(d => String(d.id) === department))
+    return <p role="status" className="al-empty">{t("boardPlans:departmentUnavailable")}{" "}
+      <button className="al-link" onClick={() => {
+        const next = new URLSearchParams(params);
+        next.delete("om-department");
+        next.delete("om-page");
+        setParams(next, { replace: true });
+      }}>{t("allDepartments")}</button></p>;
+  const props = { board, data: overview.data, registers: rows.data, access, period, changePeriod, open };
+  const Home = { strategy: Strategy, activity: Activity, impact: Impact, monitor: Monitor }[view];
+  const fresh = !overview.isPreviousData && !rows.isPreviousData;
+  return <div hidden={!fresh} className={step ? undefined : "contents"}>
+    <BoardLayerContext.Provider value={{ active: active && fresh, range }}>
+    {step ? <Detail {...props} {...step} range={range!} /> : <>
+      {board === "lead" && period !== currentBoardMonth() &&
+        <time className="lv-board-period" dateTime={period}>{formatBoardMonth(period, i18n.resolvedLanguage)}</time>}
+      <Home {...props} />
+    </>}
+    </BoardLayerContext.Provider>
+  </div>;
+}
+
+export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
+  const { t } = useTranslation(["companyBoards", "boardPlans", "activityCharts"]);
+  const { user } = useContext(userContext);
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const today = beijingDate();
+  const period = resolveBoardMonth(params.get("period"), today.slice(0, 7));
+  const current = board === "monitor" ? { view: "monitor", anchor: "operations" } as const
+    : leadViews.find(v => v.view === params.get("view")) ?? leadViews[0];
   const access = useQuery({
-    queryKey: ["company-boards", "access", ...identity],
+    queryKey: ["company-boards", "access", user?.user_id, user?.tenant_id],
     queryFn: getBoardAccess,
   });
-  const allowed = !!access.data?.[board];
   const directoryTitle = t("activityCharts:assetDirectoryTitle");
   const steps = getSteps(params, t("navigation.detail"), directoryTitle);
-  const active = steps[steps.length - 1];
-  const production = board === "lead" && active && /^(labor|deliveries)(:|$)/.test(active.target);
-  const loadOverview = allowed && !production;
-  const overview = useBoardOverview(board, year, month, loadOverview);
-  const rows = useQuery({
-    queryKey: ["company-boards", "registers", ...identity, board, year, month],
-    queryFn: () => getBoardRegisters(board, year, month),
-    enabled: loadOverview,
-  });
-  const detailPeriodChanged = board === "lead" && location.state?.boardDetailPeriodChanged === true;
+  const ranges = detailRanges(params, today);
+  const active = steps.at(-1);
+  const targets = steps.map(s => s.target);
+  const key = [board, current.view, period, ...targets].join("|");
   const viewport = useRef<HTMLDivElement>(null);
   const positions = useRef(new Map<string, number>());
-  const parents = useRef(
-    new Map<string, { idx: number; search: string; focus: Element | null }>(),
-  );
-  const key = [board, current.view, period, ...steps.map((s) => s.target)].join(
-    "|",
-  );
+  const parents = useRef(new Map<string, { idx: number; search: string; focus: Element | null }>());
   const focus = useRef<Element | null>(null);
-  useLayoutEffect(() => {
-    const el = viewport.current;
-    if (!el) return;
-    el.scrollTop = positions.current.get(key) ?? 0;
-    if (focus.current instanceof HTMLElement && focus.current.isConnected)
+  const restore = useCallback(() => {
+    if (viewport.current) viewport.current.scrollTop = positions.current.get(key) ?? 0;
+    if (focus.current instanceof HTMLElement && focus.current.isConnected) {
       focus.current.focus({ preventScroll: true });
-    focus.current = null;
-  }, [key, overview.data, rows.data]);
-  const saveScroll = () =>
-    positions.current.set(key, viewport.current?.scrollTop ?? 0);
-  function open(target: string, title: string) {
-    saveScroll();
-    const next = new URLSearchParams(params);
-    if (/^(labor|deliveries)(:|$)/.test(target)) {
-      const kind = target.split(":")[0];
-      next.delete(kind + "-range");
-      next.delete(kind + "-page");
+      focus.current = null;
     }
+  }, [key]);
+  useLayoutEffect(restore, [restore]);
+  useEffect(() => {
+    const old = params.getAll("detailRange");
+    const values = ranges.map(serializeDrilldownRange);
+    if (old.length === values.length && old.every((v, i) => v === values[i])) return;
+    const next = new URLSearchParams(params);
+    next.delete("detailRange");
+    values.forEach(value => next.append("detailRange", value));
+    setParams(next, { replace: true, state: location.state });
+  }, [params, ranges, setParams, location.state]);
+  function saveScroll() {
+    positions.current.set(key, viewport.current?.scrollTop ?? 0);
+  }
+  function routeParams(depth: number) {
+    const next = new URLSearchParams(params);
+    for (const name of ["detail", "title", "detailRange"]) next.delete(name);
+    steps.slice(0, depth).forEach((s, i) => {
+      next.append("detail", s.target);
+      next.append("title", s.title);
+      next.append("detailRange", serializeDrilldownRange(ranges[i]));
+    });
+    return next;
+  }
+  function open(target: string, title: string, selected?: DrilldownRange) {
+    saveScroll();
+    const next = routeParams(steps.length);
+    const kind = target.split(/[?:]/)[0];
+    next.delete(kind + "-range");
+    next.delete(kind + "-page");
+    const inherit = /^monitor:(run|issue):/.test(target);
+    const range = selected || (inherit && ranges.at(-1)) || legacyRange(target, new URLSearchParams({ period }), today);
     next.append("detail", target);
     next.append("title", target === TOTAL_ASSET_DIRECTORY ? directoryTitle : title);
-    parents.current.set(key + "|" + target, {
-      idx: window.history.state?.idx ?? 0,
-      search: location.search,
-      focus: document.activeElement,
-    });
-    setParams(next);
+    next.append("detailRange", serializeDrilldownRange(range));
+    const parent = { idx: window.history.state?.idx ?? 0, search: location.search };
+    const childKey = key + "|" + target;
+    parents.current.set(childKey, { ...parent, focus: document.activeElement });
+    setParams(next, { state: { boardParent: { ...parent, childKey } } });
   }
   function back() {
-    const parent = detailPeriodChanged ? undefined : parents.current.get(key);
+    const saved = location.state?.boardParent;
+    const parent = parents.current.get(key) || (saved?.childKey === key ? { ...saved, focus: null } : undefined);
     if (parent) {
       focus.current = parent.focus;
       const distance = (window.history.state?.idx ?? 0) - parent.idx;
-      if (distance > 0) {
-        navigate(-distance);
-        return;
-      }
-      navigate(
-        { pathname: location.pathname, search: parent.search },
-        { replace: true },
-      );
+      if (distance > 0) navigate(-distance);
+      else navigate({ pathname: location.pathname, search: parent.search }, { replace: true });
       return;
     }
-    const next = new URLSearchParams(params);
-    next.delete("detail");
-    next.delete("title");
-    if (production) {
-      const kind = active.target.split(":")[0];
-      next.delete(kind + "-range");
-      next.delete(kind + "-page");
-    }
-    if (detailPeriodChanged && steps.length === 1) next.delete("period");
-    steps.slice(0, -1).forEach((s) => {
-      next.append("detail", s.target);
-      next.append("title", s.title);
-    });
-    setParams(next, { replace: true, state: steps.length > 1 ? location.state : null });
+    const next = routeParams(steps.length - 1);
+    if (steps.length === 1 && board === "lead") next.delete("period");
+    setParams(next, { replace: true });
+  }
+  function changeRange(value: DrilldownRange) {
+    let depth = steps.length;
+    while (depth > 0 && /^monitor:(run|issue):/.test(steps[depth - 1].target)) depth--;
+    const next = routeParams(Math.max(0, depth - 1));
+    const parent = steps[depth - 1];
+    const issue = active?.target.startsWith("monitor:issue:");
+    next.append("detail", parent?.target || (issue ? "monitor:feedback:pending" : "monitor:ledger:all"));
+    next.append("title", parent?.title || t(issue ? "navigation.pendingFeedback" : "range.operationalLedger"));
+    next.append("detailRange", serializeDrilldownRange(value));
+    const kind = parent?.target.split(":")[0];
+    if (kind === "labor" || kind === "deliveries") next.delete(kind + "-page");
+    if (board === "monitor" || kind === "topic-operations" || kind === "operations-register") next.delete("om-page");
+    setParams(next, { replace: true, state: location.state });
   }
   function changePeriod(value: string) {
-    if (
-      !/^\d{4}-(0[1-9]|1[0-2])$/.test(value) ||
-      value > today ||
-      value < "2000-01" ||
-      value === period
-    )
-      return;
+    if (resolveBoardMonth(value, today.slice(0, 7)) !== value) return;
     const next = new URLSearchParams(params);
     next.set("period", value);
-    const state = board === "lead" && active
-      ? { ...location.state, boardDetailPeriodChanged: true }
-      : location.state;
-    setParams(next, { replace: true, state });
+    setParams(next, { replace: true });
   }
-  const picker = (
-    <label className="al-month-picker">
-      <span>{t("period")}</span>
-      <input
-        aria-label={t("period")}
-        className="al-select"
-        type="month"
-        min="2000-01"
-        max={today}
-        value={period}
-        onChange={(event) => changePeriod(event.target.value)}
-      />
-    </label>
-  );
-  const props: PrototypeViewProps | null =
-    overview.data && rows.data && access.data && allowed
-      ? {
-          board,
-          data: overview.data,
-          access: access.data,
-          registers: rows.data,
-          period,
-          changePeriod,
-          open,
-        }
-      : null;
   if (params.get("view") === "register" && access.data?.manage)
-    return <Navigate replace to={"/board-ledger?year=" + year} />;
+    return <Navigate replace to={"/board-ledger?year=" + period.slice(0, 4)} />;
   if (params.get("view") === "feedback" && !active && access.data?.resolve)
-    return (
-      <Navigate
-        replace
-        to={
-          "/monitorboard?view=monitor&period=" +
-          period +
-          "&detail=monitor:feedback:pending&title=" + encodeURIComponent(t("navigation.pendingFeedback"))
-        }
-      />
-    );
-  const Home = {
-    strategy: Strategy,
-    activity: Activity,
-    impact: Impact,
-    monitor: Monitor,
-  }[current.view];
-  const failed = (production ? [access] : [access, overview, rows]).find(q => q.isError);
-  const monitorDepartment = params.get("om-department");
-  return (
-    <div ref={viewport} className="company-board-screen" onScroll={saveScroll}>
-      <div
-        id="ai-leader"
-        data-active-screen={current.anchor}
-        data-overview={String(!active)}
-      >
-        {board === "lead" && allowed && (
-          <LeadViewMenu
-            view={current.view}
-            onChange={(view) => setParams({ view })}
-          />
-        )}
-        <main className="al-main">
-          {failed ? (
-            <div role="alert" className="al-empty">
-              {t("loadFailed")}{" "}
-              <button className="al-link" onClick={() => void failed.refetch()}>
-                {t("retry")}
-              </button>
+    return <Navigate replace to={"/monitorboard?view=monitor&period=" + period +
+      "&detail=monitor:feedback:pending&detailRange=all&title=" + encodeURIComponent(t("navigation.pendingFeedback"))} />;
+  const layer = { board, view: current.view, period, open, changePeriod, onReady: restore };
+  return <div ref={viewport} className="company-board-screen" onScroll={saveScroll}>
+    <div id="ai-leader" data-active-screen={current.anchor} data-overview={String(!active)}>
+      {board === "lead" && access.data?.lead &&
+        <LeadViewMenu view={current.view} onChange={view => setParams({ view })} />}
+      <main className="al-main">
+        {access.isError ? <p role="alert" className="al-empty">{t("loadFailed")}{" "}
+          <button className="al-link" onClick={() => void access.refetch()}>{t("retry")}</button></p>
+          : !access.data?.[board] ? <p role="status" className="al-empty">{t(access.data ? "denied" : "loading")}</p>
+          : <>
+            <div id="al-home" hidden={!!active}>
+              <BoardLayerContext.Provider value={{ active: !active }}>
+                <BoardLayer key={[user?.user_id, user?.tenant_id, board, current.view, period].join("/")}
+                  {...layer} access={access.data} />
+              </BoardLayerContext.Provider>
             </div>
-          ) : production && allowed ? (
-            <section id="al-detail" aria-live="polite">
-              <button type="button" className="al-link al-detail-back" data-back onClick={back}>
-                ← {t(steps.length > 1 ? "navigation.backOne" : "navigation.backHome")}
-              </button>
-              <ProductionDetail key={active.target} target={active.target} period={period} open={open} />
-            </section>
-          ) : !props ? (
-            <p role="status" className="al-empty">
-              {access.data && !allowed
-                ? t("denied")
-                : t("loading")}
-            </p>
-          ) : board === "monitor" && monitorDepartment &&
-            !props.data.departments.some(d => String(d.id) === monitorDepartment) ? (
-            <p role="status" className="al-empty">
-              {t("boardPlans:departmentUnavailable")}{" "}
-              <button className="al-link" onClick={() => {
-                const next = new URLSearchParams(params);
-                next.delete("om-department");
-                next.delete("om-page");
-                setParams(next, {replace: true});
-              }}>{t("allDepartments")}</button>
-            </p>
-          ) : (
-            <>
-              <div
-                id="al-home"
-                hidden={!!active}
-                key={[...identity, board, current.view, period].join("/")}
-              >
-                {board === "lead" && period !== today && (
-                  <time className="lv-board-period" dateTime={period}>
-                    {formatBoardMonth(period, i18n.resolvedLanguage)}
-                  </time>
-                )}
-                <Home {...props} />
-              </div>
-              <section id="al-detail" hidden={!active} aria-live="polite">
-                {steps.map((s, i) => (
-                  <div
-                    key={
-                      steps
-                        .slice(0, i + 1)
-                        .map((row) => row.target)
-                        .join("|") + period
-                    }
-                    hidden={i !== steps.length - 1}
-                  >
-                    <button
-                      type="button"
-                      className="al-link al-detail-back"
-                      data-back
-                      onClick={back}
-                    >
+            <section id="al-detail" hidden={!active} aria-live="polite">
+              {steps.map((step, i) => {
+                const production = board === "lead" && /^(labor|deliveries)([?:]|$)/.test(step.target);
+                const construction = board === "lead" && /^strategy:(annual|month)(:|$)/.test(step.target);
+                const selected = i === steps.length - 1;
+                const range = ranges[i];
+                return <div key={[user?.user_id, user?.tenant_id, board, current.view, ...targets.slice(0, i + 1)].join("|")} hidden={!selected}>
+                  <BoardLayerContext.Provider value={{ active: selected, range: serializeDrilldownRange(range) }}>
+                    <button type="button" className="al-link al-detail-back" data-back onClick={back}>
                       ← {t(i ? "navigation.backOne" : "navigation.backHome")}
                     </button>
                     <div className="al-detail-title">
-                      <div>
-                        <div className="al-eyebrow">
-                          INTELLIGENT HUB / {t("navigation.detail")}
-                        </div>
-                        <h1>{s.title}</h1>
-                      </div>
-                      {picker}
+                      <h1>{production ? t(step.target.startsWith("labor") ? "activityCharts:productionWorkHours" : "activityCharts:productionOutputDetail")
+                        : step.target.startsWith("strategy:month:") ? t("range.employeeRegister") : step.title}</h1>
+                      <DrilldownRangePicker range={range} custom={production} onChange={changeRange} />
                     </div>
-                    <Detail {...props} {...s} />
-                  </div>
-                ))}
-              </section>
-            </>
-          )}
-        </main>
-      </div>
+                    {production ? <ProductionDetail target={step.target} range={range} open={open} />
+                      : construction ? <EmployeeConstruction range={serializeDrilldownRange(range)} open={open} />
+                      : <BoardLayer {...layer} step={step} access={access.data!} />}
+                  </BoardLayerContext.Provider>
+                </div>;
+              })}
+            </section>
+          </>}
+      </main>
     </div>
-  );
+  </div>;
 }

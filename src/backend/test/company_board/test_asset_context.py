@@ -99,6 +99,16 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(BoardLedgerConflictError):
             await service.save_asset_context(self.user, 3, self.key, self.form())
 
+    async def test_builtin_tool_uses_default_topic_despite_legacy_assignment(self):
+        plan = await ledger.list_ledger(3, self.day.year)
+        builtin = {"kind": "tool", "id": "tool:7", "context_key": "toolset:2", "builtin_tool": True}
+        custom = {"kind": "tool", "id": "tool:8", "context_key": "toolset:3"}
+        old = {asset["id"]: {"topic": self.topic, "topic_name": "供应链"} for asset in (builtin, custom)}
+        with patch.object(service, "legacy_assignments", return_value=old):
+            await service.attach_asset_topics(3, self.day.year, self.day, [builtin, custom], plan)
+        self.assertEqual(builtin["topic_id"], repo.topic_id(3, self.day.year, "AI先锋行动"))
+        self.assertEqual(custom["topic_id"], self.topic)
+
     async def test_deleted_topic_hides_from_pickers_and_preserves_asset_and_history(self):
         from bisheng.company_board.domain.repositories import planning
         from bisheng.company_board.domain.schemas.planning import Topic

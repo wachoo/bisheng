@@ -1,46 +1,23 @@
+import { BoardLayerContext } from "../BoardLayerContext";
+import { toProductionDates, type DrilldownRange } from "../drilldownRange";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { userContext } from "@/contexts/userContext";
-import { getDeliverables, getWorkHours, type ProductionRange } from "@/controllers/API/companyProduction";
-import { aggregation, EFFICIENCY_YUAN_PER_PERSON_DAY, fmt, formatLaborEfficiency, HOURS_PER_PERSON_DAY, personDaysForHours, useBoardTrends } from "./ActivityData";
+import { getDeliverables, getWorkHours, type DeliverySource, type ProductionRange } from "@/controllers/API/companyProduction";
+import { aggregation, EFFICIENCY_YUAN_PER_PERSON_DAY, fmt, formatLaborEfficiency, HOURS_PER_PERSON_DAY, personDaysForHours, useDetailTrends } from "./ActivityData";
 import { Chart, Metric, Panel, Table, useText, type OpenTarget } from "./ActivityWidgets";
-import { ProductionDateFilter } from "./ProductionDateFilter";
+import { countDeliveryTypes, deliveryTypeLabels } from "./deliveryTypes";
 import "./productionDetail.css";
 
 const pageSize = 20;
-const outputTypes: Record<string, string> = { document: "productionDocument", image: "productionImage", page: "productionPage", other: "productionOther" };
+const deliverySourceLabels = new Map<DeliverySource, string>([
+  ["assistant", "delivery.source_assistant"],
+  ["workbench", "delivery.source_workbench"],
+  ["workflow", "delivery.source_workflow"],
+]);
 
-function lastDay(month: string) {
-  const [year, number] = month.split("-").map(Number);
-  return new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
-}
-function beijingToday() {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
-  }).format(new Date());
-}
-function rangeKey({ start_date, end_date }: ProductionRange) {
-  return start_date && end_date ? [start_date, end_date].join("..") : "all";
-}
-function parseRange(selection: string): ProductionRange | undefined {
-  if (selection === "all") return {};
-  const [start, end] = selection.split("..");
-  const isDate = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v)
-    && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
-  if (isDate(start) && isDate(end) && start <= end) return { start_date: start, end_date: end };
-}
-function initialRange(kind: string, scope: string, period: string): ProductionRange {
-  const explicit = parseRange(scope);
-  if (explicit) return explicit;
-  const year = period.slice(0, 4);
-  const month = /^(?:[1-9]|1[0-2])$/.test(scope) ? year + "-" + scope.padStart(2, "0") : undefined;
-  if (!month && !(kind === "deliveries" && scope === "year")) return {};
-  const end = lastDay(month ?? period);
-  const today = beijingToday();
-  return { start_date: (month ?? year + "-01") + "-01", end_date: end < today ? end : today };
-}
 function duration(seconds: number | null, t: (key: string) => string) {
   if (seconds === null) return { value: "—", unit: "" };
   if (seconds < 60) return { value: fmt(seconds), unit: t("productionSeconds") };
@@ -80,12 +57,14 @@ function WorkHours({ range, page, setPage, open }: PageProps & { open: OpenTarge
   const { t: activityText, i18n } = useTranslation("activityCharts");
   const { user } = useContext(userContext);
   const dateTime = useDateTime();
+  const { active } = useContext(BoardLayerContext);
   const params = { ...range, page, page_size: pageSize };
   const query = useQuery({
     queryKey: ["company-boards", "work-hours", user?.tenant_id, user?.user_id, params],
     queryFn: () => getWorkHours(params),
+    enabled: active,
   });
-  useCorrectPage(query.data?.total, page, setPage);
+  useCorrectPage(active ? query.data?.total : undefined, page, setPage);
   if (query.isError) return <QueryNotice retry={query.refetch} />;
   const data = query.data;
   if (!data) return <QueryNotice />;
@@ -105,7 +84,7 @@ function WorkHours({ range, page, setPage, open }: PageProps & { open: OpenTarge
         }}
       />
       <Metric name={t("productionConcurrentOutputs")} value={fmt(data.deliverables)} unit={t("productionPieces")}
-        to={"deliveries:" + rangeKey(range)} detailTitle={t("productionOutputDetail")} open={open} />
+        to="deliveries:all" detailTitle={t("productionOutputDetail")} open={open} />
     </div>
     <Panel title={t("laborExecutionRows")} className="production-records">
       <Table heads={[t("laborEndTime"), t("productionEmployee"), t("laborStatus"), t("laborDuration")]}
@@ -121,79 +100,86 @@ function WorkHours({ range, page, setPage, open }: PageProps & { open: OpenTarge
   </>;
 }
 
-function DeliveryTrend({ range }: { range: ProductionRange }) {
+function DeliveryTrend() {
   const t = useText();
-  const start = range.start_date, end = range.end_date;
-  const year = Number(end?.slice(0, 4));
-  const coversMonths = year >= 2000 && year <= 2100 && !!start && !!end && end <= beijingToday() && start.endsWith("-01") && start.slice(0, 4) === end.slice(0, 4)
-    && (lastDay(end.slice(0, 7)) === end || end === beijingToday());
-  const first = Number(start?.slice(5, 7)), last = Number(end?.slice(5, 7));
-  const query = useBoardTrends({ year, month: last }, "lead", coversMonths);
-  if (!coversMonths) return null;
-  const months = query.data?.months.slice(first - 1, last).map(row => aggregation(row));
+  const { t: boardText } = useTranslation("companyBoards");
+  const query = useDetailTrends("lead");
+  const buckets = query.data?.buckets;
+  const values = buckets?.map(row => aggregation(row));
   return <Panel title={t("productionOutputTrend")}>
-    {query.isError ? <QueryNotice retry={query.refetch} /> : !months ? <QueryNotice /> :
-      <Chart name={t("productionOutputs")} unit={t("productionPieces")} selected={0} firstMonth={first}
-        values={months.map(row => row.deliveries)}
-        line={{ name: t("productionTokens"), unit: t("productionMillionTokens"), values: months.map(row => row.tokens === null ? null : row.tokens / 1e6) }} />}
+    {query.isError ? <QueryNotice retry={query.refetch} /> : !values || !buckets ? <QueryNotice /> :
+      <Chart name={t("productionOutputs")} unit={t("productionPieces")} selected={0}
+        labels={buckets.map(row => row.key)} values={values.map(row => row.deliveries)}
+        line={{ name: t("productionTokens"), unit: t("productionMillionTokens"), values: values.map(row => row.tokens === null ? null : row.tokens / 1e6) }} />}
+    {!!query.data?.undated_deliverables &&
+      <p className="al-caption">{boardText("range.undated")} · {fmt(query.data.undated_deliverables)} {t("productionPieces")}</p>}
   </Panel>;
 }
 
 function Deliveries({ range, page, setPage }: PageProps) {
-  const t = useText();
+  const { t } = useTranslation("activityCharts");
   const { user } = useContext(userContext);
   const dateTime = useDateTime();
+  const { active } = useContext(BoardLayerContext);
   const params = { ...range, page, page_size: pageSize };
   const query = useQuery({
     queryKey: ["company-boards", "deliverables", user?.tenant_id, user?.user_id, params],
     queryFn: () => getDeliverables(params),
+    enabled: active,
   });
-  useCorrectPage(query.data?.total, page, setPage);
+  useCorrectPage(active ? query.data?.total : undefined, page, setPage);
   if (query.isError) return <QueryNotice retry={query.refetch} />;
   const data = query.data;
   if (!data) return <QueryNotice />;
-  const typeLabel = (category: string | null) => t(outputTypes[category ?? ""] ?? "productionUncategorized");
+  const counts = countDeliveryTypes(data.categories);
+  const totalLabel = !data.files_known && data.deliverables !== null ? "delivery.confirmed" : "productionTotal";
   return <>
-    <Panel title={t("productionOutputTypes")} action={<strong>{t("productionTotal")} {fmt(data.deliverables)} {t("productionPieces")}</strong>}>
+    <Panel title={t("productionOutputTypes")} action={<strong>{t(totalLabel)} {fmt(data.deliverables)} {t("productionPieces")}</strong>}>
+      {!data.files_known && <p className="al-info">{t("delivery.partial_outputs")}</p>}
       <Table heads={[t("productionOutputCategory"), t("productionItemCount")]}
-        rows={[...Object.keys(outputTypes), null].map(category => [
-          typeLabel(category), fmt(data.deliverables === null ? null : (data.categories.find(row => row.category === category)?.count ?? 0)),
-        ])} />
+        rows={Array.from(deliveryTypeLabels)
+          .filter(([category]) => (counts.get(category) ?? 0) > 0)
+          .map(([category, label]) => [t(label), fmt(counts.get(category))])} />
     </Panel>
     <Panel title={t("productionDeliveryRows")} className="production-records">
-      {!data.files_known && <p className="al-info">{t("productionPartialOutputs")}</p>}
-      <Table heads={[t("productionOutputTime"), t("productionEmployee"), t("productionOutputForm"), t("productionOutputCategory")]}
-        rows={data.data.map(row => [
-          dateTime.format(new Date(row.occurred_at)), row.employee_name || "—",
-          t(row.kind === "file" ? "productionFile" : "productionVersion"), typeLabel(row.category),
-        ])} pageSize={pageSize} pagination={{ total: data.total, page, setPage }} />
+      <Table heads={[t("delivery.output_time"), t("productionEmployee"), t("delivery.source"), t("productionOutputForm"), t("productionOutputCategory")]}
+        rows={data.data.map(row => {
+          const time = row.occurred_at ? Date.parse(row.occurred_at) : NaN;
+          const category = t(deliveryTypeLabels.get(row.category) ?? "delivery.unknown_type");
+          const format = row.kind === "file" ? row.format?.toUpperCase() : undefined;
+          const type = format && format !== category.toUpperCase() ? `${category} · ${format}` : category;
+          return [
+            Number.isFinite(time) ? dateTime.format(time) : t("delivery.unknown"),
+            row.employee_name || "—",
+            t((row.source && deliverySourceLabels.get(row.source)) || "delivery.unknown"),
+            t(row.kind === "file" ? "productionFile" : "productionVersion"),
+            type,
+          ];
+        })} pageSize={pageSize} pagination={{ total: data.total, page, setPage }} />
     </Panel>
-    <DeliveryTrend range={range} />
+    <DeliveryTrend />
   </>;
 }
 
-export function ProductionDetail({ target, period, open }: { target: string; period: string; open: OpenTarget }) {
-  const [kind, scope = "all"] = target.split(":");
-  const t = useText();
+interface ProductionDetailProps {
+  target: string;
+  range: DrilldownRange;
+  open: (target: string, title: string, range?: DrilldownRange) => void;
+}
+export function ProductionDetail({ target, range, open }: ProductionDetailProps) {
+  const kind = target.split(/[?:]/)[0];
   const [params, setParams] = useSearchParams();
   const location = useLocation();
-  const requested = params.get(kind + "-range");
-  const range = (requested && parseRange(requested)) || initialRange(kind, scope, period);
   const pageValue = Number(params.get(kind + "-page"));
   const page = Number.isSafeInteger(pageValue) && pageValue > 0 ? pageValue : 1;
-  function changePage(value: number, dates?: ProductionRange) {
+  function changePage(value: number) {
     const next = new URLSearchParams(params);
-    if (dates) next.set(kind + "-range", rangeKey(dates));
     if (value === 1) next.delete(kind + "-page");
     else next.set(kind + "-page", String(value));
     setParams(next, { replace: true, state: location.state });
   }
-  const pageProps = { range, page, setPage: changePage };
+  const pageProps = { range: toProductionDates(range), page, setPage: changePage };
   return <div className="production-detail">
-    <div className="al-detail-title">
-      <h1>{t(kind === "labor" ? "productionWorkHours" : "productionOutputDetail")}</h1>
-      <ProductionDateFilter range={range} onChange={value => changePage(1, value)} />
-    </div>
-    {kind === "labor" ? <WorkHours {...pageProps} open={open} /> : <Deliveries {...pageProps} />}
+    {kind === "labor" ? <WorkHours {...pageProps} open={(target, title) => open(target, title, range)} /> : <Deliveries {...pageProps} />}
   </div>;
 }

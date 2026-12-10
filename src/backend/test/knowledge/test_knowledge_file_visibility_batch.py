@@ -83,7 +83,7 @@ def batch_visibility(monkeypatch):
         )
 
     state.files = AsyncMock(side_effect=load_files)
-    state.space = AsyncMock(return_value=SimpleNamespace(id=10, tenant_id=1, type=KnowledgeTypeEnum.SPACE.value))
+    state.space = AsyncMock(return_value=SimpleNamespace(id=10, tenant_id=1, type=KnowledgeTypeEnum.SPACE.value, auth_type="public"))
     state.single_file = AsyncMock(side_effect=AssertionError("files must be loaded in batches"))
     state.versions = SimpleNamespace(
         get_permission_snapshots=AsyncMock(side_effect=snapshots),
@@ -235,7 +235,7 @@ async def test_super_admin_preserves_shortcut_but_narrowed_token_reaches_runtime
         assert await service.post_filter_visible_files(10, [1, 7, 99999]) == {1, 7}
     finally:
         reset_current_permission_actor(token)
-    state.space.assert_not_awaited()
+    state.space.assert_awaited_once_with(10)
     state.adapter.assert_not_awaited()
     state.versions.get_permission_snapshots.assert_not_awaited()
     state.runtime.batch_check_actions.assert_not_awaited()

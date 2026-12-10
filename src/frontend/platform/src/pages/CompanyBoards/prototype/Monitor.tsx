@@ -1,7 +1,8 @@
+import { BoardLayerContext } from "../BoardLayerContext";
 import { useTranslation } from "react-i18next";
 import { Segmented, StateView } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   getMonitoring,
@@ -30,9 +31,11 @@ export { MonitorDetail } from "./MonitorDetail";
 
 export function useMonitoring(props: PrototypeViewProps, scope: MonitorScope) {
   const user = useMonitorIdentity();
+  const { active, range } = useContext(BoardLayerContext);
   return useQuery({
-    queryKey: ["company-board-monitoring", ...user, props.board, props.period, scope],
-    queryFn: () => getMonitoring(props.board, props.period, scope),
+    queryKey: ["company-board-monitoring", ...user, props.board, props.period, range, scope],
+    queryFn: () => getMonitoring(props.board, props.period, scope, range),
+    enabled: active,
   });
 }
 

@@ -1,4 +1,39 @@
 {
+  "range": {
+    "launched": "已投产",
+    "healthDefinition": "按统计范围内的执行成功率分级。",
+    "employeeRegister": "数字员工建设台账",
+    "trend": "运行趋势",
+    "viewCounts": "查看分期次数",
+    "operationalLedger": "资产运行台账",
+    "sceneDefinition": "统计所选范围内关联数字员工的成功服务次数。同一次执行跨场景只计一次，同一用户跨数字员工只计一人。",
+    "label": "统计范围",
+    "all": "全范围",
+    "year": "本年",
+    "month": "按月",
+    "dates": "自选日期",
+    "apply": "应用",
+    "invalidDates": "请选择有效的起止日期。",
+    "undated": "产出时间未知",
+    "period": "期间",
+    "department": "单位",
+    "allDepartments": "全部单位",
+    "unassigned": "未归属",
+    "search": "搜索名称、部门或专题",
+    "asset": "资产名称",
+    "type": "资产类型",
+    "employee": "数字员工",
+    "published": "首次发布",
+    "topics": "关联专题",
+    "planYear": "年度",
+    "runs": "本期成功执行",
+    "rating": "本期好评率",
+    "lastUsed": "最近使用",
+    "records": "使用明细",
+    "fresh": "新增资产",
+    "connected": "已接入",
+    "planned": "计划数"
+  },
   "sceneService": {
     "uses": "本年使用次数",
     "users": "服务用户数",
@@ -13,6 +48,7 @@
     "definition": "按场景所关联数字员工的年度成功服务记录统计。共享员工的同一次服务只计一次，同一用户跨员工只计一人。「—」表示该员工尚无可核实的运行记录。"
   },
   "monitorView": {
+    "dailyTrend": "每日运行趋势",
     "successDefinition": "成功次数 / 已结束运行次数",
     "noMonitoring": "暂无监测记录",
     "unknownHealth": "缺少健康判定依据",
@@ -63,7 +99,8 @@
   "forms": {
     "annual": "年度建设计划",
     "knowledge": "知识接入计划",
-    "assetMoved": "专题、关联场景和代表案例可在资产的创建或编辑页维护。"
+    "assetMoved": "专题、关联场景和代表案例可在资产的创建或编辑页维护。",
+    "spaceAttribution": "知识空间归口"
   },
   "navigation": {
     "detail": "数据明细",
@@ -83,7 +120,7 @@
       "bytes": "样表超过 24 KB，请减少行数或缩短单元格内容。",
       "quote": "请检查带引号的单元格是否完整。"
     },
-    "title": "看板填报台账",
+    "title": "看板管理",
     "all": "全部台账",
     "denied": "当前账号没有台账管理权限。",
     "saved": "已保存，可在对应统计期间查看本次填报。",
@@ -207,7 +244,7 @@
   "activity": "应用活力",
   "monitor": "运行监控",
   "feedback": "反馈问题",
-  "register": "台账管理",
+  "register": "看板管理",
   "employeeUses": "数字员工成功任务",
   "knowledgeUses": "知识库成功检索",
   "skillUses": "Skill 实际调用",
@@ -325,5 +362,40 @@
   "loadFailed": "看板数据加载失败",
   "retry": "重试",
   "loading": "正在读取看板数据…",
-  "denied": "当前账号没有此看板的访问权限"
+  "denied": "当前账号没有此看板的访问权限",
+  "spaces": {
+    "departmentSpaces": "部门知识空间",
+    "all": "全部空间",
+    "manage": "管理部门空间",
+    "scope": "空间范围",
+    "name": "名称",
+    "department": "所属部门",
+    "status": "运行状态",
+    "access": "访问方式",
+    "display": "管理清单",
+    "hidden": "已隐藏",
+    "shown": "已显示",
+    "empty": "暂无记录",
+    "by": "按以下对象配置",
+    "space": "知识空间",
+    "search": "搜索名称",
+    "select": "选择",
+    "topic": "所属专题",
+    "category": "业务分类",
+    "apply": "应用到所选 {{count}} 项",
+    "inherit": "恢复继承",
+    "saved": "已更新 {{count}} 项",
+    "states": {
+      "0": "未发布",
+      "1": "可用",
+      "2": "复制中",
+      "3": "重建中",
+      "4": "失败"
+    },
+    "accessTypes": {
+      "public": "公开加入",
+      "private": "私有",
+      "approval": "审批加入"
+    }
+  }
 }

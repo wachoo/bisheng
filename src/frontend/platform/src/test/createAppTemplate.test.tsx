@@ -72,7 +72,7 @@ it.each([
     ]));
 });
 
-it('changes the topic of a published workflow that cannot save changes to its details', async () => {
+it.each([AppType.FLOW, AppType.ASSISTANT] as const)('changes only the topic of an online %s', async type => {
     api.board.get.mockResolvedValue({
         year: 2026, default_topic: 'general', topic: 'general', revision: 4, categories: [],
         topics: [{ id: 'general', name: 'General' }, { id: 'research', name: 'Research' }],
@@ -82,7 +82,7 @@ it('changes the topic of a published workflow that cannot save changes to its de
     const ref = createRef<ComponentRef<typeof CreateApp>>();
     render(<CreateApp ref={ref} onSave={onSave} />);
     act(() => {
-        ref.current!.edit(AppType.FLOW, {
+        ref.current!.edit(type, {
             id: 'existing', name: 'Workflow', description: 'Workflow description', logo: '', status: 2,
         });
     });
@@ -95,7 +95,7 @@ it('changes the topic of a published workflow that cannot save changes to its de
     fireEvent.click(await screen.findByRole('option', { name: 'Research' }));
     fireEvent.click(screen.getByRole('button', { name: 'save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(api.board.put).toHaveBeenCalledWith('/api/v1/company-boards/asset-context/flow%3Aexisting', {
+    expect(api.board.put).toHaveBeenCalledWith(`/api/v1/company-boards/asset-context/${type}%3Aexisting`, {
         year: 2026, revision: 4, topic: 'research',
     });
     expect(onSave).not.toHaveBeenCalled();
@@ -113,7 +113,7 @@ it('waits for the selected avatar before saving offline workflow details', async
     await act(async () => { finishUpload({ relative_path: 'icon.png', file_path: '/preview/icon.png' }); });
     fireEvent.click(screen.getByRole('button', { name: 'save' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(
-        expect.objectContaining({ logo: 'icon.png', viewUrl: '/preview/icon.png' }), 'existing',
+        expect.objectContaining({ logo: 'icon.png', viewUrl: '/preview/icon.png' }), 'existing', AppType.FLOW,
     ));
 });
 
@@ -163,7 +163,7 @@ it('keeps a newly opened workflow dialog visible when the previous save complete
     act(() => { ref.current!.edit(AppType.FLOW, { id: 'first', name: 'First workflow' }); });
     fireEvent.change(screen.getByDisplayValue('First workflow'), { target: { value: 'Updated workflow' } });
     fireEvent.click(screen.getByRole('button', { name: 'save' }));
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Updated workflow' }), 'first');
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Updated workflow' }), 'first', AppType.FLOW);
     expect(screen.getByLabelText('avatar')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'cancel' }));
     act(() => { ref.current!.edit(AppType.FLOW, { id: 'second', name: 'Second workflow' }); });

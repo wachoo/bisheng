@@ -254,7 +254,7 @@
   "资产台账视图": "Asset register views",
   "运行趋势读取失败。": "Unable to load runtime trends.",
   "重试": "Retry",
-  "历史目录仅展示已登记首发日期且当前仍在目录内的资产。": "The historical catalog includes currently listed assets with a recorded first release date.",
+  "historicalCatalogPublicationRule": "The historical catalog shows currently listed assets and uses the creation date when the first release date is unavailable.",
   "亿 Token": "100M tokens",
   "场景使用与评价": "Scenario usage and ratings",
   "场景": "Scenario",
@@ -302,5 +302,21 @@
   "chartTenThousand": "×10k",
   "chartUnit": "Unit",
   "chartUnknown": "No verified data available",
-  "chartMonth": "month"
+  "chartMonth": "month",
+  "delivery": {
+    "archive": "Archives",
+    "confirmed": "Confirmed",
+    "output_time": "Output time (Beijing time)",
+    "partial_outputs": "Some historical deliverables could not be verified. Confirmed records are shown.",
+    "pdf": "PDF",
+    "presentation": "Presentations",
+    "source": "Source",
+    "source_assistant": "App",
+    "source_workbench": "Workspace",
+    "source_workflow": "Workflow",
+    "spreadsheet": "Spreadsheets",
+    "unknown": "Unknown",
+    "unknown_type": "Unknown type",
+    "word": "Word"
+  }
 }

@@ -1,7 +1,8 @@
+import { BoardLayerContext, useLayerPage } from "../BoardLayerContext";
 import { useTranslation } from "react-i18next";
 import { Segmented, StateView } from "@bisheng/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { resolveBoardIssue } from "@/controllers/API/boardFeedback";
 import {
   getMonitorIssues,
@@ -32,10 +33,11 @@ function useIssues(
   id = "",
 ) {
   const user = useMonitorIdentity();
+  const { active, range } = useContext(BoardLayerContext);
   return useQuery({
-    queryKey: ["monitor-issues", ...user, props.period, scope, stage, page, limit, search, id],
-    queryFn: () => getMonitorIssues(props.period, scope, stage, (page - 1) * limit, limit, search, id),
-    enabled: props.access.monitor,
+    queryKey: ["monitor-issues", ...user, props.period, range, scope, stage, page, limit, search, id],
+    queryFn: () => getMonitorIssues(props.period, scope, stage, (page - 1) * limit, limit, search, id, range),
+    enabled: active && props.access.monitor,
   });
 }
 function workerName(props: PrototypeViewProps, id: string) {
@@ -134,7 +136,7 @@ export function FeedbackQueue({
 }) {
   const [stage, setStage] = useState(initial),
     [search, setSearch] = useState(""),
-    [page, setPage] = useState(1);
+    [page, setPage] = useLayerPage();
   const q = useIssues(props, scope, stage, page, 12, search);
   const result = q.data;
   return (
@@ -318,10 +320,11 @@ export function FeedbackItem({
 }
 export function FeedbackRun({ props, id }: { props: PrototypeDetailProps; id: string }) {
   const identity = useMonitorIdentity();
+  const { active, range } = useContext(BoardLayerContext);
   const q = useQuery({
-    queryKey: ["company-monitor-run", ...identity, props.period, id],
-    queryFn: () => getMonitorRun(props.period, id),
-    enabled: props.access.resolve || props.access.manage,
+    queryKey: ["company-monitor-run", ...identity, props.period, id, range],
+    queryFn: () => getMonitorRun(props.period, id, range),
+    enabled: active && (props.access.resolve || props.access.manage),
   });
   const row = q.data;
   if (!row) return <p className="al-empty">{q.isLoading ? "正在读取执行…" : "当前范围无可查阅的执行"}</p>;

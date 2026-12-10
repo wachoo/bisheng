@@ -2,10 +2,12 @@ from datetime import date
 
 from pydantic import BaseModel, Field, model_validator
 
+from bisheng.company_board.domain.schemas.drilldown_range import EARLIEST_REPORT_DATE
+
 
 class WorkRecordQuery(BaseModel):
-    start_date: date | None = Field(default=None, ge=date(1000, 1, 2))
-    end_date: date | None = Field(default=None, ge=date(1000, 1, 2))
+    start_date: date | None = Field(default=None, ge=EARLIEST_REPORT_DATE)
+    end_date: date | None = Field(default=None, ge=EARLIEST_REPORT_DATE)
     page: int = Field(default=1, ge=1, le=2_147_483_647)
     page_size: int = Field(default=20, ge=1, le=100)
 

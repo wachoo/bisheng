@@ -219,13 +219,18 @@ class TrendResponseTest(unittest.IsolatedAsyncioTestCase):
         row.update(
             period=0, kind="employee", asset_id="42", active_seconds=Decimal("2.5"), output_category=None, tokens=None
         )
+        workflow_output = {**row, "kind": "file", "output_source": "workflow"}
+        catalog = [{"id": "assistant:42"}, {"id": "flow:42"}]
         with (
             patch("bisheng.company_board.domain.services.boards.require_access", new_callable=AsyncMock),
-            patch.object(activity_trends, "load_catalog", new_callable=AsyncMock, return_value=([], [])),
-            patch.object(activity_trends, "grouped_trends", new_callable=AsyncMock, return_value=([row], None)),
+            patch.object(activity_trends, "load_catalog", new_callable=AsyncMock, return_value=([], catalog)),
+            patch.object(activity_trends, "grouped_trends", new_callable=AsyncMock, return_value=([row, workflow_output], None)),
         ):
             trends = await activity_trends.read_trends(SimpleNamespace(tenant_id=1), "lead", 2026, 11)
-        output = trends["year"]["rows"][0]
+        output, delivery = trends["year"]["rows"]
+        self.assertEqual(output["asset_id"], "assistant:42")
+        self.assertEqual(delivery["asset_id"], "flow:42")
+        self.assertNotIn("output_source", delivery)
         for key, value in counts.items():
             self.assertIs(type(output[key]), int, key)
             self.assertEqual(output[key], value)

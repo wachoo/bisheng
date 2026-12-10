@@ -27,7 +27,7 @@ export interface PlanData {
   built: number;
   assets: { id: string; kind: string; name: string }[];
   departments: { id: number; name: string }[];
-  knowledge_progress: { id: string; completed: number }[];
+  knowledge_progress: { id: string; name?: string; completed: number }[];
   default_topic: string | null;
 }
 interface ItemInput {

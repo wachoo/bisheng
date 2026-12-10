@@ -37,3 +37,13 @@ it("includes default positives in eligible replies and counts each employee repl
   expect(aggregation(period, "tool:42")).toMatchObject({ rating: 1, ratings: 2, defaultPositive: 2 });
   expect(aggregation(period, "tool:43").rating).toBeNull();
 });
+
+it("includes confirmed versions when historic file counts are incomplete", () => {
+  const version: TrendRow = {
+    kind: "version", asset_id: "flow:1", department_id: null, successful: 1, failed: 0,
+    cancelled: 0, entered: 0, timed: 0, active_seconds: 0, linked: 0, negative: 0,
+    tokens: null, rounds: 0, output_category: "page", eligible_replies: 0, rated_positive: 0, rated_negative: 0,
+  };
+  const period: TrendPeriod = { month: 1, rows: [version], files_known: false };
+  expect(aggregation(period)).toMatchObject({ files: null, versions: 1, deliveries: 1, deliveriesPartial: true });
+});

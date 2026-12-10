@@ -1101,6 +1101,18 @@ config=config.yaml PYTHONPATH=./ .venv/bin/python scripts/seed_overflow_skill.py
 
 ## Tenant / Data Fix Scripts
 
+### `backfill_company_board_deliveries.py`
+
+从指定租户保存的助手、工作流及工作台会话补录可确认的文件交付。默认预览，输出各来源的文件匹配数和时间未知数。重复路径会在写入时去重，匹配数可包含已登记文件。原始资料与会话记录只读，过期文件仍可凭已保存的产出记录计入。时间未知的交付进入全量统计。
+
+先在 `src/backend/` 使用与服务相同的 `config` 运行预览，再加 `--apply` 写入。写入前部署支持历史交付物的看板及数据库迁移。写入可重复执行。
+
+```bash
+export config=config.yaml
+python scripts/backfill_company_board_deliveries.py --tenant-id 3
+python scripts/backfill_company_board_deliveries.py --tenant-id 3 --apply
+```
+
 ### `migrate_f068_knowledge_chat_entries.py`
 
 F068 知识空间历史会话入口迁移。脚本只访问数据库，扫描指定会话租户（不传

@@ -27,20 +27,23 @@ def binding_id(tenant, key):
     return str(uuid5(NAMESPACE_URL, f"bisheng:board:{tenant}:asset-binding:{key}"))
 
 
-async def latest_bindings(tenant, cutoff=None, key=None):
+def binding_query(tenant, cutoff=None, key=None):
     latest = select(Row.id, func.max(Row.revision).label("version")).where(Row.tenant_id == tenant, Row.kind == KIND)
     if cutoff:
         latest = latest.where(Row.business_date <= cutoff)
     if key:
         latest = latest.where(Row.parent_id == key)
     latest = latest.group_by(Row.id).subquery()
-    query = (
+    return (
         select(Row)
         .join(latest, and_(Row.id == latest.c.id, Row.revision == latest.c.version))
         .where(Row.tenant_id == tenant, Row.kind == KIND)
     )
+
+
+async def latest_bindings(tenant, cutoff=None, key=None):
     async with get_async_db_session() as db:
-        return {r.parent_id: r for r in (await db.exec(query)).all()}
+        return {r.parent_id: r for r in (await db.exec(binding_query(tenant, cutoff, key))).all()}
 
 
 async def write_binding(tenant, key, actor, expected, day, payload):
@@ -134,7 +137,7 @@ def effective_topic(binding, options):
     return historical, name
 
 
-async def legacy_assignments(tenant, year, cutoff, plan):
+async def legacy_assignments(tenant, year, cutoff, plan, *, session=None):
     """Index legacy scene links and representative cases by asset within a reporting year."""
     latest = (
         select(Row.id, func.max(Row.revision).label("version"))
@@ -153,8 +156,11 @@ async def legacy_assignments(tenant, year, cutoff, plan):
         .where(Row.tenant_id == tenant)
         .order_by(Row.business_date, Row.id)
     )
-    async with get_async_db_session() as db:
-        old = (await db.exec(query)).all()
+    if session is None:
+        async with get_async_db_session() as db:
+            old = (await db.exec(query)).all()
+    else:
+        old = (await session.exec(query)).all()
     scene_topics = {r["id"]: r["parent_id"] for r in plan if r["kind"] == "scene"}
     topics = {r["id"]: r["name"] for r in plan if r["kind"] == "topic"}
     by_asset = {}

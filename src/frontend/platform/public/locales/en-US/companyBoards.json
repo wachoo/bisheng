@@ -1,4 +1,39 @@
 {
+  "range": {
+    "launched": "Launched",
+    "healthDefinition": "Health is based on the run success rate in the reporting range.",
+    "employeeRegister": "Digital employee construction register",
+    "trend": "Run trend",
+    "viewCounts": "View counts by period",
+    "operationalLedger": "Asset operations register",
+    "sceneDefinition": "Counts successful services for linked employees in the reporting range. Each run counts once across scenarios and each user counts once across employees.",
+    "label": "Reporting range",
+    "all": "All time",
+    "year": "This year",
+    "month": "Month",
+    "dates": "Custom dates",
+    "apply": "Apply",
+    "invalidDates": "Enter a valid date range.",
+    "undated": "Unknown output date",
+    "period": "Period",
+    "department": "Department",
+    "allDepartments": "All departments",
+    "unassigned": "Unassigned",
+    "search": "Search name, department or topic",
+    "asset": "Asset",
+    "type": "Type",
+    "employee": "Digital employee",
+    "published": "First publication",
+    "topics": "Topics",
+    "planYear": "Year",
+    "runs": "Successful runs",
+    "rating": "Approval rate",
+    "lastUsed": "Last used",
+    "records": "Usage records",
+    "fresh": "New assets",
+    "connected": "Connected",
+    "planned": "Planned"
+  },
   "sceneService": {
     "uses": "Uses this year",
     "users": "Users served",
@@ -13,6 +48,7 @@
     "definition": "Counts successful services recorded this year for linked employees. Each run counts once across scenarios, and each user counts once across employees. A dash indicates no verifiable run records."
   },
   "monitorView": {
+    "dailyTrend": "Daily run trend",
     "successDefinition": "Successful runs / completed runs",
     "noMonitoring": "No monitoring records",
     "unknownHealth": "Insufficient data to assess health",
@@ -63,7 +99,8 @@
   "forms": {
     "annual": "Annual delivery plan",
     "knowledge": "Knowledge integration plan",
-    "assetMoved": "Edit the topic, linked scenarios, and case study when creating or editing an asset."
+    "assetMoved": "Edit the topic, linked scenarios, and case study when creating or editing an asset.",
+    "spaceAttribution": "Knowledge space attribution"
   },
   "navigation": {
     "detail": "Details",
@@ -83,7 +120,7 @@
       "bytes": "The table exceeds 24 KB. Shorten or remove some cells.",
       "quote": "Check that quoted cells are complete."
     },
-    "title": "Dashboard registers",
+    "title": "Board management",
     "all": "All registers",
     "denied": "You do not have permission to manage these registers.",
     "saved": "Saved. View the reporting period to see the entry.",
@@ -207,7 +244,7 @@
   "activity": "Asset adoption",
   "monitor": "Runtime monitoring",
   "feedback": "Feedback",
-  "register": "Manage registers",
+  "register": "Board management",
   "employeeUses": "Successful employee tasks",
   "knowledgeUses": "Successful retrievals",
   "skillUses": "Skill invocations",
@@ -325,5 +362,40 @@
   "loadFailed": "Dashboard could not be loaded",
   "retry": "Retry",
   "loading": "Loading dashboard data…",
-  "denied": "Your account cannot access this dashboard"
+  "denied": "Your account cannot access this dashboard",
+  "spaces": {
+    "departmentSpaces": "Department knowledge spaces",
+    "all": "All spaces",
+    "manage": "Manage department spaces",
+    "scope": "Scope",
+    "name": "Name",
+    "department": "Department",
+    "status": "Status",
+    "access": "Access",
+    "display": "List visibility",
+    "hidden": "Hidden",
+    "shown": "Visible",
+    "empty": "No records",
+    "by": "Assign by",
+    "space": "Knowledge space",
+    "search": "Search names",
+    "select": "Select",
+    "topic": "Topic",
+    "category": "Business category",
+    "apply": "Apply to {{count}} selected",
+    "inherit": "Restore inheritance",
+    "saved": "Updated {{count}} items",
+    "states": {
+      "0": "Unpublished",
+      "1": "Available",
+      "2": "Copying",
+      "3": "Rebuilding",
+      "4": "Failed"
+    },
+    "accessTypes": {
+      "public": "Open",
+      "private": "Private",
+      "approval": "Approval required"
+    }
+  }
 }

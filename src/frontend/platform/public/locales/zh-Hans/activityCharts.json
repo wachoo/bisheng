@@ -254,7 +254,7 @@
   "资产台账视图": "资产台账视图",
   "运行趋势读取失败。": "运行趋势读取失败。",
   "重试": "重试",
-  "历史目录仅展示已登记首发日期且当前仍在目录内的资产。": "历史目录仅展示已登记首发日期且当前仍在目录内的资产。",
+  "historicalCatalogPublicationRule": "历史目录展示当前仍在目录内的资产，缺少首发日期时按创建日期筛选。",
   "亿 Token": "亿 Token",
   "场景使用与评价": "场景使用与评价",
   "场景": "场景",
@@ -302,5 +302,21 @@
   "chartTenThousand": "万",
   "chartUnit": "单位",
   "chartUnknown": "暂无可核对数据",
-  "chartMonth": "月"
+  "chartMonth": "月",
+  "delivery": {
+    "archive": "压缩包",
+    "confirmed": "已确认",
+    "output_time": "产出时间（北京时间）",
+    "partial_outputs": "部分历史交付物无法核对，已显示可确认记录。",
+    "pdf": "PDF",
+    "presentation": "演示文稿",
+    "source": "来源",
+    "source_assistant": "应用",
+    "source_workbench": "工作台",
+    "source_workflow": "工作流",
+    "spreadsheet": "表格",
+    "unknown": "未知",
+    "unknown_type": "类型未知",
+    "word": "Word"
+  }
 }

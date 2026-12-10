@@ -1,5 +1,6 @@
 import io
 import tempfile
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from loguru import logger
@@ -61,7 +62,7 @@ class ReportNode(BaseNode):
             share_url = self._save_and_share_document(finally_document)
 
             # Send Output Message
-            self._send_output_message(unique_id, share_url)
+            self._send_output_message(unique_id, share_url, generated_files_at=datetime.now(UTC))
 
             logger.info("=== Report Generation Complete ===")
 
@@ -91,7 +92,7 @@ class ReportNode(BaseNode):
 
         return share_url
 
-    def _send_output_message(self, unique_id: str, share_url: str):
+    def _send_output_message(self, unique_id: str, share_url: str, generated_files_at: datetime | None = None):
         """Send Output Message"""
         self.callback_manager.on_output_msg(
             OutputMsgData(
@@ -100,6 +101,7 @@ class ReportNode(BaseNode):
                 name=self.name,
                 msg="",
                 files=[{"path": share_url, "name": self._file_name}],
+                generated_files_at=generated_files_at,
                 output_key="",
             )
         )

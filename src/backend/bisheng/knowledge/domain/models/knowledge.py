@@ -42,6 +42,10 @@ class AuthTypeEnum(str, Enum):
     APPROVAL = "approval"
 
 
+def requires_space_content_grant(knowledge) -> bool:
+    return knowledge.type == KnowledgeTypeEnum.SPACE.value and knowledge.auth_type != AuthTypeEnum.PUBLIC
+
+
 class KnowledgeState(Enum):
     UNPUBLISHED = 0
     PUBLISHED = 1  # Document Knowledge Base Success Status

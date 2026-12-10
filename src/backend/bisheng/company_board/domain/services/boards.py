@@ -7,9 +7,11 @@ from bisheng.common.errcode.company_board import BoardLedgerInvalidError
 from bisheng.common.errcode.http_error import UnAuthorizedError
 from bisheng.company_board.domain.repositories.catalog import load_catalog
 from bisheng.company_board.domain.repositories.feedback import satisfaction
-from bisheng.company_board.domain.repositories.ledger import list_ledger, release_info, save_ledger
+from bisheng.company_board.domain.repositories.ledger import list_ledger, save_ledger
 from bisheng.company_board.domain.repositories.planning_departments import department_scope
+from bisheng.company_board.domain.schemas.drilldown_range import DrilldownWindow
 from bisheng.company_board.domain.schemas.ledger import BoardKind, LedgerInput
+from bisheng.company_board.domain.services.publication_report import publication_report
 from bisheng.core.context.tenant import get_current_tenant_id, strict_tenant_filter
 from bisheng.database.models.role_access import WebMenuResource
 from bisheng.user.domain.models.user import UserDao
@@ -54,10 +56,14 @@ def reporting_period(year: int, month: int | None, now: datetime) -> tuple[datet
     return start, min(end, now)
 
 
-def strategic_totals(rows: list[dict], year: int, cutoff: date, knowledge=()) -> dict:
+def strategic_totals(rows: list[dict], year: int, cutoff: date, knowledge=(), *, start: date | None = None) -> dict:
     goals = {r["indicator"]: r["target"] for r in rows if r["kind"] == "goal"}
     reached = [
-        r for r in rows if r["effective_date"] and r["effective_date"].year == year and r["effective_date"] <= cutoff
+        r
+        for r in rows
+        if r["effective_date"]
+        and (start or date(year, 1, 1)) <= r["effective_date"] <= cutoff
+        and r["effective_date"].year == year
     ]
     active_topics = {r["id"] for r in rows if r["kind"] == "topic"}
     planned_scenes = {r["id"] for r in rows if r["kind"] == "scene" and r["parent_id"] in active_topics}
@@ -66,9 +72,7 @@ def strategic_totals(rows: list[dict], year: int, cutoff: date, knowledge=()) ->
             {
                 r["asset_key"]
                 for r in reached
-                if r["kind"] == "release"
-                and (not r["parent_id"] or r["parent_id"] in planned_scenes)
-                and r["asset_key"].split(":", 1)[0] in {"assistant", "flow", "app"}
+                if r["kind"] == "release" and r["asset_key"].split(":", 1)[0] in {"assistant", "flow", "app"}
             }
         ),
         "scene_launched": len({r["id"] for r in reached if r["id"] in planned_scenes}),
@@ -80,7 +84,13 @@ def strategic_totals(rows: list[dict], year: int, cutoff: date, knowledge=()) ->
     }
 
 
-async def overview(user: UserPayload, board: BoardKind, year: int, month: int | None) -> dict:
+async def overview(
+    user: UserPayload,
+    board: BoardKind,
+    year: int | None,
+    month: int | None,
+    detail_window: DrilldownWindow | None = None,
+) -> dict:
     from bisheng.company_board.domain.repositories.scene_links import managed_scene_assets
     from bisheng.company_board.domain.services.knowledge_progress import knowledge_progress
     from bisheng.company_board.domain.services.runtime import read_runtime
@@ -89,22 +99,44 @@ async def overview(user: UserPayload, board: BoardKind, year: int, month: int | 
     access = await require_access(user, board)
     tenant_id = tenant_for(user)
     now = datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
-    start, end = reporting_period(year, month, now)
+    if detail_window:
+        start = detail_window.start.replace(tzinfo=None) if detail_window.start else None
+        end = detail_window.end.replace(tzinfo=None)
+        year = detail_window.plan_year
+        month = detail_window.start.month if detail_window.value.startswith("month:") else None
+    else:
+        start, end = reporting_period(year, month, now)
     # End is exclusive. For a completed month Jan 1 00:00 belongs to the next report.
     cutoff = (end - timedelta(microseconds=1)).date()
-    departments, assets = await load_catalog(tenant_id)
-    rows = await list_ledger(tenant_id, year, cutoff) if board == "lead" or access["manage"] else []
-    first_publishers = await release_info(tenant_id, cutoff)
-    for asset in assets:
-        asset["department_id"], asset["published_at"] = first_publishers.get(asset["id"], (None, None))
-    if board == "lead" or access["manage"]:
-        from bisheng.company_board.domain.services.asset_context import attach_asset_topics
-
-        await attach_asset_topics(tenant_id, year, cutoff, assets, rows)
+    departments, assets, rows, years = await publication_report(
+        tenant_id, year, cutoff, window=detail_window, with_plans=board == "lead" or access["manage"]
+    )
     # Asset details are shared by both boards, including monitor-only accounts.
     knowledge = []
+    plans = []
     if board == "lead" or any(asset["kind"] == "knowledge" for asset in assets):
-        knowledge = await knowledge_progress(tenant_id, year, cutoff, assets)
+        for plan_year in sorted(years):
+            if detail_window:
+                from_day = max(start.date(), date(plan_year, 1, 1)) if start else date(plan_year, 1, 1)
+                to_day = min(cutoff, date(plan_year, 12, 31))
+                groups = await knowledge_progress(
+                    tenant_id, plan_year, cutoff, assets, start_date=from_day, end_date=to_day, end_time=end
+                )
+                groups = [{**group, "year": plan_year} for group in groups]
+            else:
+                from_day = date(plan_year, 1, 1)
+                groups = await knowledge_progress(tenant_id, plan_year, cutoff, assets)
+            knowledge.extend(groups)
+            plan_rows = [row for row in rows if row["year"] == plan_year]
+            plans.append({"year": plan_year, **strategic_totals(plan_rows, plan_year, cutoff, groups, start=from_day)})
+    strategy = None
+    if board == "lead":
+        strategy = strategic_totals(rows, year, cutoff, knowledge)
+        if detail_window:
+            for key in ("employee_built", "scene_launched", "employee_target", "scene_target"):
+                values = [plan[key] for plan in plans if plan[key] is not None]
+                strategy[key] = sum(values) if values else None
+            strategy["plans"] = plans
     runtime = await read_runtime(tenant_id, start, end)
     # No prompts, file contents or private feedback are returned to the company aggregate.
     visible_assets = {a["id"] for a in assets}
@@ -114,22 +146,25 @@ async def overview(user: UserPayload, board: BoardKind, year: int, month: int | 
         runtime["recent_runs"] = []
     scene_links = await managed_scene_assets(tenant_id, cutoff)
     scene_usage, scene_service, effective_links = await read_scene_report(
-        tenant_id, start, end, scene_links, assets, monthly_only=board == "monitor"
+        tenant_id, start or end, end, scene_links, assets, monthly_only=board == "monitor", detail_window=detail_window
     )
     return {
         "year": year,
+        **({"detail_range": detail_window.value} if detail_window else {}),
         "scene_usage": scene_usage,
         "scene_service": scene_service,
         **({"scene_asset_links": effective_links} if board == "lead" or access["manage"] else {}),
         "month": month,
         "cutoff": cutoff,
-        "catalog_as_of": now.date(),
+        "catalog_as_of": cutoff if detail_window else now.date(),
         "departments": departments,
         "assets": assets,
         "ledger": rows,
-        "strategy": strategic_totals(rows, year, cutoff, knowledge) if board == "lead" else None,
+        "strategy": strategy,
         "runtime": runtime,
-        "satisfaction": await satisfaction(tenant_id, start - timedelta(hours=8), end - timedelta(hours=8))
+        "satisfaction": await satisfaction(
+            tenant_id, start - timedelta(hours=8) if start else None, end - timedelta(hours=8)
+        )
         if board == "lead"
         else None,
     }

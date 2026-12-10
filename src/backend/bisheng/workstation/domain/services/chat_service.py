@@ -45,6 +45,7 @@ from bisheng.citation.domain.services.daily_citation_handles import (
     replace_legacy_citation_rules,
 )
 from bisheng.citation.domain.services.daily_citation_scope import DailyCitationScope
+from bisheng.common.board_observation import BoardObservation
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum, BaseTelemetryTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode import BaseErrorCode
@@ -77,6 +78,11 @@ from bisheng.common.services import telemetry_service
 from bisheng.common.services.llm_error_classifier import ErrorType, label_error, unwrap
 from bisheng.common.utils.message_content import extract_message_reasoning, extract_message_text
 from bisheng.common.utils.think_tags import ThinkBlockStreamFilter
+from bisheng.company_board.domain.services.workbench_observation import (
+    daily_receipt,
+    direct_model_usage,
+    owns_personal_workbench,
+)
 from bisheng.core.ai.agent_loop import build_workstation_loop
 from bisheng.core.cache.utils import async_file_download
 from bisheng.core.logger import trace_id_var
@@ -85,7 +91,6 @@ from bisheng.database.models.flow import FlowType
 from bisheng.database.models.message import ChatMessage, ChatMessageDao
 from bisheng.database.models.session import MessageSession, MessageSessionDao
 from bisheng.department.domain.services.department_flow_service import DepartmentFlowService
-from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
 from bisheng.llm.domain import LLMService
 from bisheng.sensitive_word.domain.services.sensitive_word_policy_service import SensitiveWordPolicyService
 from bisheng.tool.domain.models.gpts_tools import GptsToolsDao
@@ -259,6 +264,7 @@ async def initialize_chat(data: APIChatCompletion, login_user: UserPayload):
 #   - _resolve_user_kb_selection: Resolves UseKnowledgeBaseParam into a list of KB metadata.
 #   - _prepare_tools: Entry point function; integrates tool_payloads + knowledge_bases_info -> List[BaseTool].
 # --------------------------------------------------------------------------- #
+
 
 class DailyChatCitationToolWrapper(BaseTool):
     """Add citation prompt context for daily chat tool invocations."""
@@ -1126,7 +1132,7 @@ async def _build_knowledge_search_tool(
     )
 
 
-async def _resolve_user_kb_selection(data: APIChatCompletion) -> list[dict]:
+async def _resolve_user_kb_selection(data: APIChatCompletion, login_user: UserPayload) -> list[dict]:
     """Translate APIChatCompletion.use_knowledge_base into KB metadata dicts.
 
     Returns [] if the user hasn't picked any KB. Used both for building the
@@ -1138,23 +1144,14 @@ async def _resolve_user_kb_selection(data: APIChatCompletion) -> list[dict]:
     ukb = data.use_knowledge_base
     if not ukb:
         return []
+    from bisheng.knowledge.domain.services.knowledge_file_visibility_service import KnowledgeFileVisibilityService
     from bisheng.knowledge.domain.services.knowledge_space_tag_filter_service import KnowledgeSpaceTagFilterService
+    from bisheng.knowledge.domain.services.selected_knowledge import selected_knowledge
 
+    space_id_set = set(ukb.knowledge_space_ids or [])
+    kbs = await selected_knowledge(login_user, ukb.organization_knowledge_ids, space_id_set)
     await KnowledgeSpaceTagFilterService().validate_selection(ukb.knowledge_space_tag_filters)
-    org_ids = list(ukb.organization_knowledge_ids or [])
-    space_ids = list(ukb.knowledge_space_ids or [])
-    ids = org_ids + space_ids
-    if not ids:
-        return []
-    # Preserve the bucket each ID came from so `queryChunksFromDB` can route
-    # space-type KBs past the auth check (they're personal) while org-type
-    # still enforce permissions.
-    space_id_set = set(space_ids)
-    try:
-        kbs = await KnowledgeDao.aget_list_by_ids(ids)
-    except Exception as exc:
-        logger.warning(f"Failed to load Knowledge rows for {ids}: {exc}")
-        return []
+    visibility = KnowledgeFileVisibilityService(request=None, login_user=login_user)
 
     # Best-effort aggregation of file-level tags per KB. A KB with many files
     # can have a large tag set; we cap the total tags advertised per KB at 50
@@ -1175,6 +1172,8 @@ async def _resolve_user_kb_selection(data: APIChatCompletion) -> list[dict]:
             except Exception:
                 files = []
             file_ids = [str(f.id) for f in files] if files else []
+            if file_ids and kb.id in space_id_set:
+                file_ids = [str(ident) for ident in await visibility.post_filter_visible_files(kb.id, file_ids)]
             if not file_ids:
                 tags_by_kb[kb.id] = []
                 continue
@@ -1648,7 +1647,7 @@ async def _persist_question_file_attachments(message: ChatMessage, query: str, f
     await ChatMessageDao.aupdate_message_model(message)
 
 
-def _respond_blocked_workbench(conversation, message, model_info, data: APIChatCompletion, auto_reply: str):
+def _respond_blocked_workbench(conversation, message, model_info, data: APIChatCompletion, auto_reply: str, subject):
     """Short SSE: user row already persisted; write auto-reply and close the turn."""
 
     async def event_stream():
@@ -1659,6 +1658,7 @@ def _respond_blocked_workbench(conversation, message, model_info, data: APIChatC
             auto_reply=auto_reply,
         )
         resp = await ChatMessageDao.ainsert_one(row)
+        await daily_receipt(subject, conversation, resp.id, message.id, "failed", None)
         for chunk in iter_blocked_sse(
             conversation_id=conversation.chat_id,
             user_message_id=message.id,
@@ -1718,13 +1718,14 @@ async def _agent_stream_chat_completion(
             iter([ServerError(exception=exc).to_sse_event_instance_str()]),
             media_type="text/event-stream",
         )
+    subject = session_subject or SessionSubject.natural_person(tenant_id=tenant_id, user_id=login_user.user_id)
     if blocked:
         logger.warning(
             "workbench content safety hit tenant_id={} mode=input chat_id={}",
             tenant_id,
             conversation.chat_id,
         )
-        return _respond_blocked_workbench(conversation, message, model_info, data, blocked.auto_reply or "")
+        return _respond_blocked_workbench(conversation, message, model_info, data, blocked.auto_reply or "", subject)
 
     async def _agent_event_stream_impl():
         # Single ordered event log — one entry per thinking segment or tool
@@ -1870,6 +1871,35 @@ async def _agent_stream_chat_completion(
                 source=0,
             )
 
+        clock = BoardObservation("workbench", login_user.user_id)
+        clock.start()
+
+        async def capture_saved_turn(row: ChatMessage, db_content: dict, status: str):
+            if not owns_personal_workbench(subject, conversation):
+                return
+            await daily_receipt(subject, conversation, row.id, message.id, status, clock)
+            if not any(event.get("tool_name") == CODE_INTERPRETER_TOOL_KEY for event in db_content["events"]):
+                return
+
+            from bisheng.common.services.config_service import settings
+            from bisheng.company_board.domain.services.deliveries import record_session_deliveries
+            from bisheng.workstation.domain.services.workbench_deliveries import daily_chat_deliveries
+
+            storage = settings.get_minio_conf()
+            files = daily_chat_deliveries(
+                db_content, tmp_bucket=storage.tmp_bucket, storage_hosts=(storage.sharepoint, storage.endpoint)
+            )
+            if files:
+                await record_session_deliveries(
+                    source="workbench",
+                    tenant_id=subject.tenant_id,
+                    user_id=row.user_id,
+                    asset_id="workbench",
+                    run_id=str(row.id),
+                    message_id=row.id,
+                    files=files,
+                )
+
         async def persist_safety_replacement(auto_reply: str):
             """Drop thinking/tool events, persist only the auto-reply, end the turn."""
             nonlocal final_msg, events, persisted
@@ -1883,6 +1913,7 @@ async def _agent_stream_chat_completion(
             row = build_answer_row(db_content)
             row.extra = blocked_answer_extra()
             resp_msg = await ChatMessageDao.ainsert_one(row)
+            await daily_receipt(subject, conversation, resp_msg.id, message.id, "failed", clock)
             yield _sse_resp(
                 "agent_answer",
                 "end",
@@ -1930,7 +1961,13 @@ async def _agent_stream_chat_completion(
                     stats=stream_converter.stats,
                     cited=citation_items,
                 )
-                resp = ChatMessageDao.insert_one(build_answer_row({"msg": final_msg, "events": events}))
+                db_content = {"msg": final_msg, "events": events}
+                resp = ChatMessageDao.insert_one(build_answer_row(db_content))
+                # The cancelled stream has already saved the answer. Let its
+                # optional analytics projection finish outside the stream task.
+                delivery_task = asyncio.create_task(capture_saved_turn(resp, db_content, "cancelled"))
+                _BACKGROUND_TASKS.add(delivery_task)
+                delivery_task.add_done_callback(_BACKGROUND_TASKS.discard)
                 save_message_citations_sync(
                     message_id=resp.id,
                     items=citation_items,
@@ -1959,7 +1996,7 @@ async def _agent_stream_chat_completion(
         langchain_tools: list[BaseTool] = []
         try:
             # ---- Step 1: resolve user-selected KBs ----
-            knowledge_bases_info = await _resolve_user_kb_selection(data)
+            knowledge_bases_info = await _resolve_user_kb_selection(data, login_user)
 
             # ---- Step 2: assemble LangChain tools ----
             # Hydrate the handle table first: history replay and cross-turn
@@ -2158,7 +2195,7 @@ async def _agent_stream_chat_completion(
                 async for ev in agent.astream_events(
                     {"messages": llm_messages},
                     version="v2",
-                    config=loop_config,
+                    config={**loop_config, "callbacks": [*(loop_config.get("callbacks") or []), clock]},
                 ):
                     et = ev.get("event", "")
                     name = ev.get("name", "") or ""
@@ -2357,6 +2394,7 @@ async def _agent_stream_chat_completion(
                 if sys_prompt:
                     llm_messages.insert(0, SystemMessage(content=sys_prompt))
                 async for chunk in bisheng_llm.astream(llm_messages):
+                    direct_model_usage(clock, chunk)
                     text = extract_message_text(chunk)
                     reasoning = extract_message_reasoning(chunk)
                     if reasoning:
@@ -2506,6 +2544,7 @@ async def _agent_stream_chat_completion(
 
         persisted = True
         resp_msg = await ChatMessageDao.ainsert_one(build_answer_row(db_content))
+        await capture_saved_turn(resp_msg, db_content, "failed" if error_flag else "success")
         await save_message_citations(
             message_id=resp_msg.id,
             items=citation_items,
@@ -2637,7 +2676,8 @@ async def _task_mode_stream_completion(request: Request, data: APIChatCompletion
                 iter([ServerError(exception=exc).to_sse_event_instance_str()]),
                 media_type="text/event-stream",
             )
-        return _respond_blocked_workbench(conversation, message, model_info, data, blocked.auto_reply or "")
+        subject = SessionSubject.natural_person(tenant_id=tenant_id, user_id=login_user.user_id)
+        return _respond_blocked_workbench(conversation, message, model_info, data, blocked.auto_reply or "", subject)
 
     # F073: session + version + task-turn row + enqueue live in the shared
     # submit core so the Open API entry cannot drift from this one. Enqueue

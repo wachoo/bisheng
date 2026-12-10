@@ -71,6 +71,10 @@ async function checkShell(page, sidebar, viewport, buildHeader, anchor, view) {
   const label = anchor + " " + viewport.width + "×" + viewport.height + " " + JSON.stringify(gaps);
   assert(gaps.left >= -1 && gaps.left < 48 && gaps.right >= -1 && gaps.right < 48, "card side gutters: " + label);
   assert(gaps.bottom < 48, "unused area below cards: " + label);
+  if (anchor === "business" && area.width >= 900 && area.height >= 620) {
+    assert(gaps.bottom >= -1, "business cards fit vertically: " + label);
+    assert(await board.evaluate(el => el.scrollHeight <= el.clientHeight + 1), "business dashboard does not scroll: " + label);
+  }
   return area;
 }
 
@@ -159,9 +163,9 @@ async function checkTabHistory(page) {
     await page.setViewportSize(screen);
     await checkTabHistory(page);
     await page.goto(root+"/board-ledger");
-    const nav=page.getByRole("navigation",{name:"看板填报台账"});
+    const nav=page.getByRole("navigation",{name:"看板管理"});
     await nav.waitFor();
-    const titles=["年度建设计划","知识接入计划"];
+    const titles=["年度建设计划","知识接入计划","知识空间归口"];
     assert.deepEqual(await nav.getByRole("link").allTextContents(),titles);
     for (const name of titles) {
       await nav.getByRole("link",{name,exact:true}).click();

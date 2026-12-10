@@ -53,6 +53,9 @@ function PlanSheet({ year, kind }: Props) {
   const topics = data.items.filter((row) => row.kind === "topic");
   const scenes = data.items.filter((row) => row.kind === "scene");
   const collections = data.items.filter((row) => row.kind === "collection");
+  const plannedIds = new Set(collections.map(row => row.id));
+  const unplanned: PlanItem[] = data.knowledge_progress.filter(row => row.name && !plannedIds.has(row.id))
+    .map(row => ({kind: "collection", id: row.id, name: row.name!, target: 0, version: null}));
   const department = (id?: number | null) =>
     data.departments.find((d) => d.id === id)?.name ?? "—";
   const assetNames = new Map((data.assets ?? []).map(asset => [asset.id, asset.name]));
@@ -109,13 +112,13 @@ function PlanSheet({ year, kind }: Props) {
                   <td>{row.target}</td><td>{actuals.get(row.id) ?? 0}</td><td>{row.planned_date || "—"}</td>
                 </>}
                 <td>
-                  <Button
+                  {(annual || plannedIds.has(row.id)) && <Button
                     variant="text"
                     onClick={() => setEditing({ kind: row.kind, item: row })}
                     aria-label={t("editNamed", { name: row.name })}
                   >
                     {t("edit")}
-                  </Button>
+                  </Button>}
                 </td>
               </tr>
             ))}
@@ -206,7 +209,7 @@ function PlanSheet({ year, kind }: Props) {
             <p className="plan-empty">{t("emptyTopics")}</p>
           )
         ) : (
-          table(collections)
+          table([...collections, ...unplanned])
         )}
       </section>
       {editing && <PlanEditor year={year} data={data} selection={editing} onClose={() => setEditing(null)} />}

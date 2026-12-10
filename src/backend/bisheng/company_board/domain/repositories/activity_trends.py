@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from sqlalchemy import DateTime, Integer, and_, case, distinct, func, literal, null, or_, text, union_all
+from sqlalchemy import DateTime, Integer, and_, case, distinct, false, func, literal, null, or_, text, true, union_all
 from sqlmodel import select
 
 from bisheng.company_board.domain.models.feedback import BoardRating
@@ -71,7 +71,7 @@ async def grouped_employee_usage(tenant_id, start, end):
         return (await session.exec(employee_usage_query(tenant_id, start, end))).all()
 
 
-def trend_query(tenant_id, periods, department_ids):
+def trend_query(tenant_id, periods, department_ids, *, snapshot_end=None, include_undated=False):
     # Each period has its own cutoff for reclassified files and changed feedback.
     period = union_all(
         *(
@@ -88,6 +88,7 @@ def trend_query(tenant_id, periods, department_ids):
     root = BoardRuntimeEvent.__table__.alias("root_run")
     last = BoardRating.__table__.alias("last_rating")
     m, e, r, p = member.c, ev.c, root.c, period.c
+    as_of = literal(snapshot_end, DateTime) if snapshot_end is not None else p.cutoff
     members = defaultdict(list)
     for raw_id, direct_id in department_ids.items():
         members[direct_id].append(raw_id)
@@ -101,16 +102,20 @@ def trend_query(tenant_id, periods, department_ids):
     reply = case(
         (and_(e.kind == "employee", e.status == "success"), e.terminal_message_id), else_=r.terminal_message_id
     )
-    latest_rating = _latest_reply_rating(tenant_id, reply, e.user_id, p.cutoff, period, ev, root)
+    latest_rating = _latest_reply_rating(tenant_id, reply, e.user_id, as_of, period, ev, root)
     belongs = (
         select(m.id)
-        .where(m.tenant_id == tenant_id, m.kind == "version_member", m.member_file_id == e.id, m.occurred_at < p.cutoff)
+        .where(m.tenant_id == tenant_id, m.kind == "version_member", m.member_file_id == e.id, m.occurred_at < as_of)
         .correlate(period, ev)
         .exists()
     )
+    unknown = select(func.min(m.occurred_at)).where(
+        m.tenant_id == tenant_id, m.kind == "version_member", m.member_file_id.is_(None)
+    )
+    first_unknown = unknown.scalar_subquery()
     eligible = e.status.in_(["success", "failed"])
     timed = and_(eligible, e.kind == "employee")
-    replied = and_(timed, e.terminal_message_id.is_not(None))
+    replied = and_(timed, or_(e.terminal_message_id.is_not(None), e.output_category == "shared-reply"))
     metered = and_(e.kind == "model", e.status == "metered", e.input_tokens.is_not(None), e.output_tokens.is_not(None))
     output_category = case((e.kind.in_(["file", "version"]), e.output_category))
     query = (
@@ -118,6 +123,7 @@ def trend_query(tenant_id, periods, department_ids):
             p.period,
             e.kind,
             e.asset_id,
+            e.output_source,
             department.label("department_id"),
             output_category.label("output_category"),
             func.sum(case((e.status == "success", 1), else_=0)).label("successful"),
@@ -133,7 +139,14 @@ def trend_query(tenant_id, periods, department_ids):
             *_reply_counts(reply, last.c.rating),
         )
         .select_from(
-            period.join(ev, and_(e.tenant_id == tenant_id, e.occurred_at >= p.start_at, e.occurred_at < p.cutoff))
+            period.join(
+                ev,
+                and_(
+                    e.tenant_id == tenant_id,
+                    or_(p.start_at.is_(None), e.occurred_at >= p.start_at),
+                    e.occurred_at < p.cutoff,
+                ),
+            )
         )
         .outerjoin(
             root,
@@ -145,26 +158,48 @@ def trend_query(tenant_id, periods, department_ids):
                 r.user_id == e.user_id,
                 r.kind == "employee",
                 r.status == "success",
-                r.occurred_at < p.cutoff,
+                r.occurred_at < as_of,
             ),
         )
         .outerjoin(last, and_(last.c.tenant_id == tenant_id, last.c.id == latest_rating))
         .where(
             e.kind.in_(["employee", "knowledge", "skill", "tool", "file", "version", "model"]),
-            or_(e.kind != "file", ~belongs),
+            or_(
+                e.kind != "file",
+                and_(
+                    ~belongs,
+                    or_(e.output_source.is_not(None), first_unknown.is_(None), first_unknown >= as_of),
+                ),
+            ),
         )
-        .group_by(p.period, e.kind, e.asset_id, department, output_category)
+        .group_by(p.period, e.kind, e.asset_id, e.output_source, department, output_category)
     )
-    unknown = select(func.min(m.occurred_at)).where(
-        m.tenant_id == tenant_id, m.kind == "version_member", m.member_file_id.is_(None)
-    )
+    undated = and_(e.kind.in_(["file", "version"]), func.coalesce(e.output_time_known, true()) == false())
+    if include_undated:
+        # -2 carries just the undated output subtotal; 0 includes every eligible fact.
+        query = query.where(or_(p.period == 0, and_(p.period == -2, undated), and_(p.period > 0, ~undated)))
+    else:
+        query = query.where(~undated)
     return query, unknown
 
 
-async def grouped_trends(tenant_id, periods):
+async def earliest_dated_fact(tenant_id, end):
+    ev = BoardRuntimeEvent.__table__.c
+    async with get_async_db_session() as session:
+        return await session.scalar(
+            select(func.min(ev.occurred_at)).where(
+                ev.tenant_id == tenant_id,
+                ev.occurred_at < end,
+                ev.kind != "version_member",
+                or_(ev.output_time_known.is_(None), ev.output_time_known == true()),
+            )
+        )
+
+
+async def grouped_trends(tenant_id, periods, **snapshot):
     departments = await load_board_departments(tenant_id)
     async with get_async_db_session() as session:
-        query, unknown = trend_query(tenant_id, periods, departments.by_id)
+        query, unknown = trend_query(tenant_id, periods, departments.by_id, **snapshot)
         result = (await session.exec(query)).all()
         first_unknown = (await session.exec(unknown)).one()
     return [dict(row._mapping) for row in result], first_unknown

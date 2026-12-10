@@ -6,20 +6,26 @@ import traceback
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from contextvars import Token
-from datetime import datetime
+from datetime import UTC, datetime
 
 from langchain_core.language_models import BaseChatModel
 from langgraph.errors import GraphRecursionError
 from loguru import logger
+from sqlalchemy.exc import SQLAlchemyError
 
 from bisheng.api.services.invite_code.invite_code import InviteCodeService
+from bisheng.chat_session.domain.session_subject import SessionSubject
 from bisheng.common.services.config_service import settings
 from bisheng.common.services.llm_error_classifier import ErrorType, classify_for_event, unwrap
+from bisheng.company_board.domain.services.workbench_observation import (
+    accepted_task_round, bind_task_round, remember_task_round, task_round, task_stream,
+)
 from bisheng.core.cache.utils import CACHE_DIR, create_cache_folder_async, resolve_inside
 from bisheng.core.context.tenant import bypass_tenant_filter, current_tenant_id, set_current_tenant_id
 from bisheng.core.external.http_client.http_client_manager import get_http_client
 from bisheng.core.logger import trace_id_var
 from bisheng.core.storage.minio.minio_manager import get_minio_storage
+from bisheng.database.models.session import MessageSessionDao
 from bisheng.linsight.domain import utils as linsight_execute_utils
 from bisheng.linsight.domain.models.linsight_execute_task import (
     ExecuteTaskStatusEnum,
@@ -501,6 +507,8 @@ class LinsightWorkflowTask:
         async with self._acquire_session_run_lock():
             session_model = await self._get_session_model(self.session_version_id)
             try:
+                if accepted_task_round.get() is not None and await remember_task_round(session_model):
+                    raise TaskAlreadyInProgressError("Accepted workstation round was already finalized")
                 await self._start_termination_monitor(session_model)
                 # F035 problem 2: resume/continue can also produce session-level
                 # (task_id = svid) steps; ensure the pseudo task row is present. It
@@ -590,7 +598,9 @@ class LinsightWorkflowTask:
             "recursion_limit": _resolve_recursion_limit(linsight_conf),
         }
         try:
-            async for chunk in agent.astream(
+            async for chunk in task_stream(
+                agent,
+                session_model,
                 Command(resume=user_input),
                 config=config,
                 stream_mode=["updates", "messages", "values"],
@@ -613,6 +623,7 @@ class LinsightWorkflowTask:
         session_version_id: str,
         question: str,
         tenant_id: int | None = None,
+        turn_token: str | None = None,
     ) -> None:
         """Continue a finished conversation with a new user turn (F035 multi-turn).
 
@@ -629,6 +640,7 @@ class LinsightWorkflowTask:
         trace_id_var.set(self.session_version_id)
         logger.info(f"Continue the conversation: session_version_id={self.session_version_id}")
         tenant_context_token: Token | None = None
+        round_context_token = bind_task_round(session_version_id, turn_token)
         try:
             tenant_context_token = await self._restore_tenant_context(
                 session_version_id,
@@ -648,6 +660,7 @@ class LinsightWorkflowTask:
             logger.error(f"Unknown error on continue: session_version_id={self.session_version_id}, error={e}")
             await self._handle_execution_error(e)
         finally:
+            accepted_task_round.reset(round_context_token)
             if tenant_context_token is not None:
                 current_tenant_id.reset(tenant_context_token)
 
@@ -702,7 +715,9 @@ class LinsightWorkflowTask:
             "messages": [{"role": "user", "content": f"{self._current_time_block()}\n# 用户问题\n{question}"}]
         }
         try:
-            async for chunk in agent.astream(
+            async for chunk in task_stream(
+                agent,
+                session_model,
                 agent_input,
                 config=config,
                 stream_mode=["updates", "messages", "values"],
@@ -1146,6 +1161,12 @@ class LinsightWorkflowTask:
         resume path passes a Redis-backed ``checkpointer`` so the parked
         interrupt checkpoint (thread_id = session_version_id) is located.
         """
+        from bisheng.tool.domain.langchain.linsight_knowledge import SearchKnowledgeBase
+
+        for tool in tools:
+            if isinstance(tool, SearchKnowledgeBase):
+                tool.knowledge_actor = getattr(self, "_knowledge_actor", None)
+
         from bisheng.linsight.domain.services.workspace_backend import WorkspaceBackend
 
         # Whether the code interpreter is actually bound this run (it is injected
@@ -1507,7 +1528,9 @@ class LinsightWorkflowTask:
             # subagent and no longer strips `task`, so subgraph events ARE emitted
             # with a non-empty namespace. The mapper drops namespaced todos (the main
             # plan stays clean) and tags namespaced tool steps step_type="subagent".
-            async for chunk in agent.astream(
+            async for chunk in task_stream(
+                agent,
+                session_model,
                 task_input,
                 config=config,
                 stream_mode=["updates", "messages", "values"],
@@ -1650,18 +1673,52 @@ class LinsightWorkflowTask:
         model is told it may search and what it is actually allowed to search stay
         in lockstep.
         """
-        from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
+        from bisheng.knowledge.domain.services.selected_knowledge import selected_knowledge, task_user_actor
+        from bisheng.permission.domain.services.permission_action_service import PermissionActor
 
-        org_ids = [int(x) for x in (session_model.organization_knowledge_ids or [])]
-        space_ids = [int(x) for x in (session_model.knowledge_space_ids or [])]
-        ids = org_ids + space_ids
-        if not ids:
+        org_ids = session_model.organization_knowledge_ids or []
+        space_ids = session_model.knowledge_space_ids or []
+        if not (org_ids or space_ids):
             return []
-        try:
-            return list(await KnowledgeDao.aget_list_by_ids(ids))
-        except Exception as e:
-            logger.warning(f"Failed to load selected knowledge bases {ids}: {e}")
-            return []
+        tenant = session_model.tenant_id
+        meta = getattr(session_model, "api_meta", None) or {}
+        if meta:
+            # Recover the submitting principal of the API task from its credential
+            # and stored identity mode. A service account's resource owner is not its actor.
+            from datetime import datetime
+
+            from bisheng.open_api.domain.repositories.credential_repository import CredentialRepository
+            from bisheng.open_api.domain.services.tenant_setting_service import TenantSettingService
+
+            credential_id = meta.get("credential_id")
+            credential = await CredentialRepository.get(credential_id) if credential_id else None
+            if (
+                not credential
+                or credential.tenant_id != tenant
+                or not credential.is_valid_at(datetime.now(UTC).replace(tzinfo=None))
+            ):
+                return []
+            if credential.subject_kind == "natural_person":
+                policy = await TenantSettingService.get_policy(tenant)
+                if not policy.enabled or credential.subject_id != session_model.user_id:
+                    return []
+                actor = await task_user_actor(session_model.user_id, tenant, data_scope=policy.data_scope)
+            elif credential.subject_kind == "service_account" and meta.get("identity_mode") == "S":
+                actor = PermissionActor(
+                    subject_type="service_account", subject_id=credential.subject_id, tenant_id=tenant
+                )
+            elif credential.subject_kind == "service_account" and meta.get("identity_mode") == "D":
+                from bisheng.open_api.domain.services.delegate_scope_service import DelegateScopeService
+
+                if not await DelegateScopeService.target_allowed(credential_id, session_model.user_id):
+                    return []
+                actor = await task_user_actor(session_model.user_id, tenant)
+            else:
+                return []
+        else:
+            actor = await task_user_actor(session_model.user_id, tenant)
+        self._knowledge_actor = actor
+        return await selected_knowledge(actor, org_ids, space_ids, actor=actor)
 
     async def _resolve_knowledge_block(self, session_model: LinsightSessionVersion) -> str | None:
         """Render the user's accessible KBs into a prompt block advertising each
@@ -2133,13 +2190,58 @@ class LinsightWorkflowTask:
         # planning/direct-answer steps so it isn't left stuck in_progress.
         await self._complete_session_pseudo_task(session_model)
         await self._converge_task_rows_on_completion()
-        # F035 Track J: land the answer in the unified conversation stream.
-        msg = await linsight_execute_utils.persist_task_turn_message(session_model)
-        await self._persist_report_citations(session_model, msg, final_files)
+        await self._persist_completed_task_turn(session_model)
         await self._state_manager.push_message(
             MessageData(event_type=MessageEventType.FINAL_RESULT, data=session_model.model_dump())
         )
         logger.info(f"Task completed via direct-answer fallback ({len(final_files)} report files)")
+
+    async def _persist_completed_task_turn(self, session_model: LinsightSessionVersion) -> None:
+        # The files are already saved on the version. Link them to the answer row
+        # after it is persisted, using each object's upload time instead of the
+        # time the placeholder answer was created.
+        msg = await linsight_execute_utils.persist_task_turn_message(session_model)
+        final_files = (session_model.output_result or {}).get("final_files") or []
+        await self._persist_report_citations(session_model, msg, final_files)
+        tenant_id = current_tenant_id.get()
+        if not final_files or not tenant_id or tenant_id != session_model.tenant_id:
+            return
+        try:
+            conversation = await MessageSessionDao.async_get_one(session_model.session_id)
+        except SQLAlchemyError:
+            # Attribution is optional telemetry after the task result was saved.
+            logger.exception("Could not verify delivery ownership for task {}", session_model.id)
+            return
+        subject = SessionSubject.natural_person(tenant_id=tenant_id, user_id=session_model.user_id)
+        if conversation is None or not subject.matches(conversation):
+            return
+
+        from bisheng.company_board.domain.services.deliveries import SessionDelivery, record_session_deliveries
+
+        files = [
+            SessionDelivery(
+                object_path=file["object_path"],
+                filename=file["file_name"],
+                produced_at=datetime.fromisoformat(file["produced_at"]),
+            )
+            for file in final_files
+            if file.get("object_path") and file.get("produced_at")
+        ]
+        try:
+            run_id, _ = await task_round(tenant_id, session_model.id)
+        except (SQLAlchemyError, ValueError):
+            # Keep the saved file even if optional attribution storage is unavailable.
+            run_id = session_model.id
+        await record_session_deliveries(
+            source="workbench",
+            tenant_id=tenant_id,
+            user_id=session_model.user_id,
+            asset_id="workbench",
+            run_id=run_id,
+            message_id=getattr(msg, "id", None),
+            exact_workbench_run=True,
+            files=files,
+        )
 
     def _flag_phantom_deliverables(self, session_model, answer: str, final_files: list[dict]) -> None:
         """Record deliverables the answer claims but the run never produced.
@@ -2430,8 +2532,7 @@ class LinsightWorkflowTask:
         await self._state_manager.set_session_version_info(session_model)
         await self._complete_session_pseudo_task(session_model)
         await self._converge_task_rows_on_completion()
-        msg = await linsight_execute_utils.persist_task_turn_message(session_model)
-        await self._persist_report_citations(session_model, msg, final_files)
+        await self._persist_completed_task_turn(session_model)
         await self._state_manager.push_message(
             MessageData(event_type=MessageEventType.FINAL_RESULT, data=session_model.model_dump())
         )
@@ -2485,9 +2586,7 @@ class LinsightWorkflowTask:
             # planning/wrap-up steps so it isn't left stuck in_progress.
             await self._complete_session_pseudo_task(session_model)
             await self._converge_task_rows_on_completion()
-            # F035 Track J: land the answer in the unified conversation stream.
-            msg = await linsight_execute_utils.persist_task_turn_message(session_model)
-            await self._persist_report_citations(session_model, msg, final_result_files)
+            await self._persist_completed_task_turn(session_model)
             await self._state_manager.push_message(
                 MessageData(event_type=MessageEventType.FINAL_RESULT, data=session_model.model_dump())
             )

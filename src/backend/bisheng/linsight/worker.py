@@ -4,6 +4,7 @@ import logging
 import pickle
 import socket
 import uuid
+from datetime import UTC, datetime
 from functools import partial
 from multiprocessing import Manager, Process, set_start_method
 from multiprocessing.managers import ValueProxy
@@ -70,6 +71,8 @@ def encode_queue_item(
     }
     if tenant_id is not None:
         item["tenant_id"] = tenant_id
+    if continue_question is not None:
+        item["turn_token"] = f"{datetime.now(UTC):%Y%m%d%H%M%S%f}-{uuid.uuid4().hex}"
     return item
 
 
@@ -86,6 +89,7 @@ def parse_queue_item(raw: Any) -> dict:
             "user_input": raw.get("user_input"),
             "continue_question": raw.get("continue_question"),
             "tenant_id": raw.get("tenant_id"),
+            **({"turn_token": raw["turn_token"]} if raw.get("turn_token") else {}),
         }
     # Legacy bare-string item == new task.
     return {
@@ -405,6 +409,7 @@ class ScheduleCenterProcess(Process):
                 exec_task.async_continue(
                     session_version_id,
                     question=item["continue_question"],
+                    **({"turn_token": item["turn_token"]} if item.get("turn_token") else {}),
                     **tenant_kwargs,
                 )
             )

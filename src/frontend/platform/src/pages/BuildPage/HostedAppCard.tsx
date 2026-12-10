@@ -112,6 +112,7 @@ interface HostedAppCardProps {
   canSwitch: boolean
   canManagePermission: boolean
   labelPannel?: React.ReactNode
+  onEditDetails?: (item: HostedAppListItem) => void
   onPermission: (item: HostedAppListItem) => void
   /**
    * Called after every action attempt, successful or not. `result` carries the
@@ -128,6 +129,7 @@ export function HostedAppCard({
   currentUser,
   isAdmin,
   labelPannel = null,
+  onEditDetails,
   onPermission,
   onChanged,
 }: HostedAppCardProps) {
@@ -172,9 +174,7 @@ export function HostedAppCard({
       checked={online}
       onClick={() => navigate(`/build/apps/${item.id}`)}
       onCheckedChange={handleCheckedChange}
-      // ⚙️ menu keeps only "manage permission" and "delete": leaving
-      // `onAddTemp` undefined and `showCopy` false hides the other two without
-      // touching the shared component.
+      onEditDetails={actions.edit ? onEditDetails : undefined}
       onAddTemp={undefined}
       showCopy={false}
       onPermission={actions.managePermission ? onPermission : undefined}

@@ -18,16 +18,21 @@ export interface WorkHoursPage {
   }[];
 }
 
+export type DeliveryCategory = "word" | "spreadsheet" | "presentation" | "pdf" | "document" | "image" | "page" | "archive" | "other";
+export type DeliverySource = "assistant" | "workflow" | "workbench";
+
 export interface DeliveryPage {
   deliverables: number | null;
   files_known: boolean;
-  categories: { category: string | null; count: number }[];
+  categories: { category: DeliveryCategory | null; count: number }[];
   total: number;
   data: {
     employee_name: string | null;
-    occurred_at: string;
+    occurred_at: string | null;
+    source?: DeliverySource | null;
+    format?: string | null;
     kind: "file" | "version";
-    category: string | null;
+    category: DeliveryCategory | null;
   }[];
 }
 

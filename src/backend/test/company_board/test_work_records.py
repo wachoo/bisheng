@@ -10,10 +10,14 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.company_board.api.work_records import router
+from bisheng.company_board.domain.models.feedback import BoardRating
 from bisheng.company_board.domain.models.runtime_event import BoardRuntimeEvent
+from bisheng.company_board.domain.repositories import activity_trends
 from bisheng.company_board.domain.repositories import work_records as repository
 from bisheng.company_board.domain.schemas.work_records import WorkRecordQuery
 from bisheng.company_board.domain.services import work_records as service
+from bisheng.database.models.department import Department
+from bisheng.database.models.flow import Flow
 
 
 @pytest.fixture
@@ -31,6 +35,9 @@ async def records(monkeypatch):
     )
     async with engine.begin() as conn:
         await conn.run_sync(BoardRuntimeEvent.__table__.create)
+        await conn.run_sync(BoardRating.__table__.create)
+        await conn.run_sync(Department.__table__.create)
+        await conn.run_sync(Flow.__table__.create)
         await conn.run_sync(directory.create)
         await conn.execute(
             directory.insert(),
@@ -133,5 +140,45 @@ async def test_unknown_and_zero_and_unresolved_manifest(records):
     async with records.begin() as session:
         session.add_all([event("old", "version_member", at), event("v", "version", at), event("f", "file", at)])
     uncertain = await repository.deliverable_page(1, None, end, 0, 20)
-    assert uncertain["deliverables"] is None
+    assert uncertain["deliverables"] == 1 and uncertain["files_known"] is False
     assert uncertain["total"] == 1 and uncertain["data"][0]["kind"] == "version"
+
+
+async def test_delivery_time_is_beijing_bucketed_and_undated_only_in_all_range(records):
+    cutoff = datetime(2026, 1, 1, 16)
+    at = datetime(2025, 12, 31, 15, 59)
+    async with records.begin() as session:
+        session.add_all(
+            [
+                event("known", "file", at, output_source="workflow", output_category="word", output_time_known=True),
+                event("undated", "file", at, output_source="workbench", output_category="pdf", output_time_known=False),
+            ]
+        )
+    all_records = await repository.deliverable_page(1, None, cutoff, 0, 20)
+    assert all_records["deliverables"] == 2
+    entries = {row["source"]: row for row in all_records["data"]}
+    assert entries["workflow"]["occurred_at"] == "2025-12-31T15:59:00+00:00"
+    assert entries["workbench"]["occurred_at"] is None
+    december = await repository.deliverable_page(1, datetime(2025, 11, 30, 16), datetime(2025, 12, 31, 16), 0, 20)
+    assert december["deliverables"] == 1 and december["data"][0]["category"] == "word"
+
+
+async def test_verified_outputs_survive_unresolvable_old_manifest(records):
+    at = datetime(2025, 12, 1)
+    end = datetime(2026, 1, 1)
+    async with records.begin() as session:
+        session.add_all(
+            [
+                event("old-member", "version_member", at),
+                event("old-file", "file", at, output_category="document"),
+                event("verified", "file", at, output_source="workbench", output_category="pdf", output_time_known=True),
+            ]
+        )
+    output = await repository.deliverable_page(1, at, end, 0, 20)
+    assert output["deliverables"] == 1 and output["files_known"] is False
+    assert output["categories"] == [{"category": "pdf", "count": 1}]
+    trend, unknown = activity_trends.trend_query(1, [(1, at, end)], {})
+    async with records() as session:
+        rows = (await session.execute(trend)).mappings().all()
+        assert (await session.scalar(unknown)) == at
+    assert [(row["output_category"], row["successful"]) for row in rows] == [("pdf", 1)]

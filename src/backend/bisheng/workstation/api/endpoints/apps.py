@@ -154,15 +154,8 @@ async def get_used_apps(login_user=LoginUserDep, page: int = 1, limit: int = 20)
             limit=0,
             remote_app_tenant_id=login_user.tenant_id,
         )
-    # No type exclusion here: now that hosted-app usage is tracked, a hosted app is
-    # a legitimate "recently used" entry; the recorded candidate set above is what
-    # bounds the list. ``filter_apps_by_action`` still drops anything the user may
-    # no longer see (action="visible" routes flow_type=35 to the F048 app adapter).
-    remote, regular = [], []
-    for app in apps:
-        (remote if app["flow_type"] == FlowType.REMOTE_DIFY.value else regular).append(app)
-    apps = await WorkFlowService.filter_apps_by_action(login_user, regular, "visible")
-    apps.extend(await WorkFlowService.filter_apps_by_action(login_user, remote, "use"))
+    # Recorded hosted and Dify opens use the same visibility check as conversation apps.
+    apps = await WorkFlowService.filter_apps_by_action(login_user, apps, "visible")
 
     def sort_key(app):
         app_id = app["id"]

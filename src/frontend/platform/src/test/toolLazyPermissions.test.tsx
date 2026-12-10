@@ -214,6 +214,7 @@ describe("tool list lazy permissions", () => {
     } else {
       await waitFor(() => expect(screen.queryByLabelText("edit")).toBeNull())
     }
+    expect(Boolean(screen.queryByRole("button", { name: "assetDepartments.editAsset" }))).toBe(superAdmin && !expected)
   })
 
   it("keeps a custom tool with a preset name on its own editor", async () => {

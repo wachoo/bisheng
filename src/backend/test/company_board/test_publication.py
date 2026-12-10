@@ -212,6 +212,102 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({a["id"]: a["department_id"] for a in assets}, expected)
         self.assertEqual({r["asset_key"]: r["department_id"] for r in rows if r["kind"] == "release"}, expected)
 
+    async def test_department_override_preserves_release_date_and_filters_employee_page(self):
+        for module in ("catalog", "employee_construction", "asset_context"):
+            self.enterContext(
+                patch(f"bisheng.company_board.domain.repositories.{module}.get_async_db_session", self.session)
+            )
+        self.enterContext(
+            patch("bisheng.company_board.domain.services.asset_context.get_async_db_session", self.session)
+        )
+        first_day = date(2026, 8, 20)
+        async with self.session() as db:
+            db.add_all(
+                [
+                    Department(id=1, tenant_id=1, dept_id="c", name="葛洲坝供应链公司"),
+                    Department(id=2, tenant_id=1, dept_id="hr", name="人资部", parent_id=1),
+                    Department(id=3, tenant_id=1, dept_id="it", name="信息部", parent_id=1),
+                    Department(id=4, tenant_id=1, dept_id="it-sub", name="系统运维", parent_id=3),
+                    Assistant(
+                        id="department-override",
+                        name="审核助手",
+                        tenant_id=1,
+                        user_id=7,
+                        status=AssistantStatus.ONLINE.value,
+                        create_time=datetime(2026, 8, 1),
+                    ),
+                    BoardLedger(
+                        tenant_id=1,
+                        id="historical-release",
+                        revision=1,
+                        kind="release",
+                        year=2026,
+                        name="首次发布",
+                        asset_key="assistant:department-override",
+                        department_id=2,
+                        effective_date=first_day,
+                        operator_id=7,
+                    ),
+                    BoardSupplement(
+                        tenant_id=1,
+                        id="override-release-department",
+                        revision=1,
+                        kind="asset-department",
+                        year=2026,
+                        parent_id="assistant:department-override",
+                        business_date=self.day,
+                        name="4",
+                        payload="{}",
+                        operator_id=7,
+                        recorded_at=datetime(2026, 9, 20),
+                    ),
+                    Knowledge(
+                        id=108,
+                        name="部门知识空间",
+                        tenant_id=1,
+                        user_id=7,
+                        type=KnowledgeTypeEnum.SPACE.value,
+                        create_time=datetime(2026, 9, 1),
+                    ),
+                    DepartmentKnowledgeSpace(tenant_id=1, space_id=108, department_id=2, created_by=7),
+                    BoardSupplement(
+                        tenant_id=1,
+                        id="override-space-department",
+                        revision=1,
+                        kind="asset-department",
+                        year=2026,
+                        parent_id="knowledge:108",
+                        business_date=self.day,
+                        name="4",
+                        payload="{}",
+                        operator_id=7,
+                        recorded_at=datetime(2026, 9, 20),
+                    ),
+                ]
+            )
+            await db.commit()
+        window = resolve_drilldown_window("all", datetime(2026, 12, 8, tzinfo=ZoneInfo("Asia/Shanghai")))
+        facts = await ledger.resolve_asset_first_publish(1)
+        self.assertEqual(facts["assistant:department-override"], (3, first_day))
+        self.assertEqual(facts["knowledge:108"], (3, date(2026, 9, 1)))
+        _, assets, _, _ = await publication_report(1, 2026, window.cutoff, window=window)
+        self.assertEqual(next(asset for asset in assets if asset["id"] == "knowledge:108")["department_id"], 3)
+        async with self.session() as db:
+            original = (
+                await db.exec(
+                    select(DepartmentKnowledgeSpace).where(
+                        DepartmentKnowledgeSpace.tenant_id == 1, DepartmentKnowledgeSpace.space_id == 108
+                    )
+                )
+            ).one()
+            self.assertEqual(original.department_id, 2)
+        leaves = await employee_construction(1, window, "2", "", 1, 20)
+        moved = await employee_construction(1, window, "3", "", 1, 20)
+        self.assertEqual(leaves["total"], 0)
+        self.assertEqual(moved["total"], 1)
+        self.assertEqual(moved["data"][0]["effective_date"], first_day)
+        self.assertEqual(moved["data"][0]["department_id"], 3)
+
     async def test_construction_cutoff_uses_first_publication_before_filtering_and_paging(self):
         now = datetime(2026, 12, 8, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
         for module in (
@@ -436,12 +532,20 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
             db.add_all(
                 [
                     Flow(
-                        id="old", tenant_id=1, name="历史工作流", user_id=7,
-                        status=FlowStatus.OFFLINE.value, flow_type=FlowType.WORKFLOW.value,
+                        id="old",
+                        tenant_id=1,
+                        name="历史工作流",
+                        user_id=7,
+                        status=FlowStatus.OFFLINE.value,
+                        flow_type=FlowType.WORKFLOW.value,
                     ),
                     Assistant(
-                        id="deleted", tenant_id=1, name="已删除助手", user_id=7,
-                        status=AssistantStatus.OFFLINE.value, is_delete=1,
+                        id="deleted",
+                        tenant_id=1,
+                        name="已删除助手",
+                        user_id=7,
+                        status=AssistantStatus.OFFLINE.value,
+                        is_delete=1,
                     ),
                     BoardLedger(
                         id="topic1", tenant_id=1, revision=1, year=2026, name="材料审核", kind="topic", operator_id=7
@@ -469,9 +573,16 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
                         operator_id=7,
                     ),
                     BoardLedger(
-                        id="deleted", tenant_id=1, revision=1, year=2026, name="已删除助手",
-                        asset_key="assistant:deleted", kind="release", parent_id="scene1",
-                        effective_date=date(2026, 12, 1), operator_id=7,
+                        id="deleted",
+                        tenant_id=1,
+                        revision=1,
+                        year=2026,
+                        name="已删除助手",
+                        asset_key="assistant:deleted",
+                        kind="release",
+                        parent_id="scene1",
+                        effective_date=date(2026, 12, 1),
+                        operator_id=7,
                     ),
                     BoardSupplement(
                         id="bound",
@@ -698,6 +809,19 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_real_knowledge_skill_updates_and_tool_visibility(self):
+        async with self.session() as db:
+            await db.exec(
+                insert(LinsightSkill.__table__).values(
+                    id=81,
+                    tenant_id=1,
+                    name="legacy-personal",
+                    description="机密说明",
+                    object_path="legacy/private",
+                    owner_user_id=9,
+                    create_time=datetime(2025, 2, 3),
+                )
+            )
+            await db.commit()
         pub.install_publication_tracking()
         async with self.session() as db:
             db.add_all(
@@ -707,8 +831,21 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
                     Knowledge(id=3, tenant_id=1, name="授权", auth_type=AuthTypeEnum.APPROVAL),
                     LinsightSkill(id=4, tenant_id=1, name="admin", description="", object_path="a", enabled=False),
                     LinsightSkill(
-                        id=5, tenant_id=1, name="mine", description="", object_path="b", owner_user_id=9, enabled=False
+                        id=5,
+                        tenant_id=1,
+                        name="admin",
+                        display_name="机密标题",
+                        description="机密说明",
+                        object_path="private/b",
+                        owner_user_id=9,
+                        created_by=9,
+                        enabled=False,
                     ),
+                    LinsightSkill(id=80, tenant_id=2, name="mine", description="", object_path="c", owner_user_id=9),
+                    Department(id=90, tenant_id=1, dept_id="d90", name="葛洲坝供应链公司"),
+                    Department(id=9, tenant_id=1, dept_id="d9", name="采购中心", parent_id=90),
+                    Department(id=91, tenant_id=1, dept_id="d91", name="采购一部", parent_id=9),
+                    UserDepartment(id=1, user_id=9, department_id=91),
                     GptsToolsType(id=6, tenant_id=1, name="租户工具组", is_shared=False),
                     GptsToolsType(id=7, tenant_id=2, name="其他租户组"),
                     GptsToolsType(id=8, tenant_id=1, name="已删除组", is_delete=1),
@@ -728,9 +865,36 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
         for ident in (1, 2, 3, 1000, 1):
             await KnowledgeDao.async_update_state(ident, KnowledgeState.PUBLISHED)
         self.assertTrue(await LinsightSkillDao.set_enabled("admin", True))
-        self.assertTrue(await LinsightSkillDao.set_enabled("mine", True, owner_user_id=9))
+        self.assertFalse(await LinsightSkillDao.set_owner_enabled(5, owner_user_id=8, enabled=True))
+        self.assertTrue(await LinsightSkillDao.set_owner_enabled(5, owner_user_id=9, enabled=True))
         self.assertFalse(await LinsightSkillDao.set_enabled("missing", True))
-        self.assertEqual(sorted(row.asset_key for row in await self.releases()), ["knowledge:1", "skill:4", "tool:6"])
+        releases = {row.asset_key: row for row in await self.releases()}
+        self.assertEqual(sorted(releases), ["knowledge:1", "skill:4", "skill:5", "tool:6"])
+        self.assertEqual((releases["skill:5"].name, releases["skill:5"].operator_id), ("个人 Skill #5", 0))
+        firsts = await ledger.release_info(1, self.day)
+        self.assertEqual(firsts["skill:5"], (9, self.day))
+        self.assertEqual(firsts["skill:81"], (9, date(2025, 2, 3)))
+        with patch("bisheng.company_board.domain.repositories.catalog.get_async_db_session", self.session):
+            _, assets = await load_catalog(1)
+            skills = {asset["id"]: asset for asset in assets if asset["kind"] == "skill"}
+            self.assertEqual(set(skills), {"skill:4", "skill:5", "skill:81"})
+            self.assertEqual(skills["skill:4"]["name"], "admin")
+            self.assertEqual(
+                skills["skill:5"],
+                {
+                    "id": "skill:5",
+                    "kind": "skill",
+                    "name": "个人 Skill #5",
+                    "description": None,
+                    "created_at": skills["skill:5"]["created_at"],
+                    "department_id": 9,
+                    "department_name": "采购一部",
+                    "personal_skill": True,
+                },
+            )
+            await LinsightSkillDao.set_owner_enabled(5, owner_user_id=9, enabled=False)
+            _, assets = await load_catalog(1)
+            self.assertNotIn("skill:5", {asset["id"] for asset in assets})
 
         with patch("bisheng.tool.domain.models.gpts_tools.get_async_db_session", self.session):
             valid = GptsToolsTypeRead(
@@ -749,5 +913,6 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(IntegrityError):
                 await GptsToolsDao.insert_tool_type(invalid)
         self.assertEqual(
-            sorted(row.asset_key for row in await self.releases()), ["knowledge:1", "skill:4", "tool:6", "tool:91"]
+            sorted(row.asset_key for row in await self.releases()),
+            ["knowledge:1", "skill:4", "skill:5", "tool:6", "tool:91"],
         )

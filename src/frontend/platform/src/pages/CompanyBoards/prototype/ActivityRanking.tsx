@@ -64,7 +64,7 @@ export function ActivityRanking({
       const attempts = (m.success || 0) + (m.failed || 0);
       const rate = attempts ? (m.success || 0) / attempts : null;
       const dept = a.department_id == null ? undefined : departments.get(a.department_id);
-      return { a, m, uses: m.uses(kind), rate, dept: dept ?? "—" };
+      return { a, m, uses: m.uses(kind), rate, dept: a.department_name ?? dept ?? "—" };
     });
   const value = (r: (typeof entries)[number]) =>
     sort === "uses" ? r.uses : sort === "approvalRate" ? r.m.rating : r.rate;

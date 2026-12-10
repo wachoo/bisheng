@@ -17,9 +17,11 @@ import WebSearchForm from "./builtInTool/WebSearchFrom";
 import { useWebSearchStore } from './webSearchStore';
 import FinancialDataToolForm from "./builtInTool/FinancialData";
 import { WebFetchForm } from "./builtInTool/WebFetchForm";
+import { ToolDepartmentSettings, type SavedTool } from "./ToolDepartmentSettings";
 const ToolSet = forwardRef(function ToolSet({ onChange }, ref) {
     const [open, setOpen] = useState(false);
     const { t } = useTranslation();
+    const { t: tBoard } = useTranslation("companyBoards");
     const [formData, setFormData] = useState(null)
 
     // {
@@ -37,18 +39,22 @@ const ToolSet = forwardRef(function ToolSet({ onChange }, ref) {
     const idRef = useRef('');
     const [name, setName] = useState('');
     const [toolKeys, setToolKeys] = useState<string[]>([]);
+    const [savedTools, setSavedTools] = useState<SavedTool[]>([]);
+    const [settingsOnly, setSettingsOnly] = useState(false);
     const { setConfig } = useWebSearchStore()
 
     useImperativeHandle(ref, () => ({
 
-        edit: (item) => {
+        edit: (item, departmentOnly = false) => {
 
             setName(item.name);
             setToolKeys((item.children || []).map((child) => child.tool_key));
+            setSavedTools(item.children ?? []);
+            setSettingsOnly(departmentOnly);
             idRef.current = item.id;
             let config = {};
             try {
-                if (item.extra) {
+                if (!departmentOnly && item.extra) {
                     config = JSON.parse(item.extra);
                 }
             } catch (e) {
@@ -109,11 +115,12 @@ const ToolSet = forwardRef(function ToolSet({ onChange }, ref) {
 
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogContent className={toolKeys.includes("web_search") ? "sm:max-w-[600px] max-h-[calc(100dvh-64px)] flex flex-col bg-background-login" : "sm:max-w-[625px] bg-background-login"}>
+            <DialogContent className={toolKeys.includes("web_search") && !settingsOnly ? "sm:max-w-[600px] max-h-[calc(100dvh-64px)] flex flex-col bg-background-login" : "sm:max-w-[625px] max-h-[calc(100dvh-64px)] overflow-y-auto bg-background-login"}>
                 <DialogHeader>
-                    <DialogTitle>{t('build.editTool')}</DialogTitle>
+                    <DialogTitle>{settingsOnly ? `${name} · ${tBoard("assetDepartments.field")}` : t('build.editTool')}</DialogTitle>
                 </DialogHeader>
-                {renderFormContent()}
+                {open && <ToolDepartmentSettings tools={savedTools} />}
+                {!settingsOnly && renderFormContent()}
             </DialogContent>
         </Dialog>
     );

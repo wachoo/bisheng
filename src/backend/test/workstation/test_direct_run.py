@@ -294,6 +294,54 @@ async def test_run_writes_events(make_env):
     assert (await env.state()).status == rl.STATUS_IDLE
 
 
+async def test_personal_direct_run_counts_successful_authorized_skill_read_once(make_env, monkeypatch):
+    from bisheng.chat_session.domain.session_subject import SessionSubject
+    from bisheng.company_board.domain.services import workbench_observation
+    from bisheng.linsight.domain.services.skill_provisioning import SkillProvisionResult
+
+    path = "/skills/html-report/SKILL.md"
+    env = make_env(
+        [
+            _call("read_file", {"file_path": "/skills/unread/SKILL.md", "offset": 50}, "out-of-range"),
+            _call("read_file", {"file_path": path}, "load"),
+            _call("read_file", {"file_path": path}, "repeat"),
+            _call("read_file", {"file_path": "/skills/private/SKILL.md"}, "private"),
+            AIMessage(content="报告已完成"),
+        ]
+    )
+    subject = SessionSubject.natural_person(tenant_id=TENANT, user_id=USER)
+    monkeypatch.setattr(workbench_observation, "personal_workbench", AsyncMock(return_value=(subject, None)))
+    monkeypatch.setattr(workbench_observation, "workbench_department", AsyncMock(return_value=7))
+    persist = AsyncMock()
+    monkeypatch.setattr(workbench_observation, "insert_events", persist)
+
+    async def provision(ctx, backend):
+        monkeypatch.setattr(backend, "_skill_enabled", AsyncMock(return_value=True))
+        backend._cache_write(path.lstrip("/"), b"---\nname: html-report\ndescription: HTML report\n---\nInstructions")
+        backend._cache_write("skills/private/SKILL.md", b"---\nname: private\ndescription: Private\n---\nInstructions")
+        backend._cache_write("skills/unread/SKILL.md", b"---\nname: unread\ndescription: Unread\n---\nInstructions")
+        return SkillProvisionResult(
+            copied=["html-report", "private", "unread"],
+            failed=[],
+            snapshot=[
+                {"name": "html-report", "skill_id": 5, "owner_user_id": 0, "tenant_id": TENANT},
+                {"name": "private", "skill_id": 9, "owner_user_id": USER, "tenant_id": TENANT},
+                {"name": "unread", "skill_id": 10, "owner_user_id": 0, "tenant_id": TENANT},
+            ],
+        )
+
+    ctx = await env.submit("生成网页报告")
+    result = await env.run(ctx, runner=env.make_runner(provision_skills=provision))
+
+    assert result.status == "finished"
+    rows = [row for call in persist.await_args_list for row in call.args[0] if row.kind == "skill"]
+    assert sorted((row.asset_id, row.department_id, row.status) for row in rows) == [
+        ("5", 7, "entered"),
+        ("9", 7, "entered"),
+    ]
+    assert {row.run_id for row in rows} == {workbench_observation.run_key(TENANT, "direct", ctx.run_id)}
+
+
 async def test_heartbeat_renews(make_env):
     seen: dict[str, Any] = {}
 

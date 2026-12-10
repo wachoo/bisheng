@@ -150,7 +150,7 @@
   "laborEfficiency": "Estimated value",
   "currencyYuan": "CNY",
   "observedUsageTotal": "Total observed uses",
-  "skillUsageScope": "Skill counts cover turns in which a Web assistant reads the skill instructions, including recorded past loads. Linsight task usage is unmeasured.",
+  "skillUsageScope": "Each skill counts once per turn when its instructions are successfully read.",
   "搜索数字员工或部门": "Search digital employees or departments",
   "搜索资产或部门": "Search assets or departments",
   "所属专题": "Topic",

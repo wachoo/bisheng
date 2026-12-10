@@ -39,6 +39,7 @@ export function useRolesController() {
   const { t } = useTranslation();
   const { user } = useContext(userContext);
   const isPlatformAdmin = user?.is_global_super === true || user?.role === "admin";
+  const canGrantLeadershipBoard = isPlatformAdmin || (user?.is_child_admin === true && user?.is_department_admin !== true);
 
   const [roles, setRoles] = useState<ROLE[]>([]);
   const [total, setTotal] = useState(0);
@@ -394,6 +395,7 @@ export function useRolesController() {
     departmentId,
     setDepartmentId,
     isPlatformAdmin,
+    canGrantLeadershipBoard,
     quota,
     setQuota,
     isMenuLoading,

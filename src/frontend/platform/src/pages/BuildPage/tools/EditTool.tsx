@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import { formData } from "./toolSchemaExamples";
 import { OpenApiSchemaInput } from "./OpenApiSchemaInput";
 import type { OpenApiSchemaSource } from "@/controllers/API/tools";
+import { ToolDepartmentSettings, type SavedTool } from "./ToolDepartmentSettings";
 
 const MASKED_API_KEY = '********';
 
@@ -160,10 +161,12 @@ const EditTool = forwardRef((props: any, ref) => {
     const [formState, setFormState] = useState({ ...formData });
     const fromDataRef = useRef<any>({}) // same as formState
     const [tableData, setTableData] = useApiTableData()
+    const [savedTools, setSavedTools] = useState<SavedTool[]>([]);
     const [canDelete, setCanDelete] = useState(false)
     useImperativeHandle(ref, () => ({
         open: () => {
             fromDataRef.current = {}
+            setSavedTools([]);
             setEditShow(true)
             setDelShow(false)
         }, edit: (tool) => {
@@ -182,6 +185,7 @@ const EditTool = forwardRef((props: any, ref) => {
             setEditShow(true)
             setDelShow(true)
             setTableData(tool.children)
+            setSavedTools(tool.children ?? []);
         }
     }));
     const handleInputChange = (e) => {
@@ -284,6 +288,7 @@ const EditTool = forwardRef((props: any, ref) => {
                 <div className="mt-4 overflow-y-auto h-screen pb-40">
                     <div className="mb-4 px-6">
                         <AssetContextFields ref={assetContext} assetKey={delShow ? "toolset:" + fromDataRef.current.id : undefined} />
+                        {editShow && delShow && <ToolDepartmentSettings key={fromDataRef.current.id} tools={savedTools} />}
                     </div>
                     {/* name */}
                     <label htmlFor="open" className="px-6">{t('tools.name')}</label>

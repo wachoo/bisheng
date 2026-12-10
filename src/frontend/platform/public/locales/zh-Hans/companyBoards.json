@@ -1,4 +1,16 @@
 {
+  "assetDepartments": {
+    "field": "所属部门",
+    "skillContent": "Skill 内容",
+    "skillDescription": "说明",
+    "unassigned": "部门待归属",
+    "editAsset": "编辑 {{name}} 的所属部门",
+    "automatic": "按系统归属",
+    "automaticCurrent": "按系统归属（{{department}}）",
+    "save": "保存所属部门",
+    "saved": "所属部门已保存",
+    "search": "搜索"
+  },
   "range": {
     "launched": "已投产",
     "healthDefinition": "按统计范围内的执行成功率分级。",

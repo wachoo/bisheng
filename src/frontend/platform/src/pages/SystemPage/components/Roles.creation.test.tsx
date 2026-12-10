@@ -1,5 +1,6 @@
-import { act, render, renderHook, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { userContext } from '@/contexts/userContext';
 import Roles, { useRolesController } from './Roles';
 
 const api = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn(), update: vi.fn() }));
@@ -11,6 +12,10 @@ vi.mock('@/controllers/API/user', () => ({
   getRoleMenuV2Api: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@/controllers/API/department', () => ({ getDepartmentChildrenApi: vi.fn().mockResolvedValue([]) }));
+vi.mock('@/components/bs-comp/department', () => ({
+  TreeDepartmentSelect: ({ onChange }: { onChange: (id: number) => void }) =>
+    <button type="button" onClick={() => onChange(33)}>Select a department</button>,
+}));
 vi.mock('@/contexts/userContext', async () => {
   const { createContext } = await import('react');
   return { userContext: createContext({ user: { role: 'admin' } }) };
@@ -48,4 +53,35 @@ it.each(['tenant', 'global'] as const)('submits an explicit %s type while keepin
   await act(async () => { await result.current.submitRole(); });
   expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ role_name: 'New role', role_type: kind }));
   expect(api.update).not.toHaveBeenCalled();
+});
+
+it.each([
+  { user: { role: 'admin' }, canGrant: true },
+  { user: { is_child_admin: true }, canGrant: true },
+  { user: { is_child_admin: true, is_department_admin: true }, canGrant: false },
+  { user: { is_department_admin: true }, canGrant: false },
+])('keeps leadership viewing separate from department scope and monitoring', async ({ user, canGrant }) => {
+  await act(async () => {
+    render(<userContext.Provider value={{ user } as React.ContextType<typeof userContext>}><Roles /></userContext.Provider>);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'system.roleCreateTitle' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'system.roleName' }), { target: { value: 'Review role' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Select a department' }));
+  const lead = screen.getByRole('switch', { name: 'menu.companyLeadboard' });
+  const monitor = screen.getByRole('switch', { name: 'menu.companyMonitorboard' });
+  expect(monitor).toBeEnabled();
+  expect(screen.getByRole('switch', { name: 'menu.companyBoardLedger' })).toBeDisabled();
+  expect(screen.getByRole('switch', { name: 'menu.companyBoardFeedback' })).toBeDisabled();
+  if (!canGrant) {
+    expect(lead).toBeDisabled();
+    return;
+  }
+  expect(lead).toBeEnabled();
+  fireEvent.click(lead);
+  fireEvent.click(screen.getByRole('button', { name: 'save' }));
+  await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({
+    department_id: 33,
+    menu_ids: expect.arrayContaining(['company_leadboard']),
+  })));
+  expect(api.create.mock.calls[0][0].menu_ids).not.toContain('company_monitorboard');
 });

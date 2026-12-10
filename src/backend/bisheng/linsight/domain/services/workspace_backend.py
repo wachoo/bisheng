@@ -1207,6 +1207,22 @@ class WorkspaceBackend(FilesystemBackend):
 
         return await load_skill_enabled(skill_id)
 
+    def _read_text(self, rel: str, text: str, offset: int, limit: int) -> ReadResult:
+        result = _text_read_result(text, offset, limit)
+        if rel.startswith("skills/") and rel.endswith("/SKILL.md") and rel.count("/") == 2:
+            from bisheng.common.board_observation import current_workbench_skill_observation
+            from bisheng.linsight.domain.services.skill_runtime_guard import snapshot_entry
+
+            scope = current_workbench_skill_observation.get()
+            if scope and result.file_data and result.file_data["content"].strip():
+                tenant_id, observation = scope
+                entry = snapshot_entry(self.skill_snapshot, rel.split("/")[1])
+                # Older snapshots omit tenant_id. The read guard already verified the row in the current tenant.
+                if entry and entry.get("tenant_id", tenant_id) == tenant_id:
+                    skill_id = entry["skill_id"]
+                    observation.record("skill", skill_id, "entered", f"skill:{skill_id}")
+        return result
+
     def read(self, file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
         rel = self._ws_rel(file_path)
         if _is_skill_secret_path(rel):
@@ -1224,7 +1240,7 @@ class WorkspaceBackend(FilesystemBackend):
             # Binary: offset/limit are meaningless here (slicing bytes by "lines"
             # would corrupt the payload), so the whole object is decided on at once.
             return _binary_read_result(rel, data)
-        return _text_read_result(text, offset, limit)
+        return self._read_text(rel, text, offset, limit)
 
     # -- ls (authoritative from MinIO) --------------------------------------
     def ls(self, path: str = "") -> LsResult:
@@ -1537,7 +1553,7 @@ class WorkspaceBackend(FilesystemBackend):
             # Same contract as the sync path: binary is decided whole, never sliced.
             return _binary_read_result(rel, data)
         # Same slicing contract as the sync path — they must not diverge.
-        return _text_read_result(text, offset, limit)
+        return self._read_text(rel, text, offset, limit)
 
     async def als(self, path: str = "") -> LsResult:
         return await asyncio.to_thread(self.ls, path)

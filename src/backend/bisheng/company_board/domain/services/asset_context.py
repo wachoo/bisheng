@@ -109,7 +109,7 @@ async def attach_asset_topics(tenant, year, cutoff, assets, rows):
                 key = asset["id"]
                 ident = int(key.split(":")[1])
                 dept = space_depts.get(ident)
-                if ident in space_depts:
+                if ident in space_depts and asset.get("override_department_id") is None:
                     asset["department_id"] = dept
                 selected = selected_binding(rules, ident, dept)
                 if selected:

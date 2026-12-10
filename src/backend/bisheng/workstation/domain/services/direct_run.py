@@ -1095,6 +1095,7 @@ class DirectRunner:
         gate: _SafetyGate,
         intake: AttachmentIntake | None,
     ) -> str:
+        from bisheng.common.board_observation import observe_workbench_skill_reads
         from bisheng_langchain.linsight.event import NeedUserInput
 
         # The agent is built while the quota is checked. Admission is awaited in
@@ -1135,21 +1136,19 @@ class DirectRunner:
             config = {**config, "callbacks": [*(config.get("callbacks") or []), observation]}
 
         interrupted = False
-        stream = agent.astream(graph_input, config=config, stream_mode=STREAM_MODES, subgraphs=True)
-        try:
-            async for chunk in stream:
-                mode, raw, namespace = _unpack(chunk)
-                # The summarisation model call is not part of this stream (langchain marks
-                # it internal); test_summary_model_output_is_not_answer_text guards that.
-                for event in await output.feed(mode, raw, namespace):
-                    if isinstance(event, NeedUserInput):
-                        interrupted = True
-                if gate.hit is not None:
-                    # Nothing after the blocked text runs: no further tool or model call.
-                    return _WORK_BLOCKED
-        finally:
-            # Ends the graph when the loop was left early; a no-op after a full run.
-            await stream.aclose()
+        with observe_workbench_skill_reads(ctx.tenant_id, observation):
+            stream = agent.astream(graph_input, config=config, stream_mode=STREAM_MODES, subgraphs=True)
+            try:
+                async for chunk in stream:
+                    mode, raw, namespace = _unpack(chunk)
+                    # Internal summarisation model calls are excluded by the stream.
+                    for event in await output.feed(mode, raw, namespace):
+                        if isinstance(event, NeedUserInput):
+                            interrupted = True
+                    if gate.hit is not None:
+                        return _WORK_BLOCKED
+            finally:
+                await stream.aclose()
         if interrupted:
             # The rest of the answer comes after the user's reply; the resumed
             # execution scans the whole text.

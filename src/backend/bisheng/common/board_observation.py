@@ -14,6 +14,16 @@ from langchain_core.callbacks.base import BaseCallbackHandler
 
 current_observation = ContextVar("web_board_observation", default=None)
 current_workflow_deliveries = ContextVar("workflow_board_deliveries", default=None)
+current_workbench_skill_observation = ContextVar("workbench_skill_observation", default=None)
+
+
+@contextmanager
+def observe_workbench_skill_reads(tenant_id, observation):
+    token = current_workbench_skill_observation.set((tenant_id, observation) if observation else None)
+    try:
+        yield
+    finally:
+        current_workbench_skill_observation.reset(token)
 
 
 @contextmanager
@@ -23,6 +33,7 @@ def observe_workflow_deliveries(receipts):
         yield
     finally:
         current_workflow_deliveries.reset(token)
+
 
 # Classify files when the assistant registers a generated delivery.
 DOCUMENT_OUTPUT_SUFFIXES = {

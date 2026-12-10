@@ -48,9 +48,9 @@ export default function Directory({
     return <p className="al-empty">{planText("departmentUnavailable")}</p>;
   const dates = new Map(
     data.ledger
-      .filter((r) => r.kind === "release" && r.asset_key && r.effective_date && r.effective_date <= data.cutoff)
-      .sort((a, b) => b.effective_date!.localeCompare(a.effective_date!))
-      .map((r) => [r.asset_key!, r.effective_date!]),
+      .flatMap((r) => r.kind === "release" && r.asset_key && r.effective_date && r.effective_date <= data.cutoff
+        ? [[r.asset_key, r.effective_date] as const] : [])
+      .sort(([, a], [, b]) => b.localeCompare(a)),
   );
   for (const a of data.assets)
     if (a.published_at && a.published_at <= data.cutoff) dates.set(a.id, a.published_at);
@@ -65,8 +65,10 @@ export default function Directory({
       (!scopedDepartment || a.department_id?.toString() === scopedDepartment));
   const scoped = pool.filter(
     (a) =>
-      (filter === "all" || filter === a.kind || (a.department_id != null && owners.has(a.department_id) && filter === "department:" + a.department_id)) &&
-      [a.name, owners.get(a.department_id ?? -1), a.id, a.kind === "knowledge" ? a.knowledge_category_name : profiles.get(a.id)]
+      (filter === "all" || filter === a.kind ||
+        (a.department_id != null && owners.has(a.department_id) && filter === "department:" + a.department_id)) &&
+      [a.name, a.department_name, a.department_id == null ? "" : owners.get(a.department_id),
+        a.id, a.kind === "knowledge" ? a.knowledge_category_name : profiles.get(a.id)]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
@@ -93,13 +95,15 @@ export default function Directory({
         ].map(t)}
         rows={entries.map(({ a, uses, metric }, i) => {
           if (!i || uses !== entries[i - 1].uses) rank = i + 1;
+          const reportDepartment = a.department_id == null ? undefined : owners.get(a.department_id);
+          const owningDepartment = a.department_name ?? reportDepartment;
           return [
             ...(showRanking ? [uses === null ? "—" : rank] : []),
             <Link to={"asset:" + a.id} open={open} title={a.name} />,
             t(kindNames[a.kind]),
-            a.department_id != null ? (
-              <Link to={"department:" + a.department_id + "?view=published"} open={open} title={owners.get(a.department_id) || "—"} />
-            ) : "—",
+            reportDepartment && owningDepartment === reportDepartment
+              ? <Link to={"department:" + a.department_id + "?view=published"} open={open} title={reportDepartment} />
+              : owningDepartment ?? "—",
             dates.get(a.id) || "—",
             ...(showRanking ? [fmt(uses), <span title={fmt(metric.ratings) + " " + t("条回复")}>{pct(metric.rating)}</span>] : []),
           ];

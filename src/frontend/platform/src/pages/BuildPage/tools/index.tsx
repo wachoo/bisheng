@@ -29,6 +29,7 @@ import ToolSet from "./ToolSet";
 import type { SkillEntryAction } from "@/components/LinSight/skill/SkillListControls";
 import { SkillManagement } from "@/components/LinSight/skill/SkillManagement";
 import { canManageWorkbenchConfig } from "@/pages/ModelPage/manage/permissions";
+import { useAssetDepartmentPermission } from "@/pages/CompanyBoards/AssetDepartment";
 import { canConfigureBuiltinTool } from './builtinConfigPolicy';
 
 const MANAGED_TOOLS = [
@@ -53,6 +54,7 @@ const TabTools = ({ select = null, onSelect }: TabToolsProps) => {
     const { t } = useTranslation()
 
     const { user } = useContext(userContext)
+    const canAssignDepartment = useAssetDepartmentPermission();
     const { config: dshConfig } = useDshBrowserConfig()
     const queryClient = useQueryClient()
     const showToolPricing = select === null && !!(dshConfig?.credit_billing_enabled ?? dshConfig?.enabled)
@@ -232,6 +234,9 @@ const TabTools = ({ select = null, onSelect }: TabToolsProps) => {
                                         data={el}
                                         onSelect={onSelect}
                                         onSetClick={hasSet(el) ? () => toolsetRef.current.edit(el) : null}
+                                        onAssignDepartment={select === null && canAssignDepartment && el.children?.length
+                                            && !(isBuiltinTool ? hasSet(el) : el.write)
+                                            ? () => toolsetRef.current.edit(el, true) : null}
                                         onEdit={() => {
                                             type === 'mcp' ? mcpDialogRef.current.open(el) :
                                                 editRef.current.edit(el)

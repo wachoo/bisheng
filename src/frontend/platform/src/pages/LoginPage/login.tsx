@@ -384,7 +384,6 @@ export const LoginPage = ({ forceLocal = false }: LoginPageProps) => {
                             )}
                         </div>
                     </div>
->>>>>>> 89b147239a (fix(help): 帮助文档链接改为自有文档页)
                 </div>
             </div>
         </div>

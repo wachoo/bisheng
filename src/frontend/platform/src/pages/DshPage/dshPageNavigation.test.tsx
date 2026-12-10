@@ -203,7 +203,7 @@ describe('DshPage navigation', () => {
         browserConfig.isPro = isPro
         renderPage('/dsh', { user_id: 1, user_name: 'admin', role: 'admin', tenant_id: 1 })
         expect(screen.queryByRole('tab', { name: 'dsh.contentSafety.title' })).toBeNull()
-        expect(screen.getAllByRole('tab')).toHaveLength(6)
+        expect(screen.getAllByRole('tab')).toHaveLength(7)
         expect(screen.queryByRole('heading', { name: 'dsh.contentSafety.title', hidden: true })).toBeNull()
         expect(getDshSafetyCapabilities).not.toHaveBeenCalled()
         expect(getDshSensitivePolicy).not.toHaveBeenCalled()

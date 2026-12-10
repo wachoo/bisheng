@@ -265,6 +265,8 @@
   "16104": "An online application cannot be deleted. Take it offline first",
   "16105": "Only the application owner can perform this action",
   "16106": "Only the application owner or an administrator may perform this action",
+  "16117": "Enter the WebApp URL for a published Dify app from an approved instance.",
+  "16118": "Dify WebApp sources are unavailable. Contact an administrator.",
   "16121": "The application runtime is unavailable. Try again later or contact an administrator",
   "16122": "Application build failed",
   "16123": "Unsupported runtime",

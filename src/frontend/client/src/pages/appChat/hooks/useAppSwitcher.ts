@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { AppItem } from '~/@types/app';
 import { getAllAccessibleAppsApi } from '~/api/apps';
+import { isRemoteDifyApp } from '~/pages/apps/remoteDifyPaths';
 import { generateUUID } from '~/utils';
 
 /**
@@ -24,7 +25,7 @@ export function useAppSwitcher() {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- API untyped
       const res: any = await getAllAccessibleAppsApi({ limit: 200 });
-      setAllApps(res.list || []);
+      setAllApps((res.list ?? []).filter((app: AppItem) => app.flow_type !== 35 && !isRemoteDifyApp(app)));
     } catch {
       console.error('Failed to fetch accessible apps');
     } finally {

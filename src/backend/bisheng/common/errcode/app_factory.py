@@ -73,6 +73,16 @@ class AppSlugConflictError(AppFactoryError):
     Msg: str = "Application identifier is already taken"
 
 
+class RemoteDifyInvalidUrlError(AppFactoryError):
+    Code: int = 16117
+    Msg: str = "The Dify WebApp URL does not match an allowed origin, path or query"
+
+
+class RemoteDifySourcesUnavailableError(AppFactoryError):
+    Code: int = 16118
+    Msg: str = "No Dify WebApp origins are configured"
+
+
 class AppOnlineCannotDeleteError(AppFactoryError):
     """Deleting an online app is blocked; stop it first (AC-42)."""
 

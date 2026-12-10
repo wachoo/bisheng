@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
     acks_late=True,
     time_limit=900,
     soft_time_limit=840,
-    name='bisheng.worker.approval.tasks.execute_approval_outbox',
+    name="bisheng.worker.approval.tasks.execute_approval_outbox",
 )
 def execute_approval_outbox(outbox_id: int) -> bool:
     return run_async_task(lambda: _execute_approval_outbox_async(outbox_id))
@@ -25,20 +25,25 @@ def execute_approval_outbox(outbox_id: int) -> bool:
     acks_late=True,
     time_limit=900,
     soft_time_limit=840,
-    name='bisheng.worker.approval.tasks.retry_approval_outbox',
+    name="bisheng.worker.approval.tasks.retry_approval_outbox",
 )
 def retry_approval_outbox(outbox_id: int) -> bool:
     return run_async_task(lambda: _retry_approval_outbox_async(outbox_id))
 
 
 async def _execute_approval_outbox_async(outbox_id: int) -> bool:
+    from bisheng.approval.application.remote_dify import execute_remote_dify_outbox
+
+    remote_result = await execute_remote_dify_outbox(outbox_id)
+    if remote_result is not None:
+        return remote_result
     outbox = await ApprovalInstanceRepository.get_outbox(outbox_id)
     if outbox is None:
-        raise ValueError(f'approval outbox not found: {outbox_id}')
+        raise ValueError(f"approval outbox not found: {outbox_id}")
     try:
         instance = await ApprovalInstanceRepository.get_instance(outbox.instance_id)
         if instance is None:
-            raise ValueError(f'approval instance not found: {outbox.instance_id}')
+            raise ValueError(f"approval instance not found: {outbox.instance_id}")
         handler = await build_runtime_handler(outbox.handler_key)
         service = ApprovalOutboxService(instance_repository=ApprovalInstanceRepository)
         return await service.execute_outbox(
@@ -46,19 +51,24 @@ async def _execute_approval_outbox_async(outbox_id: int) -> bool:
             executor=_build_outbox_executor(handler=handler, instance_id=instance.id),
         )
     except Exception as exc:
-        logger.exception('approval outbox task setup failed: outbox_id=%s', outbox_id)
+        logger.exception("approval outbox task setup failed: outbox_id=%s", outbox_id)
         await _record_outbox_task_failure(outbox, str(exc))
         return False
 
 
 async def _retry_approval_outbox_async(outbox_id: int) -> bool:
+    from bisheng.approval.application.remote_dify import execute_remote_dify_outbox
+
+    remote_result = await execute_remote_dify_outbox(outbox_id)
+    if remote_result is not None:
+        return remote_result
     outbox = await ApprovalInstanceRepository.get_outbox(outbox_id)
     if outbox is None:
-        raise ValueError(f'approval outbox not found: {outbox_id}')
+        raise ValueError(f"approval outbox not found: {outbox_id}")
     try:
         instance = await ApprovalInstanceRepository.get_instance(outbox.instance_id)
         if instance is None:
-            raise ValueError(f'approval instance not found: {outbox.instance_id}')
+            raise ValueError(f"approval instance not found: {outbox.instance_id}")
         handler = await build_runtime_handler(outbox.handler_key)
         service = ApprovalOutboxService(instance_repository=ApprovalInstanceRepository)
         return await service.retry_outbox(
@@ -66,7 +76,7 @@ async def _retry_approval_outbox_async(outbox_id: int) -> bool:
             executor=_build_outbox_executor(handler=handler, instance_id=instance.id),
         )
     except Exception as exc:
-        logger.exception('approval outbox retry task setup failed: outbox_id=%s', outbox_id)
+        logger.exception("approval outbox retry task setup failed: outbox_id=%s", outbox_id)
         await _record_outbox_task_failure(outbox, str(exc))
         return False
 
@@ -79,6 +89,7 @@ async def _record_outbox_task_failure(outbox, error_summary: str) -> None:
         ApprovalInstanceStatus,
         ApprovalOutboxStatus,
     )
+
     try:
         outbox.status = ApprovalOutboxStatus.FAILED
         outbox.retry_count += 1
@@ -101,11 +112,11 @@ async def _record_outbox_task_failure(outbox, error_summary: str) -> None:
                 tenant_id=instance.tenant_id,
                 instance_id=instance.id,
                 exception_type=ApprovalExceptionType.EXECUTE_FAILED,
-                detail={'error_summary': error_summary},
+                detail={"error_summary": error_summary},
             )
         )
     except Exception:
-        logger.exception('failed to record outbox task failure: outbox_id=%s', outbox.id)
+        logger.exception("failed to record outbox task failure: outbox_id=%s", outbox.id)
 
 
 def _build_outbox_executor(*, handler, instance_id: int):
@@ -113,8 +124,27 @@ def _build_outbox_executor(*, handler, instance_id: int):
         try:
             await handler.on_approved(instance_id, outbox.payload_snapshot)
             return True, None
-        except Exception as exc:  # noqa: BLE001
-            logger.exception('approval outbox execution failed: outbox_id=%s', outbox.id)
+        except Exception as exc:
+            logger.exception("approval outbox execution failed: outbox_id=%s", outbox.id)
             return False, str(exc)
 
     return _executor
+
+
+@bisheng_celery.task(
+    name="bisheng.worker.approval.tasks.dispatch_pending_remote_dify_outboxes",
+)
+def dispatch_pending_remote_dify_outboxes() -> int:
+    return run_async_task(_dispatch_pending_remote_dify_outboxes_async)
+
+
+async def _dispatch_pending_remote_dify_outboxes_async() -> int:
+    from bisheng.approval.application.remote_dify import (
+        dispatch_remote_dify_outbox,
+        remote_dify_outboxes_for_redelivery,
+    )
+
+    outbox_ids = await remote_dify_outboxes_for_redelivery()
+    for outbox_id in outbox_ids:
+        await dispatch_remote_dify_outbox(outbox_id)
+    return len(outbox_ids)

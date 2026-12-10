@@ -89,6 +89,8 @@ ApprovalCenterService.decide_task()
 
 **执行失败单重复申请（2026-11-03）**：`execute_failed` 仍参与同租户/场景/业务键/申请人的去重，避免旧执行可重试时又创建第二份授权。`ApprovalGate.request_or_pass()` 命中此状态返回业务错误 **18120**，不再返回 pending，也不新建实例、任务或 outbox。申请人应由管理员通过既有异常入口处理；取消旧异常后可重新申请。其它 pending/exception 去重不变。知识空间详情与广场通过只读 `approval/application/request_state.py::get_failed_request_keys()`（固定申请人租户，按100键分批，取最新在途记录）剔除这种假待审显示；无有效 visible 时使用既有 not_subscribed，当前有效授权仍显示已加入。读取不会重试、取消或修改历史审批/成员/授权。
 
+**远端 Dify 存量审批（F124）**：新的远端 Dify 发布按 F048 的 `publish` 动作直接处理。试运行期间已经提交的远端审批继续走原应用发布场景。决定先锁审批实例，再读取节点任务。最后一票和 outbox 同事务提交，拒绝、撤回和取消也在同一事务释放对应版本占位。存量流程保留人工批准记录，异常处理支持重新匹配路由和重新指派审批人。
+
 ---
 
 ## 3. 代码锚点
@@ -117,6 +119,9 @@ ApprovalCenterService.decide_task()
 | `approval/api/endpoints/approval_user.py` | Client 端 API（`/api/v1/approval/...`） | — |
 | `approval/api/endpoints/approval_admin.py` | Platform 管理 API（`/api/v1/approval/admin/...`） | — |
 | `approval/api/endpoints/approval.py` | 旧系统 legacy API（`/api/v1/approval/requests/...`），**已废弃** | — |
+
+- `approval/application/remote_dify.py` 负责 F124 存量审批的撤回、取消、outbox 执行与补投。`approval/domain/repositories/approval_transaction.py` 提供调用方会话内的仓储写入及提交后通知。
+- `app_publish/domain/services/remote_dify_publish_service.py` 管理冻结版本、发布资格复核、指针更新和授权审批详情。托管发布沿用 `PublishOnlineService`。
 
 ### 应用审读窄端口（F114）
 
@@ -201,6 +206,8 @@ ApprovalCenterService.decide_task()
 
 **2026-10-24 F055 环境变量摘要**：`publish_approval_service._capabilities_payload(..., app_id=...)` 使用 F055 `secret_reference_status` 追加 `{kind:"secret",name,revoked:false,reason:"ok"|"missing_value"}`。值、掩码与加密内容不进入审批快照。既有 `AppPublishScenarioHandler.build_detail` 传递该能力数组；客户端审批卡按“提交时已配置/未配置”呈现，读侧不会取得写权限。后端生产者的定向测试为 `test_app_secret_declaration::test_approval_summary_contains_only_names_and_missing_status`；客户端组件执行受本地 canvas 原生依赖缺失限制，未宣称运行通过。
 
+**F124 远端 Dify 存量入口**：旧审批载荷以 `release_target="remote_dify"` 区分来源，业务键为冻结发布 ID。发布记录保留原自然人申请人，审批候选沿用 F114，执行时重新核对申请人的当前租户和应用动作。审批详情通过原阅读权限后再读取本次和提交时的原生效地址，列表、通知和审批载荷只传标识。
+
 ### 4.5 业务侧取消：`cancel_instance_by_business()` — 公共 API，2026-08-19 新增
 `ApprovalCenterService.cancel_instance_by_business(*, instance_id=None, scenario_code=None, business_resource_type=None, business_resource_id=None, tenant_id=None, reason=None, operator_user_id=0, operator_user_name=None)`
 
@@ -236,6 +243,8 @@ ApprovalCenterService.decide_task()
 > **2026-08-19 补**：`approval_instance.status` 的取值集合没变，但 `cancelled` 现在**多了一条到达路径**——除既有的「异常被管理员取消」外，业务对象消失时由 `cancel_instance_by_business()` 直接置（§4.5）。同时 `pending → withdrawn` 现在**只能从 `pending` 出发**（18118 守卫，§2），此前任何状态都能被改写成 `withdrawn`。
 > **无新表、无新枚举值**：应用发布场景完全复用既有九张表，`app_publish_request` 只是 `approval_scenario.scenario_code` 的一个新取值。
 
+> F124 在应用域使用 `app_remote_dify_config` 保存发布指针，用 `app_remote_dify_release` 保存冻结地址及审批绑定。审批中心的表结构和状态值沿用 F025。
+
 ---
 
 ## 6. outbox 与 Celery
@@ -251,6 +260,8 @@ ApprovalCenterService.decide_task()
 **Celery 队列：走默认 `celery` 队列。** `worker/config.py` **不**为 `bisheng.worker.approval.*` 配路由，任务自然 fall through 到默认队列。`workflow_celery` 专供工作流 DAG 执行，审批任务不占用。
 
 > ⚠️ 部署时必须有 worker 消费默认 `celery` 队列（`run_celery.py` 的 `all` / `file` 模式都含），否则审批通过后业务不执行。站内信发送是同步写库，不依赖 Celery。
+
+**F124 执行与补投**：worker 和审批异常管理重试按「审批实例、outbox、App」顺序取得行锁，校验每个审批节点的实际人工决定与发布绑定，再执行冻结版本。发布写入、outbox 和实例终态同事务提交。待执行消息投递失败时可生成可重试异常。Celery Beat 每 60 秒检查超时待投的远端发布，重复投递读取终态。
 
 启动消费默认队列的 worker：
 ```bash
@@ -304,6 +315,12 @@ POST   /approval/admin/exceptions/{exception_id}/cancel      # 取消审批（�
 > **2026-08-19：路由本身零增删**（应用发布场景没有自己的审批端点，它复用上面这一套）。唯一的对外行为变化是 `withdraw` 多了 **18118**「该审批申请已结束，无法撤回」——错误码归 **approval 段 181xx**（`common/errcode/approval.py`），三语文案在 `src/frontend/packages/locales/src/api_errors/`。⚠️ **181 是审批引擎的段位，不是某个场景 owner 的段位**：在这里加码会同时收紧菜单权限 / 频道订阅 / 知识空间加入 / 应用发布四个场景，必须有全场景回归（`docs/constitution.md` C5 已登记该口径）。
 
 > **2026-09-18**：管理端分支配置多了 **18119**「该审批场景不允许配置免审分支」——只对 `mandatory_approval=True` 的场景（当前仅应用发布）生效，其余三场景的 pass 分支不受影响（§2）。前端 `ApprovalPage` 对这类场景直接不渲染「无需审批」选项，`list_presets` 响应里的 `mandatory_approval` 是它的判据。
+
+### 远端 Dify 发布（应用管理）
+
+- `POST /remote-dify-apps/{app_id}/publish` 根据应用发布权限直接发布已保存的草稿。若存在存量在途审批，应先按原流程处理。
+- `GET /remote-dify-apps/{app_id}/publish-status` 读取最新版本所关联的存量审批状态。
+- `POST /remote-dify-apps/{app_id}/withdraw` 由原申请人携带 `expected_instance_id` 撤回待审申请。审批中心原撤回入口走同一业务事务。
 
 ### 旧系统 legacy（`/approval/requests`、`/approval/department-knowledge-space`）— ⚠️ 已废弃
 部门知识空间文件上传审批，独立于审批中心，见 `approval.py`。**已废弃**，仅兼容存量数据，不要在此新增/扩展接口。

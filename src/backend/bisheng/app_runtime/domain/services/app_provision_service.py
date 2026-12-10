@@ -1,4 +1,4 @@
-"""Creating a hosted application — the row, its identity, its owner grant.
+"""Creating an application, its identity and its owner grant.
 
 Split out of :mod:`app_state_service` deliberately. That module is the *state
 machine* (决议-8: the only writer of ``app.state``), and creation is not a
@@ -32,10 +32,12 @@ import re
 from loguru import logger
 
 from bisheng.app_runtime.domain.constants import AppState
+from bisheng.app_runtime.domain.models.remote_dify import RemoteDifyConfig
+from bisheng.app_runtime.domain.repositories.remote_dify import RemoteDifyRepository
 from bisheng.common.errcode.app_factory import AppSlugConflictError
 from bisheng.core.context.tenant import bypass_tenant_filter, set_current_tenant_id
 from bisheng.core.database import get_async_db_session
-from bisheng.database.models.app import App, AppDao
+from bisheng.database.models.app import APP_KIND_HOSTED, APP_KIND_REMOTE_DIFY, App, AppDao
 from bisheng.permission.application.access import get_f048_resource_adapter
 from bisheng.permission.domain.services.permission_action_service import PermissionActor
 from bisheng.utils import generate_uuid
@@ -60,7 +62,7 @@ _SLUG_SUFFIX_ATTEMPTS = 5
 
 
 class AppProvisionService:
-    """Create the ``app`` row of a hosted application, at ``draft``."""
+    """Create a hosted or remote application at ``draft``."""
 
     @classmethod
     async def create_draft(
@@ -72,13 +74,14 @@ class AppProvisionService:
         owner_user_id: int,
         tenant_id: int,
         actor: PermissionActor,
+        remote_dify_url: str | None = None,
+        logo: str | None = None,
     ) -> str:
-        """Register a new hosted application and return its id.
+        """Register a new application and return its id.
 
         The application starts at ``draft``: it exists, it has an owner and an
         entry identity, and nothing is running. Everything after that (version
-        records, approval, going online) belongs to F055 and to
-        ``AppStateService`` respectively.
+        records, approval, going online) belongs to publication and state services.
         """
         declared = (slug or "").strip().lower() or None
         set_current_tenant_id(tenant_id)
@@ -89,6 +92,7 @@ class AppProvisionService:
                 slug=resolved,
                 name=name,
                 description=description,
+                logo=logo,
                 owner_user_id=owner_user_id,
                 # Explicit rather than left to the before_flush hook: the first
                 # publish arrives on a service-account credential whose tenant
@@ -96,8 +100,11 @@ class AppProvisionService:
                 # resource owner's tenant that the caller resolved (F049 D5).
                 tenant_id=tenant_id,
                 state=AppState.DRAFT.value,
+                app_kind=APP_KIND_REMOTE_DIFY if remote_dify_url is not None else APP_KIND_HOSTED,
             )
             await AppDao.acreate(session, row)
+            if remote_dify_url is not None:
+                session.add(RemoteDifyConfig(app_id=row.id, tenant_id=tenant_id, draft_url=remote_dify_url))
             await session.commit()
             app_id = row.id
 
@@ -105,13 +112,17 @@ class AppProvisionService:
             await cls._project_owner(app_id=app_id, owner_user_id=owner_user_id, tenant_id=tenant_id, actor=actor)
             from bisheng.app_runtime.domain.services.app_authorization_service import AppAuthorizationService
 
-            await AppAuthorizationService.authorize_app(actor, app_id, "release_submit")
+            if remote_dify_url is None:
+                await AppAuthorizationService.authorize_app(actor, app_id, "release_submit")
         except Exception:
             logger.exception("app_runtime.create_draft owner projection failed app_id={} — rolling back", app_id)
             # Replay and invert the durable creation ledger before removing its business row.
             # An uncertain projection/rollback deliberately leaves the row fenced for recovery.
             await cls._rollback_owner(app_id, actor)
-            await cls._remove_orphan(app_id)
+            if remote_dify_url is None:
+                await cls._remove_orphan(app_id)
+            else:
+                await cls._remove_orphan(app_id, remote_dify=True)
             raise
         logger.info(
             "app_runtime.create_draft app_id={} slug={} owner={} tenant={}", app_id, resolved, owner_user_id, tenant_id
@@ -188,10 +199,14 @@ class AppProvisionService:
         await adapter.rollback_created(record=record, actor=actor)
 
     @staticmethod
-    async def _remove_orphan(app_id: str) -> None:
+    async def _remove_orphan(app_id: str, *, remote_dify: bool = False) -> None:
         try:
             with bypass_tenant_filter():
                 async with get_async_db_session() as session:
+                    if remote_dify:
+                        app = await RemoteDifyRepository.get_app(session, app_id, lock=True)
+                        if app is not None:
+                            await RemoteDifyRepository.delete_config(session, app)
                     await AppDao.adelete_row(session, app_id)
                     await session.commit()
         except Exception:  # pragma: no cover - best effort, original error wins

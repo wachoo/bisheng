@@ -14,7 +14,7 @@ from bisheng.common.errcode.app_factory import (
 )
 from bisheng.common.services.config_service import settings
 from bisheng.core.database import get_async_db_session
-from bisheng.database.models.app import App, AppDao
+from bisheng.database.models.app import APP_KIND_HOSTED, App, AppDao
 from bisheng.database.models.app_version import AppVersionDao
 
 #: Which door the caller came through. The *content* is identical for all three
@@ -165,6 +165,7 @@ class AppQueryService:
             raise AppNotFoundError()
         async with get_async_db_session() as session:
             rows = await AppDao.alist_by_tenant(session, scope_tenant)
+        rows = [row for row in rows if getattr(row, "app_kind", APP_KIND_HOSTED) == APP_KIND_HOSTED]
         actions = await AppAuthorizationService.management_actions(actor, rows)
         return [cls._detail_payload(row, allowed_actions=actions[row.id]) for row in rows if row.id in actions]
 
@@ -215,7 +216,11 @@ class AppQueryService:
     async def _load(app_id: str) -> App:
         async with get_async_db_session() as session:
             row = await AppDao.aget(session, app_id)
-        if row is None or row.state == AppState.DELETED.value:
+        if (
+            row is None
+            or getattr(row, "app_kind", APP_KIND_HOSTED) != APP_KIND_HOSTED
+            or row.state == AppState.DELETED.value
+        ):
             raise AppNotFoundError(app_id=app_id)
         return row
 

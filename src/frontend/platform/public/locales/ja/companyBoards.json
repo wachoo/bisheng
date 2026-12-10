@@ -13,6 +13,8 @@
     "definition": "関連するデジタル従業員の本年の成功した実行を集計します。複数のシナリオで共有する実行は1回、複数の従業員を利用した利用者は1人として数えます。「—」は確認できる実行記録がないことを示します。"
   },
   "monitorView": {
+    "externalObservation": "利用統計の対象外",
+    "coverageScope": "監視カバレッジの分母は G-Work の監視対象である稼働中のアセットです。",
     "successDefinition": "成功回数 / 完了した実行回数",
     "noMonitoring": "監視記録はありません",
     "unknownHealth": "健全性を判定するデータがありません",

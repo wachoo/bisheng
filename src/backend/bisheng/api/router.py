@@ -21,8 +21,10 @@ from bisheng.api.v1 import (
     workstation_router,
 )
 from bisheng.app_governance.api.router import router as runtime_audit_router
+from bisheng.app_publish.api.endpoints.remote_dify import router as remote_dify_publish_router
 from bisheng.app_publish.api.router import v1_router as app_publish_v1_router
 from bisheng.app_publish.api.router import v2_router as app_publish_v2_router
+from bisheng.app_runtime.api.endpoints.remote_dify import router as remote_dify_management_router
 from bisheng.app_runtime.api.router import router as app_runtime_router
 from bisheng.approval.api.router import router as approval_router
 from bisheng.brand.api.router import router as brand_router
@@ -76,6 +78,8 @@ from bisheng.telemetry_search.api.router import router as telemetry_search_route
 from bisheng.tenant.api.router import router as tenant_router
 from bisheng.user_group.api.router import router as user_group_router
 from bisheng.workstation.api.endpoints.conversation_export import router as conversation_export_router
+from bisheng.workstation.api.endpoints.apps import workbench_apps_router
+from bisheng.workstation.api.endpoints.remote_dify import router as remote_dify_workbench_router
 
 router = APIRouter(
     prefix="/api/v1",
@@ -103,6 +107,7 @@ router.include_router(llm_router)
 router.include_router(workflow_router)
 router.include_router(mark_router)
 router.include_router(workstation_router)
+router.include_router(workbench_apps_router)
 router.include_router(conversation_export_router)
 router.include_router(skillcenter_router)
 router.include_router(flows_router)
@@ -136,6 +141,9 @@ router.include_router(sensitive_word_policy_router)
 router.include_router(open_api_management_router)
 # F054: hosted application state actions, read side and the app-proxy hook.
 router.include_router(app_runtime_router)
+router.include_router(remote_dify_management_router)
+router.include_router(remote_dify_publish_router, prefix="/remote-dify-apps")
+router.include_router(remote_dify_workbench_router)
 router.include_router(runtime_audit_router)
 # F055: publish status + manual publish for the publish face (session auth).
 router.include_router(app_publish_v1_router)

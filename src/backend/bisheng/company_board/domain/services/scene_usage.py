@@ -2,6 +2,7 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
 from bisheng.company_board.domain.repositories.asset_context import first_binding_dates
+from bisheng.company_board.domain.repositories.catalog import remote_dify_asset_keys
 from bisheng.company_board.domain.repositories.planning_departments import load_board_departments
 from bisheng.company_board.domain.repositories.scene_links import legacy_scene_links
 from bisheng.company_board.domain.repositories.scene_usage import employee_service_counts, scene_inputs
@@ -134,6 +135,8 @@ def service_employees(entries, scene_assets, catalog):
 
 async def annual_service(tenant, year, end, entries, scene_assets, catalog):
     employees = service_employees(entries, scene_assets, catalog)
+    for asset_id in await remote_dify_asset_keys(tenant, employees):
+        employees.pop(asset_id)
     # Stored employee events currently originate only from the assistant entry point.
     assistant_ids = [key.removeprefix("assistant:") for key in employees if key.startswith("assistant:")]
     start = datetime.combine(year, time.min) - timedelta(hours=8)

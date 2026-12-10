@@ -188,6 +188,8 @@ export function AppPublishDetailPanel({
   const versionNo = asText(snapshot.version_no);
   const reviewAppId = asText(snapshot.app_id);
   const reviewVersionId = asText(snapshot.version_id);
+  const remoteReview = detail.remote_dify_review;
+  const isRemoteDify = detail.release_target === "remote_dify" || Boolean(remoteReview);
 
   const basicRows: [string, string][] = [
     [localize("com_approval_field_serial_no"), serialNo],
@@ -275,7 +277,7 @@ export function AppPublishDetailPanel({
             deciding, and a read-only view among two decisions invites a
             misclick. Needs a version id — without one there is nothing to
             open, so the button does not appear at all. */}
-        {onOpenReview && reviewAppId && reviewVersionId && (
+        {!isRemoteDify && onOpenReview && reviewAppId && reviewVersionId && (
           <button
             type="button"
             data-testid="app-publish-open-review"
@@ -301,6 +303,30 @@ export function AppPublishDetailPanel({
         )}
       </div>
 
+      {isRemoteDify && (
+        <>
+          {remoteReview && (
+            <div>
+              <SectionTitle>{localize("apps.remote_dify.review_title")}</SectionTitle>
+              <dl className="grid gap-3 text-body-sm">
+                <div>
+                  <dt className="text-text-3">{localize("apps.remote_dify.submitted_url")}</dt>
+                  <dd className="break-all text-text-1">{remoteReview.submitted_url}</dd>
+                </div>
+                {remoteReview.previous_url && (
+                  <div>
+                    <dt className="text-text-3">{localize("apps.remote_dify.previous_url")}</dt>
+                    <dd className="break-all text-text-1">{remoteReview.previous_url}</dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          )}
+          <CurrentAppVisibility value={detail.current_visibility} localize={localize} onRefresh={onRefresh} />
+        </>
+      )}
+      {!isRemoteDify && (
+        <>
       <div className="min-w-0">
         <SectionTitle>
           {localize("approval.app_release_notes.title")}
@@ -393,6 +419,8 @@ export function AppPublishDetailPanel({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1,9 +1,9 @@
 import request from "@/controllers/request";
-import type { AssetKind, CompanyBoard } from "./companyBoards";
+import type { AssetKind, CompanyBoard, ExecutionObservation } from "./companyBoards";
 
 export type OperationalKind = Exclude<AssetKind, "skill">;
 export type MonitorScope = { topic: string; scene: string; department: string; kind: string };
-export type OperationalAsset = {
+export type OperationalAsset = ExecutionObservation & {
   id: string;
   kind: OperationalKind;
   name: string;

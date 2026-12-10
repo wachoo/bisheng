@@ -53,10 +53,12 @@ _UNSET: Any = object()
 # fails the moment the two drift.
 APP_STATE_ONLINE = "online"
 APP_STATE_DELETED = "deleted"
+APP_KIND_HOSTED = "hosted"
+APP_KIND_REMOTE_DIFY = "remote_dify"
 
 
 class App(SQLModelSerializable, table=True):
-    """One hosted application. The row is the app; versions hang off it."""
+    """An application identity shared by hosted and remote applications."""
 
     __tablename__ = "app"
     __table_args__ = (
@@ -85,6 +87,10 @@ class App(SQLModelSerializable, table=True):
             nullable=False,
             comment="draft | online | pending_capacity | stopped | deleted (see AppState)",
         ),
+    )
+    app_kind: str = Field(
+        default=APP_KIND_HOSTED,
+        sa_column=Column(String(16), nullable=False, server_default=APP_KIND_HOSTED),
     )
     current_version_id: str | None = Field(
         default=None,
@@ -240,6 +246,7 @@ class AppDao:
         to_state: str,
         current_version_id: Any = _UNSET,
         pending_version_id: Any = _UNSET,
+        app_kind: str = APP_KIND_HOSTED,
     ) -> bool:
         """Compare-and-set the application state; ``True`` only for the caller that won.
 
@@ -256,7 +263,11 @@ class AppDao:
             values["current_version_id"] = current_version_id
         if pending_version_id is not _UNSET:
             values["pending_version_id"] = pending_version_id
-        statement = update(App).where(App.id == app_id, col(App.state).in_(from_states)).values(**values)
+        statement = (
+            update(App)
+            .where(App.id == app_id, col(App.state).in_(from_states), App.app_kind == app_kind)
+            .values(**values)
+        )
         if to_state == APP_STATE_ONLINE:
             statement = statement.execution_options(catalog_publication=("app", app_id))
         result = await session.exec(statement)

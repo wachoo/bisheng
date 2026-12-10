@@ -21,12 +21,15 @@ import { userContext } from "@/contexts/userContext";
 import { changeAssistantStatusApi, deleteAssistantApi } from "@/controllers/API/assistant";
 import { createAssistantsApi, getAssistantDetailApi, saveAssistanttApi } from "@/controllers/API/assistant";
 import { deleteFlowFromDatabase, getAppsApi, getFlowApi } from "@/controllers/API/flow";
-import type { HostedAppActionResult } from "@/controllers/API/hostedApp";
+import type { HostedAppAction, HostedAppActionResult } from "@/controllers/API/hostedApp";
+import { REMOTE_DIFY_STATES } from "@/controllers/API/remoteDify";
 import { copyReportTemplate, createWorkflowApi, onlineWorkflow } from "@/controllers/API/workflow";
 import { handleUiRequest } from "@/controllers/request";
 import { AppNumType, AppType } from "@/types/app";
 import { locationContext } from "@/contexts/locationContext";
 import { HostedAppCard } from "./HostedAppCard";
+import { RemoteDifyCard } from "./RemoteDifyCard";
+import { RemoteDifyDialog } from "./RemoteDifyDialog";
 import type { HostedAppActionKind } from "./useHostedAppActions";
 import { HOSTED_APP_STATES, stateI18nKey } from "./hostedApp/types";
 import { FlowType } from "@/types/flow";
@@ -50,18 +53,20 @@ import { useCreateTemp,useQueryLabels } from "./hook";
  * 2/1 for the shared switch and the backend only honours those two values — so
  * the caller forwards the chosen value as the separate `app_state` parameter.
  */
-export const SelectAppStatus = ({ defaultValue = 'all', hosted = false, onChange }: { defaultValue?: string; hosted?: boolean; onChange: (v: string) => void }) => {
+export const SelectAppStatus = ({ defaultValue = 'all', hosted = false, remote = false, onChange }: { defaultValue?: string; hosted?: boolean; remote?: boolean; onChange: (v: string) => void }) => {
     const [value, setValue] = useState(defaultValue)
     const { t } = useTranslation()
     const selectLabels = useSelectLabels()
 
-    const options = [
-        { value: 'all', label: t('build.allAppStatus') },
-        ...(hosted ? HOSTED_APP_STATES.map(state => ({ value: state, label: t(stateI18nKey(state)) })) : [
+    const states = hosted
+        ? HOSTED_APP_STATES.map(state => ({ value: state, label: t(stateI18nKey(state)) }))
+        : remote
+          ? REMOTE_DIFY_STATES.map(state => ({ value: state, label: t(`remoteDify.state.${state}`) }))
+          : [
             { value: '2', label: t('build.online') },
             { value: '1', label: t('build.offline') },
-        ]),
-    ]
+          ];
+    const options = [{ value: 'all', label: t('build.allAppStatus') }, ...states];
 
     return (
         <Select
@@ -85,7 +90,7 @@ export const SelectAppStatus = ({ defaultValue = 'all', hosted = false, onChange
  * manager's type picker (`appTemps.tsx`), and templates have no hosted-app
  * flavour — an unconditional third option would navigate that page to a 404.
  */
-export const SelectType = ({ all = false, includeHosted = false, defaultValue = 'all', onChange }) => {
+export const SelectType = ({ all = false, includeHosted = false, includeRemote = false, defaultValue = 'all', onChange }) => {
     const [value, setValue] = useState<string>(defaultValue)
     const { t } = useTranslation();
     const selectLabels = useSelectLabels()
@@ -97,6 +102,9 @@ export const SelectType = ({ all = false, includeHosted = false, defaultValue = 
 
     if (includeHosted) {
         options.push({ label: t('hostedApp.typeName'), value: AppType.HOSTED_APP });
+    }
+    if (includeRemote) {
+        options.push({ label: t('remoteDify.typeName'), value: AppType.REMOTE_DIFY });
     }
 
     if (all) {
@@ -157,10 +165,15 @@ const TypeNames = {
  */
 type AppListRow = FlowType & {
     flow_type?: number
+    app_kind?: 'hosted' | 'remote_dify'
+    allowed_actions?: HostedAppAction[]
     /** F054 only — the five-state application state. */
     app_state?: string
     version_list?: { id: string | number }[]
 }
+
+const isRemoteDify = (row: AppListRow) => row.flow_type === AppNumType.REMOTE_DIFY || row.app_kind === 'remote_dify'
+const isAppResource = (row: AppListRow) => row.flow_type === AppNumType.HOSTED_APP || isRemoteDify(row)
 
 const APP_ACTIONS = [
     'visible',
@@ -184,8 +197,17 @@ export default function Apps() {
     // F054: the third type only exists where the app-factory runtime layer is
     // deployed. Deployment-level flag, read from /api/v1/env.
     const hostedAppEnabled = !!appConfig.appRuntimeEnabled
+    const remoteDifyEnabled = !!appConfig.remoteDifyEnabled
     const [typeFilter, setTypeFilter] = useState<string>(AppType.ALL)
     const hostedSelected = hostedAppEnabled && typeFilter === AppType.HOSTED_APP
+    const remoteSelected = typeFilter === AppType.REMOTE_DIFY
+    const [remoteTarget, setRemoteTarget] = useState<{ appId?: string } | null>(null)
+
+    useEffect(() => {
+        const reset = () => setRemoteTarget(null)
+        window.addEventListener('bisheng:management-scope-changed', reset)
+        return () => window.removeEventListener('bisheng:management-scope-changed', reset)
+    }, [])
 
     // Build page lists apps the user can manage. Backend treats managed=true
     // as "filter by edit" (admins still see everything via the admin
@@ -216,18 +238,18 @@ export default function Apps() {
     // with no actions at all — a card you can see but cannot touch.
     const appRows = dataSource as AppListRow[];
     const workflowResourceIds = appRows
-        .filter((item) => item.flow_type !== AppNumType.ASSISTANT && item.flow_type !== AppNumType.HOSTED_APP)
+        .filter((item) => item.flow_type !== AppNumType.ASSISTANT && !isAppResource(item))
         .map((item) => String(item.id));
     const assistantResourceIds = appRows
         .filter((item) => item.flow_type === AppNumType.ASSISTANT)
         .map((item) => String(item.id));
-    const hostedAppResourceIds = appRows
-        .filter((item) => item.flow_type === AppNumType.HOSTED_APP)
+    const appResourceIds = appRows
+        .filter(isAppResource)
         .map((item) => String(item.id));
     const { actions: workflowActions } = useResourceActions('workflow', workflowResourceIds, APP_ACTIONS);
     const { actions: assistantActions } = useResourceActions('assistant', assistantResourceIds, APP_ACTIONS);
-    const { actions: hostedAppActions } = useResourceActions('app', hostedAppResourceIds, APP_ACTIONS);
-    const resourceActions = { ...workflowActions, ...assistantActions, ...hostedAppActions };
+    const { actions: appActions } = useResourceActions('app', appResourceIds, APP_ACTIONS);
+    const resourceActions = { ...workflowActions, ...assistantActions, ...appActions };
     const listedAppIds = new Set(appRows.map((item) => String(item.id)));
     const canRead = (id: string | number) =>
         user.role === 'admin' ||
@@ -238,6 +260,8 @@ export default function Apps() {
     const canUnpublish = (id: string | number) => hasResourceAction(resourceActions, id, 'unpublish');
     const canManage = (id: string | number) => hasResourceAction(resourceActions, id, 'manage_permission');
     const canDelete = (id: string | number) => hasResourceAction(resourceActions, id, 'delete');
+    const hasRemoteAction = (item: AppListRow, action: HostedAppAction) =>
+        item.allowed_actions?.includes(action) ?? hasResourceAction(appActions, item.id, action);
     const visibleApps = appRows;
 
     const canManageTemplates = canManageAppTemplates(user);
@@ -299,8 +323,8 @@ export default function Apps() {
     const handleOpenPermission = (item: any) => {
         // A missing entry falls back to 'workflow', which opens the dialog
         // against the wrong resource type and paints it red with 19003.
-        const typeMap = { 5: 'assistant', 10: 'workflow', 35: 'app' };
-        setPermTarget({ id: String(item.id), name: item.name, type: typeMap[item.flow_type] || 'workflow' });
+        const type = isAppResource(item) ? 'app' : item.flow_type === AppNumType.ASSISTANT ? 'assistant' : 'workflow';
+        setPermTarget({ id: String(item.id), name: item.name, type });
         setPermDialogOpen(true);
     };
 
@@ -382,6 +406,10 @@ export default function Apps() {
 
     const createAppModalRef = useRef(null)
     const handleCreateApp = (type: AppType, tempId?: number, driver?: AssistantRuntimeDriver) => {
+        if (type === AppType.REMOTE_DIFY) {
+            setRemoteTarget({});
+            return;
+        }
         createAppModalRef.current.open(type, tempId, driver);
     }
 
@@ -391,13 +419,11 @@ export default function Apps() {
         filterData({ tag_id: id })
     }
 
-    const tempTypeRef = useRef(null)
     return <div className="h-full relative">
         <div className="px-10 py-10 h-full overflow-y-scroll scrollbar-hide relative bg-[#f8f8f8] dark:bg-background-main border-t">
             <div className="flex gap-4">
                 <SearchInput className="w-64" placeholder={t('build.searchApp')} onChange={(e) => search(e.target.value)}></SearchInput>
-                <SelectType all includeHosted={hostedAppEnabled} onChange={(v) => {
-                    tempTypeRef.current = v
+                <SelectType all includeHosted={hostedAppEnabled} includeRemote={remoteDifyEnabled || appRows.some(isRemoteDify) || remoteSelected} onChange={(v) => {
                     setTypeFilter(v)
                     // Switching type resets the state filter: `status` and
                     // `app_state` are two different columns and leaving the
@@ -405,10 +431,11 @@ export default function Apps() {
                     filterData({ type: v, status: undefined, app_state: undefined })
                 }} />
                 <SelectAppStatus
-                    key={hostedSelected ? 'hosted' : 'default'}
+                    key={hostedSelected ? 'hosted' : remoteSelected ? 'remote_dify' : 'default'}
                     hosted={hostedSelected}
+                    remote={remoteSelected}
                     onChange={(v) => {
-                        filterData(hostedSelected
+                        filterData(hostedSelected || remoteSelected
                             ? { app_state: v === 'all' ? undefined : v, status: undefined }
                             : { status: v === 'all' ? undefined : Number(v), app_state: undefined })
                     }}
@@ -419,7 +446,7 @@ export default function Apps() {
                     onChange={handleLabelSearch}
                 />
                 {canManageTemplates && (
-                    <Button variant="text" className="hover:bg-gray-50 flex gap-2 dark:hover:bg-[#34353A] ml-auto" onClick={() => navigate(`/build/temps/${tempTypeRef.current && tempTypeRef.current !== AppType.ALL && tempTypeRef.current !== AppType.HOSTED_APP ? tempTypeRef.current : AppType.FLOW}`)} color="default"><Outlined.MoveToFolder className="dark:text-slate-50" />{t('build.manageAppTemplates')}</Button>
+                    <Button variant="text" className="hover:bg-gray-50 flex gap-2 dark:hover:bg-[#34353A] ml-auto" onClick={() => navigate(`/build/temps/${typeFilter === AppType.ASSISTANT ? AppType.ASSISTANT : AppType.FLOW}`)} color="default"><Outlined.MoveToFolder className="dark:text-slate-50" />{t('build.manageAppTemplates')}</Button>
                 )}
             </div>
             {/* list */}
@@ -430,7 +457,7 @@ export default function Apps() {
                     </div>
                     : <div className="mt-6 flex gap-2 flex-wrap pb-20">
                         {canCreateApp && (
-                            <AppTempSheet onSelect={handleCreateApp}>
+                            <AppTempSheet onSelect={handleCreateApp} enableRemoteDify={remoteDifyEnabled}>
                                 <CardComponent<FlowType>
                                     data={null}
                                     type='assist'
@@ -442,7 +469,25 @@ export default function Apps() {
                             </AppTempSheet>
                         )}
                         {
-                            visibleApps.map((item) => item.flow_type === AppNumType.HOSTED_APP ? (
+                            visibleApps.map((item) => isRemoteDify(item) ? (
+                                <RemoteDifyCard
+                                    key={item.id}
+                                    item={item}
+                                    canEdit={hasRemoteAction(item, 'edit')}
+                                    canPublish={hasRemoteAction(item, 'publish')}
+                                    canUnpublish={hasRemoteAction(item, 'unpublish')}
+                                    onEdit={() => setRemoteTarget({ appId: String(item.id) })}
+                                    onPermission={hasRemoteAction(item, 'manage_permission') ? handleOpenPermission : undefined}
+                                    onChanged={(state) => {
+                                        if (state) refreshData(
+                                            (row) => String(row.id) === String(item.id),
+                                            { status: state === 'online' ? 2 : 1, app_state: state } as Partial<FlowType>,
+                                        )
+                                        reload()
+                                    }}
+                                    labelPanel={<LabelShow data={item} user={user} type={AppNumType.REMOTE_DIFY} all={filteredOptions} onChange={refetchLabels} />}
+                                />
+                            ) : item.flow_type === AppNumType.HOSTED_APP ? (
                                 <HostedAppCard
                                     key={item.id}
                                     item={item}
@@ -538,6 +583,15 @@ export default function Apps() {
         </div>
         {/* create flow&assistant */}
         <CreateApp ref={createAppModalRef} />
+        {remoteTarget && (
+            <RemoteDifyDialog
+                key={remoteTarget.appId ?? 'new'}
+                appId={remoteTarget.appId}
+                canPublish={appRows.some((row) => String(row.id) === remoteTarget.appId && hasRemoteAction(row, 'publish'))}
+                onClose={() => setRemoteTarget(null)}
+                onChange={reload}
+            />
+        )}
         {/* Permission management dialog */}
         {permTarget && (
             <PermissionDialog

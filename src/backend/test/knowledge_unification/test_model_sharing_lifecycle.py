@@ -134,11 +134,12 @@ async def test_child_join_after_freeze_is_queryable_gap_then_original_command_re
 
 
 async def test_existing_receivers_get_new_dialogue_only_and_restriction_is_retained(business, monkeypatch):
-    factory, deletion, _, _, _ = business
+    factory, deletion, _, _, client = business
     share = await install_sharing(business, monkeypatch)
     with management_tenant_scope(1), actual.native.actor(super_admin=True) as user:
         actual.web(user)
         await share.aset_sharing(identity=user, server_id=2, enabled=True)
+        client.rows.add(("tenant:999", "shared_with", "llm_server:2"))
         async with factory() as session:
             async with session.begin():
                 await session.execute(
@@ -162,6 +163,7 @@ async def test_existing_receivers_get_new_dialogue_only_and_restriction_is_retai
         rows = await policies(factory)
         assert rows[(101, 22)] is False
         assert rows[(101, new_chat)] is True and rows[(202, new_chat)] is True
+        assert (999, new_chat) not in rows
         assert (101, new_vector) not in rows and (202, new_vector) not in rows
         async with factory() as session:
             with bypass_tenant_filter():
@@ -175,7 +177,7 @@ async def test_reenabling_a_tenant_keeps_its_shares_and_adds_none(business, monk
     from bisheng.tenant.domain.schemas.tenant_schema import TenantStatusUpdate
     from bisheng.tenant.domain.services import tenant_service
 
-    factory, _, _, _, client = business
+    _, _, _, _, client = business
     share = await install_sharing(business, monkeypatch)
     monkeypatch.setattr(tenant_service, "get_redis_client", AsyncMock(return_value=AsyncMock()))
     monkeypatch.setattr(tenant_service.TenantService, "_revoke_active_jwts_for_tenant", AsyncMock())
@@ -188,25 +190,45 @@ async def test_reenabling_a_tenant_keeps_its_shares_and_adds_none(business, monk
             assert {subject for subject, relation, _ in client.rows if relation == "shared_with"} == {"tenant:202"}
 
 
-async def test_additive_legacy_writer_consumes_on_under_provider_transaction(business, monkeypatch):
+@pytest.mark.parametrize("orphan_only", [False, True])
+async def test_additive_legacy_writer_consumes_on_under_provider_transaction(business, monkeypatch, orphan_only):
     from unittest.mock import AsyncMock
 
     from bisheng.llm.domain.models import llm_server as model_module
     from bisheng.llm.domain.models.llm_server import LLMDao, LLMServer
 
-    factory, _, _, _, _ = business
+    factory, _, _, _, client = business
     share = await install_sharing(business, monkeypatch)
     monkeypatch.setattr(model_module, "_check_is_global_super", AsyncMock(return_value=True))
     with management_tenant_scope(1), actual.native.actor(super_admin=True) as user:
         actual.web(user)
         await share.aset_sharing(identity=user, server_id=2, enabled=True)
+        if orphan_only:
+            client.rows.clear()
+        client.rows.add(("tenant:999", "shared_with", "llm_server:2"))
         async with factory() as session:
-            provider = await session.get(LLMServer, 2)
-            old = await session.get(LLMModel, 22)
+            async with session.begin():
+                with bypass_tenant_filter():
+                    await session.execute(sa.update(Tenant).where(Tenant.id == 202).values(status="disabled"))
+                    if not orphan_only:
+                        session.add(
+                            Tenant(
+                                id=303,
+                                tenant_code="archived",
+                                tenant_name="Archived",
+                                status="archived",
+                                parent_tenant_id=1,
+                            )
+                        )
+                        client.rows.add(("tenant:303", "shared_with", "llm_server:2"))
+                provider = await session.get(LLMServer, 2)
+                old = await session.get(LLMModel, 22)
         new = LLMModel(model_name="additive-chat", model_type="llm", tenant_id=1, user_id=7, server_id=2)
         await LLMDao.update_server_with_models(provider, [old, new], operator=user)
         rows = await policies(factory)
-        assert rows[(101, new.id)] is True and rows[(202, new.id)] is True
+        assert {tenant_id for (tenant_id, model_id), visible in rows.items() if model_id == new.id and visible} == (
+            {1} if orphan_only else {1, 101, 202}
+        )
 
 
 async def test_original_reserved_without_receipt_resumes_without_historical_default_backfill(business, monkeypatch):

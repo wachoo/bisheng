@@ -212,6 +212,7 @@ async def test_legacy_visual_reads_only_local_rows_in_native_sqlite(monkeypatch)
             [
                 {"tenant_id": 1, "key": "linsight_llm", "value": '{"models":[{"id":"7","visual":true}]}'},
                 {"tenant_id": 69, "key": "linsight_llm", "value": '{"models":[{"id":"7","visual":false}]}'},
+                {"tenant_id": 71, "key": "linsight_llm", "value": '{"models":null}'},
             ],
         )
         await connection.execute(
@@ -239,8 +240,11 @@ async def test_legacy_visual_reads_only_local_rows_in_native_sqlite(monkeypatch)
             }
         with profile_scope(70):
             assert await vision.read_catalog_vision([SimpleNamespace(id=7, tenant_id=1)]) == {7: True}
+        with profile_scope(71):
+            assert await vision.legacy_visual(7, 71) is None
+            assert await vision.read_catalog_vision([SimpleNamespace(id=7, tenant_id=71)]) == {7: False}
         async with engine.connect() as connection:
-            assert await connection.scalar(sa.select(sa.func.count()).select_from(table)) == 2
+            assert await connection.scalar(sa.select(sa.func.count()).select_from(table)) == 3
     finally:
         await engine.dispose()
 

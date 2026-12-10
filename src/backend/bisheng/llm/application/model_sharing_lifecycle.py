@@ -39,7 +39,7 @@ async def initialize_sharing_update(session, *, request, server_id, plan_id, ena
         ids = await repository.adialogue_model_ids(session, server_id=server_id, model_ids=new_model_ids)
         await initialize_shared_models(
             session,
-            child_ids=prepared_sharing.after,
+            child_ids=await repository.alock_existing_children(session, child_ids=prepared_sharing.after),
             model_ids=ids,
             actor_user_id=request.actor.subject_id,
             plan_id=plan_id,
@@ -105,7 +105,7 @@ async def initialize_added_provider_models(session, *, server_id, model_ids, ide
         ids = await repository.adialogue_model_ids(session, server_id=server_id, model_ids=model_ids)
         await initialize_shared_models(
             session,
-            child_ids=sharing_snapshot["subjects"],
+            child_ids=await repository.alock_existing_children(session, child_ids=sharing_snapshot["subjects"]),
             model_ids=ids,
             actor_user_id=request.actor.subject_id,
             plan_id=intent.plan_id,

@@ -23,6 +23,7 @@
 | Root 模型服务提供方的子租户共享清单 | F005-tenant-model-share-snapshot（承接 v3.1.0-beta1 F025 的共享意图） | 清单即实际授权；保存、挂载时共享、取消共享影响预览与子租户配置整理；沿用 F025 的共享执行与失败恢复 |
 | 子租户系统模型五栏目的初始配置 | F005-tenant-model-share-snapshot（取代 F025 的整栏目继承） | 挂载时与升级时从 Root 快照生成，之后与 Root 不同步；写入仍走模型默认配置的既有保存路径 |
 | 工作台个人使用请求的执行租户 | F007-workbench-home-tenant | 工作台个人使用一律按账号主属租户执行；管理端继续按 F004 的管理选择；不做历史数据归位 |
+| G-WORK Desktop 客户端安装包（部署级） | 029-client-download-page | 管理员上传、发布/下线、删除；公开页只读取已发布项；不按租户区分 |
 
 **规则**：
 - 非 Owner Feature 的 AC 中不得出现其他对象的「创建/修改/删除」行为，只能「读取」或「调用」Owner 的 Service。
@@ -77,3 +78,4 @@
 | 2026-12-01 | 修复 F003 Gateway 凭据安装接线，普通和离线部署均支持 Gateway；不新增业务对象或错误码 | F003-offline-bundle-deploy |
 | 2026-12-03 | 登记 F005：模型按指定子租户共享、子租户系统模型配置快照；取代 v3.1.0-beta1 F025 的 AC-01、AC-04 及 AC-12 中的共享覆盖查询。新增运维脚本，不新增表、列和错误码 | F005-tenant-model-share-snapshot |
 | 2026-12-04 | 按用户确认明确 Vibe 跨租户调用的执行租户与个人扣费账户边界，管理预览也扣预览人所属租户的个人积分 | F001-credit-billing-extension |
+| 2026-12-10 | 登记 F029：部署级 G-WORK Desktop 安装包上传、发布与公开下载；新增独立表，不引入租户维度 | 029-client-download-page |

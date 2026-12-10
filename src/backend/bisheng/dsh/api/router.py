@@ -6,6 +6,7 @@ from bisheng.common.request_scope import scope_overrides
 from bisheng.dsh.api.endpoints.admin import router as admin_router
 from bisheng.dsh.api.endpoints.apps import router as apps_router
 from bisheng.dsh.api.endpoints.capabilities import router as capability_router
+from bisheng.dsh.api.endpoints.client_packages import router as client_package_router
 from bisheng.dsh.api.endpoints.content_safety_events import router as content_safety_router
 from bisheng.dsh.api.endpoints.credit_pricing import router as credit_pricing_router
 from bisheng.dsh.api.endpoints.identity import router as identity_router
@@ -29,6 +30,9 @@ from bisheng.dsh.api.endpoints.work import router as work_router
 scope_overrides(unified_policy_router, S.IDENTITY, "personal_credits")
 # Desktop login discovers launch/download settings before any session exists.
 scope_overrides(settings_router, S.PUBLIC, "browser_config")
+# The public download page and its file endpoint are reachable without a session;
+# the admin half of the same router stays PLATFORM.
+scope_overrides(client_package_router, S.PUBLIC, "public_client_packages", "public_client_package_download")
 router = APIRouter()
 router.include_router(skill_center_router, request_scope=S.CREDENTIAL)
 router.include_router(local_auth_router, request_scope=S.CREDENTIAL)
@@ -49,6 +53,7 @@ router.include_router(identity_router, request_scope=S.CREDENTIAL)
 router.include_router(model_router, request_scope=S.CREDENTIAL)
 router.include_router(admin_router, request_scope=S.TENANT)
 router.include_router(settings_router, request_scope=S.PLATFORM)
+router.include_router(client_package_router, request_scope=S.PLATFORM)
 router.include_router(model_audit_router, request_scope=S.TENANT)
 router.include_router(model_audit_title_router, request_scope=S.CREDENTIAL)
 router.include_router(model_audit_feedback_router, request_scope=S.CREDENTIAL)

@@ -6,6 +6,7 @@ const DSH_SECTION_DEFINITIONS = [
     // Keep the audit implementation available for the upcoming design revision.
     { value: 'operations', labelKey: 'dsh.operations', visible: false },
     { value: 'access', labelKey: 'dsh.accessSettings', visible: true },
+    { value: 'client-download', labelKey: 'dsh.clientDownload', visible: true },
     { value: 'plugins', labelKey: 'dsh.enterprisePlugins', visible: true },
 ] as const
 

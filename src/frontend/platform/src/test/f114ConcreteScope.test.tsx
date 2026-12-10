@@ -21,3 +21,13 @@ it('never derives an authorization scope from saved browser storage or global va
   acceptManagementScope('global')
   expect(managementRequestScope()).toBe(3)
 })
+
+it('protects Dify management writes without applying the management tenant to launches', () => {
+  expect(requiresManagementScope('post', '/api/v1/remote-dify-apps')).toBe(true)
+  expect(requiresManagementScope('patch', '/api/v1/remote-dify-apps/a')).toBe(true)
+  for (const action of ['publish', 'stop', 'resume', 'withdraw']) {
+    expect(requiresManagementScope('post', `/api/v1/remote-dify-apps/a/${action}`)).toBe(true)
+  }
+  expect(requiresManagementScope('get', '/api/v1/remote-dify-apps/a')).toBe(false)
+  expect(requiresManagementScope('post', '/api/v1/workbench/remote-dify/a/launch')).toBe(false)
+})

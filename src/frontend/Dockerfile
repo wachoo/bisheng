@@ -15,3 +15,5 @@ FROM nginx
 COPY --from=frontend_build /app/platform/build/ /usr/share/nginx/html/platform
 COPY --from=frontend_build /app/client/build/ /usr/share/nginx/html/client
 COPY /nginx.conf /etc/nginx/conf.d/default.conf
+COPY remote-dify-frame-policy.sh /docker-entrypoint.d/25-bisheng-remote-dify-frame-policy.sh
+RUN chmod +x /docker-entrypoint.d/25-bisheng-remote-dify-frame-policy.sh

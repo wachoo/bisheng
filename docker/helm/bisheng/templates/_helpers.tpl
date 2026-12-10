@@ -38,6 +38,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "bisheng.commonEnv" -}}
 - name: TZ
   value: {{ .Values.timezone | quote }}
+- name: BS_REMOTE_DIFY_ORIGINS
+  value: {{ .Values.remoteDifyOrigins | default "" | quote }}
 - name: BS_SSO_SYNC__GATEWAY_HMAC_SECRET
   valueFrom:
     secretKeyRef:

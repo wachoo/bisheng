@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { getRecommendedAppsApi } from "~/api/apps";
 import { writeAppChatOrigin, writeAppChatReturnTo } from "~/pages/appChat/appChatOrigin";
+import { isRemoteDifyApp } from "~/pages/apps/remoteDifyPaths";
 import { generateUUID } from "~/utils";
 import { Card, CardContent } from "../ui/Card";
 import AppAvator from "../Avator";
@@ -29,7 +30,10 @@ export function DailyFeaturedApps({ t }: DailyFeaturedAppsProps) {
     ["recommendedApps"],
     async () => {
       const res = await getRecommendedAppsApi() as { data?: FeaturedApp[] };
-      return res?.data ?? [];
+      return (res?.data ?? []).filter((app) => {
+        const flowType = app.flow_type ?? app.type;
+        return flowType !== 35 && !isRemoteDifyApp({ flow_type: flowType });
+      });
     },
     { staleTime: 5 * 60 * 1000, refetchOnWindowFocus: false },
   );

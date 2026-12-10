@@ -61,7 +61,7 @@ from bisheng.app_publish.domain.services.release_audit import write_release_audi
 from bisheng.approval.domain.schemas.approval_center_schema import ApprovalGateDecision
 from bisheng.common.errcode.base import BaseErrorCode
 from bisheng.core.database import get_async_db_session
-from bisheng.database.models.app import AppDao
+from bisheng.database.models.app import APP_KIND_HOSTED, AppDao
 from bisheng.database.models.app_version import (
     TERMINAL_STATE_ONLINE,
     TERMINAL_STATE_REJECTED,
@@ -289,6 +289,7 @@ class VersionService:
 
     @classmethod
     async def get_app_scoped(cls, app_id: str):
-        """The ``app`` row, which is the tenant-filtered handle every version read hangs off."""
+        """The tenant-filtered handle for versions backed by hosted code."""
         async with get_async_db_session() as session:
-            return await AppDao.aget(session, app_id)
+            app = await AppDao.aget(session, app_id)
+        return app if app is not None and app.app_kind == APP_KIND_HOSTED else None

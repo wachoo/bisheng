@@ -1,6 +1,7 @@
 import { LoadingIcon } from '~/components/ui/icon/Loading';
 import { useCallback, useEffect, useRef, useState, type UIEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { useActivate } from 'react-activation';
 import { ModuleHomeHeader } from '~/components/ModuleHome';
 import { AgentCard } from './components/AgentCard';
 import { AppEmptyState } from './components/AppEmptyState';
@@ -31,6 +32,7 @@ export default function AppCenter() {
         continueChat,
         shareApp,
     } = useAppCenter();
+    useActivate(() => { void fetchApps(); });
 
     // Mobile layout (≤767px) is when MainLayout shows its own centered top-bar
     // title, so the page must drop its inline big title to avoid a duplicate.

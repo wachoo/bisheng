@@ -60,7 +60,12 @@ export interface AppCurrentVisibility {
   subjects: { type: 'user' | 'department' | 'user_group'; id: string; name: string; userset_relation?: 'member' | 'admin' | 'subtree_member'; include_children?: boolean }[];
 }
 
-export interface ApprovalTaskDetail extends ApprovalTaskItem {
+interface RemoteDifyApprovalDetail {
+  release_target?: string;
+  remote_dify_review?: { submitted_url: string; previous_url?: string | null };
+}
+
+export interface ApprovalTaskDetail extends ApprovalTaskItem, RemoteDifyApprovalDetail {
   current_visibility?: AppCurrentVisibility;
   comment?: string | null;
   reason?: string | null;
@@ -85,7 +90,7 @@ export interface ApprovalFlowNode {
   node_mode?: string;
 }
 
-export interface ApprovalInstanceDetail extends ApprovalInstanceItem {
+export interface ApprovalInstanceDetail extends ApprovalInstanceItem, RemoteDifyApprovalDetail {
   current_visibility?: AppCurrentVisibility;
   reason?: string | null;
   granted_keys?: string[];

@@ -375,7 +375,7 @@ export const LoginPage = ({ forceLocal = false }: LoginPageProps) => {
                                         <GithubIcon className="block h-[40px] w-[40px] gap-1 border p-[10px] rounded-[8px] mx-[8px] hover:bg-[#1b1f23] hover:text-[white] hover:cursor-pointer" />
                                     </a>
                                     <a
-                                        href={"https://m7a7tqsztt.feishu.cn/wiki/ZxW6wZyAJicX4WkG0NqcWsbynde"}
+                                        href={"https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273"}
                                         target="_blank"
                                     >
                                         <Outlined.BookOpenText className="block h-[40px] w-[40px] gap-1 border p-[10px] rounded-[8px]  hover:bg-[#0055e3] hover:text-[white] hover:cursor-pointer" />

@@ -1,0 +1,144 @@
+"""Admin management and public download of G-WORK Desktop installers."""
+
+import re
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+from bisheng.common.dependencies.user_deps import UserPayload
+from bisheng.common.schemas.api import resp_200
+from bisheng.dsh.domain.models.client_package import DshClientPackage
+from bisheng.dsh.domain.services.client_package import DshClientPackageService
+
+router = APIRouter()
+
+
+def client_package_service() -> DshClientPackageService:
+    return DshClientPackageService()
+
+
+class ClientPackagePublish(BaseModel):
+    published: bool
+
+
+def _view(row: DshClientPackage, *, admin: bool) -> dict:
+    data = {
+        "id": row.id,
+        "platform": row.platform,
+        "version": row.version,
+        "file_name": row.file_name,
+        "size": row.size,
+        "published_at": row.published_at.isoformat() if row.published_at else None,
+        "download_url": f"/api/v1/client-packages/{row.id}/download" if row.published else None,
+    }
+    if admin:
+        data["published"] = row.published
+        data["created_at"] = row.created_at.isoformat()
+    return data
+
+
+def _attachment_header(file_name: str) -> str:
+    ascii_name = re.sub(r"[^A-Za-z0-9._ -]", "_", file_name.encode("ascii", "ignore").decode()).strip()
+    return f"attachment; filename=\"{ascii_name or 'download'}\"; filename*=UTF-8''{quote(file_name, safe='')}"
+
+
+async def _uploaded_size(upload: UploadFile) -> int:
+    if upload.size is not None:
+        return upload.size
+    await upload.seek(0)
+    upload.file.seek(0, 2)
+    size = upload.file.tell()
+    await upload.seek(0)
+    return size
+
+
+@router.get("/client-packages")
+async def public_client_packages(
+    response: Response,
+    service: DshClientPackageService = Depends(client_package_service),
+):
+    response.headers["Cache-Control"] = "no-store"
+    rows = await service.list_public()
+    return resp_200([_view(row, admin=False) for row in rows])
+
+
+@router.get("/client-packages/{package_id}/download")
+async def public_client_package_download(
+    package_id: str,
+    service: DshClientPackageService = Depends(client_package_service),
+):
+    row, stream = await service.open_download(package_id)
+
+    def chunks():
+        try:
+            yield from stream.stream(1024 * 1024)
+        finally:
+            stream.close()
+            stream.release_conn()
+
+    return StreamingResponse(
+        chunks(),
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": _attachment_header(row.file_name),
+            "Content-Length": str(row.size),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/dsh/admin/client-packages")
+async def admin_client_packages(
+    response: Response,
+    user=Depends(UserPayload.get_admin_user),
+    service: DshClientPackageService = Depends(client_package_service),
+):
+    response.headers["Cache-Control"] = "no-store"
+    rows = await service.list_admin()
+    return resp_200([_view(row, admin=True) for row in rows])
+
+
+@router.post("/dsh/admin/client-packages")
+async def admin_upload_client_package(
+    platform: str = Form(...),
+    version: str = Form(...),
+    file: UploadFile = File(...),
+    user=Depends(UserPayload.get_admin_user),
+    service: DshClientPackageService = Depends(client_package_service),
+):
+    try:
+        size = await _uploaded_size(file)
+        row = await service.upload(
+            platform=platform,
+            version=version,
+            file_name=file.filename or "",
+            size=size,
+            file=file.file,
+        )
+        return resp_200(_view(row, admin=True))
+    finally:
+        await file.close()
+
+
+@router.patch("/dsh/admin/client-packages/{package_id}")
+async def admin_set_client_package_published(
+    package_id: str,
+    body: ClientPackagePublish,
+    user=Depends(UserPayload.get_admin_user),
+    service: DshClientPackageService = Depends(client_package_service),
+):
+    row = await service.set_published(package_id, body.published)
+    return resp_200(_view(row, admin=True))
+
+
+@router.delete("/dsh/admin/client-packages/{package_id}")
+async def admin_delete_client_package(
+    package_id: str,
+    user=Depends(UserPayload.get_admin_user),
+    service: DshClientPackageService = Depends(client_package_service),
+):
+    await service.delete(package_id)
+    return resp_200(None)

@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from bisheng.dsh.api.endpoints.admin import router as admin_router
 from bisheng.dsh.api.endpoints.capabilities import router as capability_router
+from bisheng.dsh.api.endpoints.client_packages import router as client_package_router
 from bisheng.dsh.api.endpoints.content_safety_events import router as content_safety_router
 from bisheng.dsh.api.endpoints.identity import router as identity_router
 from bisheng.dsh.api.endpoints.local_auth import router as local_auth_router
@@ -37,3 +38,4 @@ router.include_router(settings_router)
 router.include_router(model_audit_router)
 router.include_router(model_audit_title_router)
 router.include_router(tool_router)
+router.include_router(client_package_router)

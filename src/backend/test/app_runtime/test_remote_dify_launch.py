@@ -17,6 +17,7 @@ async def launch_case(monkeypatch):
     from bisheng.core.config.remote_dify import RemoteDifyConf
     from bisheng.database.models.app import App
     from bisheng.database.models.audit_log import AuditLog
+    from bisheng.permission.domain.services.permission_action_service import validate_permission_action
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as connection:
@@ -102,7 +103,7 @@ async def launch_case(monkeypatch):
         return {7: {"state": "active", "tenant_id": 3}}
 
     async def check_user(user, *, resource_type, resource_id, action):
-        return permitted and resource_type == "app" and action == "use"
+        return permitted and resource_type == "app" and validate_permission_action(action) == "visible"
 
     async def menu(user_id, key):
         assert key == "apps"

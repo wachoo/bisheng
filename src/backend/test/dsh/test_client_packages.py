@@ -1,0 +1,132 @@
+"""F029: installer validation, publication and download gate."""
+
+import io
+from contextlib import asynccontextmanager
+
+import pytest
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlmodel import SQLModel
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from bisheng.common.errcode.dsh import (
+    DshClientPackageConflictError,
+    DshClientPackageInvalidError,
+    DshClientPackageNotFoundError,
+)
+from bisheng.dsh.domain.models.client_package import DshClientPackage
+from bisheng.dsh.domain.repositories.client_package import DshClientPackageRepository
+from bisheng.dsh.domain.services.client_package import (
+    MAX_UPLOAD_BYTES,
+    DshClientPackageService,
+    validate_upload,
+)
+
+
+class FakeStorage:
+    def __init__(self):
+        self.objects = {}
+
+    def put(self, object_key, file, size):
+        assert size == len(file.getvalue())
+        self.objects[object_key] = file.getvalue()
+
+    def open_stream(self, object_key):
+        return io.BytesIO(self.objects[object_key])
+
+    def remove(self, object_key):
+        self.objects.pop(object_key, None)
+
+
+@pytest.fixture
+async def packages(tmp_path, monkeypatch):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'packages.sqlite'}")
+    async with engine.begin() as connection:
+        await connection.run_sync(SQLModel.metadata.create_all, tables=[DshClientPackage.__table__])
+
+    @asynccontextmanager
+    async def session_scope():
+        async with AsyncSession(engine) as session:
+            yield session
+
+    monkeypatch.setattr(
+        "bisheng.dsh.domain.repositories.client_package.get_async_db_session",
+        session_scope,
+    )
+    storage = FakeStorage()
+    yield DshClientPackageService(DshClientPackageRepository(), storage)
+    await engine.dispose()
+
+
+def upload_kwargs(**overrides):
+    values = {
+        "platform": "windows",
+        "version": "3.1.0",
+        "file_name": "G-WORK-Desktop-3.1.0.exe",
+        "size": 1024,
+        "file": io.BytesIO(b"x" * 1024),
+    }
+    values.update(overrides)
+    return values
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"platform": "linux"},
+        {"version": "bad version"},
+        {"file_name": "installer.txt"},
+        {"size": MAX_UPLOAD_BYTES + 1},
+        {"size": 0},
+        {"file_name": "../escape.exe"},
+    ],
+)
+async def test_upload_rejects_invalid_input(packages, overrides):
+    with pytest.raises(DshClientPackageInvalidError):
+        await packages.upload(**upload_kwargs(**overrides))
+
+
+async def test_upload_starts_unpublished_and_duplicate_conflicts(packages):
+    row = await packages.upload(**upload_kwargs())
+    assert row.published is False
+    assert packages.storage.objects[row.object_key] == b"x" * 1024
+
+    with pytest.raises(DshClientPackageConflictError):
+        await packages.upload(**upload_kwargs())
+    assert len(packages.storage.objects) == 1
+
+
+async def test_public_list_only_published_supported_platforms_and_delete(packages):
+    windows = await packages.upload(**upload_kwargs())
+    macos = await packages.upload(**upload_kwargs(platform="macos", file_name="G-WORK-Desktop-3.1.0.dmg"))
+    assert await packages.list_public() == []
+
+    await packages.set_published(windows.id, True)
+    await packages.set_published(macos.id, True)
+    assert {row.id for row in await packages.list_public()} == {macos.id, windows.id}
+
+    await packages.set_published(macos.id, False)
+    assert [row.id for row in await packages.list_public()] == [windows.id]
+
+    windows_key = windows.object_key
+    await packages.delete(windows.id)
+    assert await packages.list_public() == []
+    assert windows_key not in packages.storage.objects
+
+    with pytest.raises(DshClientPackageNotFoundError):
+        await packages.delete(windows.id)
+
+
+async def test_download_requires_publication(packages):
+    row = await packages.upload(**upload_kwargs())
+    with pytest.raises(DshClientPackageNotFoundError):
+        await packages.open_download(row.id)
+
+    await packages.set_published(row.id, True)
+    downloaded, stream = await packages.open_download(row.id)
+    assert downloaded.id == row.id
+    assert stream.read() == b"x" * 1024
+
+
+def test_validate_upload_normalizes_values():
+    platform, version, name = validate_upload(" Windows ", " 3.1.0 ", " G-WORK-Desktop-3.1.0.EXE ", 1)
+    assert (platform, version, name) == ("windows", "3.1.0", "G-WORK-Desktop-3.1.0.EXE")

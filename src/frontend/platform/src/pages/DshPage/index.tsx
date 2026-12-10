@@ -13,6 +13,7 @@ import { DshManagement } from "@/pages/SystemPage/dsh";
 import { DshContentSafetySettings } from "@/pages/SystemPage/dsh/DshContentSafetySettings";
 import { DshTenantScope } from "@/pages/SystemPage/dsh/DshTenantScope";
 import { PluginMarketPage } from "@/pages/BuildPage/dsh/PluginMarketPage";
+import { ClientDownloadAdmin } from "./client-download/ClientDownloadAdmin";
 import { DSH_SECTIONS, resolveDshSection, type DshSection } from "./sections";
 
 const UsageAnalysisLive = lazy(async () => ({ default: (await import("./usage-analysis/UsageAnalysisLive")).UsageAnalysisLive }));
@@ -24,6 +25,7 @@ const SECTION_ICONS: Record<DshSection, ReactNode> = {
   "content-safety": <ShieldAlert aria-hidden="true" />,
   operations: <Outlined.History aria-hidden="true" />,
   access: <Outlined.DeviceDesktopExchange aria-hidden="true" />,
+  "client-download": <Outlined.Download aria-hidden="true" />,
   plugins: <Plug aria-hidden="true" />,
 };
 
@@ -36,11 +38,16 @@ export function DshPage() {
   const { config, failed } = useDshBrowserConfig();
   const [marketToolbarTarget, setMarketToolbarTarget] = useState<HTMLDivElement | null>(null);
   const canManageDsh = user?.role === "admin" || !!user?.is_global_super || !!user?.is_child_admin;
+  // Installers are deployment-wide, so only a global administrator may open the tab.
+  const canManageClientDownload = user?.role === "admin" || user?.is_global_super === true;
   const canViewUsageAnalysis = user?.role === "admin" || user?.is_global_super === true;
   const canManageSafety = canManageDsh && appConfig.isPro === true;
   const creditBillingEnabled = config?.credit_billing_enabled ?? config?.enabled ?? true;
   const sections = DSH_SECTIONS.filter(({ value }) => {
     if (!creditBillingEnabled && value === "credits") {
+      return false;
+    }
+    if (value === "client-download" && !canManageClientDownload) {
       return false;
     }
     return (value !== "content-safety" || canManageSafety) && (value !== "usage-analysis" || canViewUsageAnalysis);
@@ -106,6 +113,14 @@ export function DshPage() {
           {section !== "content-safety" &&
             (section === "plugins" ? (
               <PluginMarketPage toolbarTarget={marketToolbarTarget} />
+            ) : section === "client-download" ? (
+              !config ? (
+                failed ? <p role="alert">{t("dsh.unavailable")}</p> : <LoadingState label={t("dsh.loading")} />
+              ) : !config.management_enabled ? (
+                <p>{t("dsh.managementUnavailable")}</p>
+              ) : (
+                <ClientDownloadAdmin />
+              )
             ) : section === "usage-analysis" ? (
               !config ? (
                 failed ? <p role="alert">{t("dsh.unavailable")}</p> : <LoadingState label={t("dsh.loading")} />

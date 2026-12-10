@@ -1,7 +1,7 @@
 {
   "com_company_boards": "公司看板",
   "com_company_leadboard": "领导看板",
-  "com_company_monitorboard": "监控看板",
+  "com_company_monitorboard": "监控",
   "knowledgeProcessing": {
     "conflict": {
       "file_parsing": "该文件正在解析中，请等本次解析结束后再操作。解析完成前不能重新解析或重新切分。",

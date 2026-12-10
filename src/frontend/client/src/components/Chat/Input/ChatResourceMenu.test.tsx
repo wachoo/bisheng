@@ -1,11 +1,9 @@
 beforeAll(() => { global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }; });
 import { useState, type ReactNode } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { ChatResourceMenu } from './ChatResourceMenu';
 import { useAgentToolPreferences } from './AgentToolSelector';
 import { ComposerSubmenu } from './ComposerSubmenu';
-import type { BsConfig } from '~/types/chat';
 
 const { RecoilRoot } = jest.requireActual('recoil');
 const originalResizeObserver = global.ResizeObserver;
@@ -15,20 +13,6 @@ beforeAll(() => {
 afterAll(() => { global.ResizeObserver = originalResizeObserver; });
 
 jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key, useAuthContext: () => ({ user: { id: 'menu-test' } }), useScrollRevealRef: () => () => {} }));
-const mockOrgQuery = jest.fn();
-const mockOrgRefetch = jest.fn();
-let mockOrgError = false;
-jest.mock('~/hooks/queries/data-provider', () => ({
-  useGetOrgToolPages: (query) => {
-    mockOrgQuery(query);
-    return {
-      data: { pages: [{ data: [{ id: 1, name: 'Enterprise' }, { id: 2, name: 'Policies' }] }] },
-      isFetching: false, isError: mockOrgError, hasNextPage: false,
-      fetchNextPage: jest.fn(), refetch: mockOrgRefetch,
-    };
-  },
-}));
-beforeEach(() => { mockOrgError = false; mockOrgQuery.mockClear(); });
 beforeEach(() => localStorage.clear());
 jest.mock('~/store', () => {
   const { atom } = jest.requireActual('recoil');
@@ -37,9 +21,6 @@ jest.mock('~/store', () => {
   } };
 });
 jest.mock('./KnowledgeSpaceDialog', () => ({ KnowledgeSpaceDialog: () => <div role="dialog" /> }));
-jest.mock('~/hooks/useKnowledgeSpaceAccess', () => ({
-  useKnowledgeSpaceAccess: (available) => ({ available, checking: false, failed: false }),
-}));
 const tools = [{ id: 1, name: 'Web search', default_checked: true, children: [{ id: 2, tool_key: 'web_search' }] }];
 
 async function openMenu() {
@@ -110,48 +91,14 @@ test('legacy search toggles through its existing callback; established chat keep
   expect(await screen.findByRole('dialog')).toBeInTheDocument();
 });
 
-test('knowledge bases can be selected independently of spaces, without loading the list before opening', async () => {
-  const change = jest.fn();
-  const user = userEvent.setup();
-  function Picker() {
-    const [value, setValue] = useState([
-      { id: '1', name: 'Space', type: 'space' as const },
-      { id: '1', name: 'Enterprise', type: 'org' as const },
-    ]);
-    return <ChatResourceMenu value={value} showKnowledgeSelection onChange={next => { change(next); setValue(next); }} />;
-  }
-  render(<RecoilRoot><Picker /></RecoilRoot>);
-  await openMenu();
-  expect(mockOrgQuery).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('menuitem', { name: 'dshChat.selectKnowledgeBases' }));
-  expect(mockOrgQuery).toHaveBeenCalledWith(expect.objectContaining({ action: 'visible' }));
-  expect(screen.getByRole('dialog')).toBeInTheDocument();
-  await user.click(screen.getByRole('checkbox', { name: 'Policies' }));
-  expect(change).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('checkbox', { name: 'Enterprise' }));
-  await user.click(screen.getByRole('button', { name: 'dshChat.confirmKnowledge' }));
-  expect(change).toHaveBeenLastCalledWith([
-    { id: '1', name: 'Space', type: 'space' }, { id: '2', name: 'Policies', type: 'org' },
-  ]);
-});
-
-test('knowledge base read failures offer retry instead of an empty list', async () => {
-  mockOrgError = true;
-  const user = userEvent.setup();
-  render(<RecoilRoot><ChatResourceMenu value={[]} onChange={jest.fn()} showKnowledgeSelection /></RecoilRoot>);
-  await openMenu();
-  await user.click(screen.getByRole('menuitem', { name: 'dshChat.selectKnowledgeBases' }));
-  expect(screen.getByRole('alert')).toHaveTextContent('knowledgeBasePicker.loadError');
-  await user.click(screen.getByRole('button', { name: 'dshChat.retryKnowledge' }));
-  expect(mockOrgRefetch).toHaveBeenCalledTimes(1);
-});
-
-test('disabling organization knowledge hides its entry while keeping spaces available', async () => {
-  render(<RecoilRoot><ChatResourceMenu value={[]} onChange={jest.fn()} showKnowledgeSelection
-    config={{ knowledgeBase: { enabled: false } } as BsConfig} /></RecoilRoot>);
+test('only the space picker appears in the toolbar and the add menu', async () => {
+  render(<RecoilRoot><ChatResourceMenu shortcuts value={[]} onChange={jest.fn()} showKnowledgeSelection /></RecoilRoot>);
+  expect(screen.getByRole('button', { name: 'dshChat.selectKnowledge' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'dshChat.selectKnowledgeBases' })).toBeNull();
   await openMenu();
   expect(screen.queryByRole('menuitem', { name: 'dshChat.selectKnowledgeBases' })).toBeNull();
-  expect(screen.getByRole('menuitem', { name: 'dshChat.selectKnowledge' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'dshChat.selectKnowledge' }));
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
 });
 
 function SelectedCapabilities() {

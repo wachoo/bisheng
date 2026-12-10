@@ -113,20 +113,21 @@ export default function OrgKbConfig({ orgKbs, onChange }: Props) {
 
     return (
         <div className="mt-2 min-w-0 max-w-full">
-            <p className="text-sm text-muted-foreground">{t("bench.configureOrgKbs")}</p>
             <p className="text-xs text-text-3 mb-2">{t("bench.showInComposerHint")}</p>
             {orgKbs.some(item => !currentList.some(candidate => candidate.id === item.id)) && <p className="text-xs text-text-3">{t('references.unconfirmed')}</p>}
             <div className="flex min-w-0 w-full max-w-full gap-4">
                 {/* Selected panel */}
                 <div className="flex w-1/2 min-w-0 max-w-[50%] border rounded-lg bg-white" style={{ minHeight: 280 }}>
                     <div className="flex-1 p-4 flex flex-col min-w-0">
-                        {orgKbs.length > 0 && (
-                            <div className="flex items-center gap-2 border border-transparent px-3 pb-2 text-xs text-muted-foreground">
-                                <span className="min-w-0 flex-1">{t("bench.knowledgeBaseCol")}</span>
-                                <span className="w-28 shrink-0 text-center">{t("bench.showInComposer")}</span>
-                                <span className="w-8 shrink-0" aria-hidden />
-                            </div>
-                        )}
+                        <div className="flex items-center gap-2 border border-transparent px-3 pb-2">
+                            <h3 className="min-w-0 flex-1 text-sm font-medium">{t("bench.selectedKnowledgeSpaces")}</h3>
+                            {orgKbs.length > 0 && (
+                                <>
+                                    <span className="w-28 shrink-0 text-center text-xs text-muted-foreground">{t("bench.showInComposer")}</span>
+                                    <span className="w-8 shrink-0" aria-hidden />
+                                </>
+                            )}
+                        </div>
                         {orgKbs.length === 0 ? (
                             <div className="flex-1 rounded-lg border-2 border-dashed bg-gray-50 flex flex-col items-center justify-center py-8 text-center">
                                 <Outlined.Plus className="w-6 h-6 text-gray-400 mb-2" />
@@ -212,7 +213,7 @@ export default function OrgKbConfig({ orgKbs, onChange }: Props) {
                     style={{ minHeight: 280 }}
                 >
                     <div className="shrink-0 border-b p-3 min-w-0">
-                        <h3 className="mb-2 text-sm font-medium">{t("bench.allKbs")}</h3>
+                        <h3 className="mb-2 text-sm font-medium">{t("bench.availableKnowledgeSpaces")}</h3>
                         <SearchInput placeholder={t("bench.searchKbName")} value={search} onChange={(e) => setSearch(e.target.value)} className={"w-full min-w-0 max-w-full"} />
                     </div>
                     {!!loadError && <Alert type="error" live description={t('bench.fetchKbFailed')}

@@ -113,3 +113,9 @@
 
 - T008 增加可见性/只读门禁：页签只对全局管理员显示；组件内仍保留 `canEdit` 门禁作为纵深防御，后端由 `get_admin_user` 拒绝。已回写 design §7（不推翻已确认决策）。
 - 实现细节：公开页文案 key 放在 `dsh.clientDownloadPage.*`（复用 bs 命名空间，避免新增顶层命名空间）。
+
+## 上线后修复与部署记录（2026-12-10）
+
+- 部署首版后公开页报「暂时无法获取下载信息」：`needsBrowserScope` 把 `/api/v1/client-packages` 当作需要管理租户 bootstrap 的业务接口，未登录访客先打 `/api/v1/admin/request-scope/bootstrap` 得 401 后中止请求。修复：`packages/api-client/src/browserScope.ts` 免 bootstrap 命名空间加入 `client-packages`，`browserScope.test.ts` 固定两条断言（commit `b56627d4d2`）。已回写 design §5 #8。
+- 部署验证（ai.cggc.tech，uat/ecs-ali 分支）：启动日志 `Created 1 missing model tables: dsh_client_package`；`/zh/enterprise/` 200；匿名 `GET /api/v1/client-packages` 返回 `{"data":[]}`；匿名 `GET /api/v1/dsh/admin/client-packages` 401；`dsh/browser-config` 的 `download_url` 已指向 `https://ai.cggc.tech/zh/enterprise/`；无痕窗口渲染空状态「暂无可下载版本，请稍后再来」。
+- 部署期间 demo 盘曾到 96%，构建清理后回到 85%；ES 触发 flood-stage 把 17 个索引置为 `read_only_allow_delete=true`，已清除并复核为 0（单节点 yellow 属正常）。

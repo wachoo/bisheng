@@ -116,6 +116,7 @@
 | 5 | 前端 locale 源文件在 `packages/locales/src/api_errors/*.json`，产物是生成的 | 手改产物会被 CI 拒绝 | 改源文件后 `pnpm --filter @bisheng/locales build` |
 | 6 | `/dsh` 整页以 `browser-config.management_enabled` 为门 | DSH 关闭时新页签自然不可用，这是预期 | 不额外加开关 |
 | 7 | `Link to` / `<a>` 打开公开页时不要带登录跳转 | 免登录体验被拦截 | 公开页不依赖 `user`，API 走 PUBLIC scope |
+| 8 | 平台前端 `@bisheng/api-client` 的 `needsBrowserScope` 会在业务请求前强制先做管理租户 bootstrap，**名字里不认识的新 PUBLIC 命名空间也会被要求 bootstrap** | 上线首版真实出现：公开页对未登录访客请求 `/api/v1/admin/request-scope/bootstrap` 得 401，拦截器中止请求，页面永远显示「暂时无法获取下载信息」（后端接口本身是好的） | 在 `browserScope.ts` 的免 bootstrap 正则中加入 `client-packages`，并在 `browserScope.test.ts` 固定 `/api/v1/client-packages` 与 `.../download` 两条断言；**新增免登录 PUBLIC 接口时必须同步这一步** |
 
 ## 6. 对外契约与依赖
 

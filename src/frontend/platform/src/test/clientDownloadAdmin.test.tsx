@@ -19,6 +19,7 @@ vi.mock('@/controllers/API/clientPackages', () => ({
 const installer: ClientPackageAdmin = {
     id: 'win-1',
     platform: 'windows',
+    arch: 'x64',
     version: '3.1.0',
     file_name: 'G-WORK-Desktop-3.1.0.exe',
     size: 120 * 1024 * 1024,

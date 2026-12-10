@@ -11,6 +11,7 @@ vi.mock('@/controllers/API/clientPackages', () => ({
 const windowsPackage: ClientPackagePublic = {
     id: 'win-1',
     platform: 'windows',
+    arch: 'x64',
     version: '3.1.0',
     file_name: 'G-WORK-Desktop-3.1.0.exe',
     size: 120 * 1024 * 1024,
@@ -34,6 +35,30 @@ describe('ClientDownloadPage', () => {
         expect(await screen.findByRole('heading', { name: 'Windows' })).toBeInTheDocument()
         expect(screen.getByRole('heading', { name: 'macOS' })).toBeInTheDocument()
         expect(screen.getAllByRole('link', { name: /dsh\.clientDownloadPage\.download/ })).toHaveLength(2)
+    })
+
+    it('distinguishes the Intel and Apple Silicon macOS builds', async () => {
+        vi.mocked(getPublishedClientPackages).mockResolvedValue([
+            {
+                ...windowsPackage,
+                id: 'mac-x64',
+                platform: 'macos',
+                arch: 'x64',
+                file_name: 'G-WORK-Desktop-3.1.0-x64.dmg',
+            },
+            {
+                ...windowsPackage,
+                id: 'mac-arm64',
+                platform: 'macos',
+                arch: 'arm64',
+                file_name: 'G-WORK-Desktop-3.1.0-arm64.dmg',
+            },
+        ])
+
+        render(<ClientDownloadPage />)
+
+        expect(await screen.findByText(/dsh\.clientDownloadPage\.archX64/)).toBeInTheDocument()
+        expect(screen.getByText(/dsh\.clientDownloadPage\.archArm64/)).toBeInTheDocument()
     })
 
     it('shows the empty state when nothing is published', async () => {

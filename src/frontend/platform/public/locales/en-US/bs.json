@@ -4464,6 +4464,7 @@
     "accessSettings": "Access settings",
     "clientDownload": "Client download",
     "clientDownloadForm": {
+      "arch": "Processor",
       "platform": "Platform",
       "version": "Version",
       "file": "Installer",
@@ -4488,6 +4489,8 @@
       "retry": "Retry"
     },
     "clientDownloadPage": {
+      "archX64": "x64 (Intel / AMD64)",
+      "archArm64": "arm64 (Apple Silicon)",
       "subtitle": "Download G-WORK Desktop and install the package for your system.",
       "loading": "Loading available versions…",
       "loadFailed": "Could not load downloads. Refresh and try again later.",

@@ -369,10 +369,10 @@ export function CreateSpaceForm({
               <SpaceSettingsSectionHeader kind="advanced" title={t("f118.advanced_settings")} />
               <div className="min-w-0 space-y-4 px-6 max-[768px]:px-0">{advancedFields}</div>
             </section>
-            <div className="px-6 max-[768px]:px-0"><AssetContextFields knowledge ref={assetContext} /></div>
+            <div className="px-6 max-[768px]:px-0"><AssetContextFields knowledge ref={assetContext} managementTenantId={scope.managementTenantId} disabled={busy} /></div>
           </div>
         ) : (
-          <div className="space-y-4">{basicFields}{advancedFields}<AssetContextFields knowledge ref={assetContext} /></div>
+          <div className="space-y-4">{basicFields}{advancedFields}<AssetContextFields knowledge ref={assetContext} managementTenantId={scope.managementTenantId} disabled={busy} /></div>
         )
       ) : bootstrap.isError || models.isError ? (
         <div role="alert">
@@ -420,6 +420,7 @@ function EditSpaceForm({
       setDescription(read.value.description ?? "");
     }
   }, [read.value]);
+  const savedDetails = useRef<{ name: string; description: string } | null>(null);
   const originalPublication = read.value?.is_released;
   const handleSave = async () => {
     if (
@@ -432,11 +433,15 @@ function EditSpaceForm({
     setBusy(true);
     try {
       await assetContext.current!.persist("knowledge", async () => {
-        await api.updateSpaceBasicInfo(spaceId, {
-          name,
-          description,
-          is_released: originalPublication,
-        });
+        const previous = savedDetails.current ?? read.value;
+        if (name !== previous?.name || description !== (previous?.description ?? "")) {
+          await api.updateSpaceBasicInfo(spaceId, {
+            name,
+            description,
+            is_released: originalPublication,
+          });
+          savedDetails.current = { name, description };
+        }
         return spaceId;
       });
       if (!read.current.current) return;
@@ -496,7 +501,7 @@ function EditSpaceForm({
             onDescriptionChange={setDescription}
             disabled={busy}
           />
-          <AssetContextFields knowledge ref={assetContext} assetKey={"knowledge:" + spaceId} />
+          <AssetContextFields knowledge ref={assetContext} assetKey={"knowledge:" + spaceId} managementTenantId={scope.managementTenantId} disabled={busy} />
         </>
       ) : read.isError ? (
         <div role="alert">

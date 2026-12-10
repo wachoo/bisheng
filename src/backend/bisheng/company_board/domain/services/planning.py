@@ -3,11 +3,10 @@ from datetime import date
 from bisheng.company_board.domain.repositories.catalog import load_catalog
 from bisheng.company_board.domain.repositories.ledger import list_ledger
 from bisheng.company_board.domain.repositories.planning import plan_cutoff, read_plan, save_plan, support_is_current
-from bisheng.company_board.domain.repositories.asset_context import options_from_rows
 from bisheng.company_board.domain.repositories.scene_links import legacy_scene_assets
 from bisheng.company_board.domain.schemas.planning import Scene
-from bisheng.company_board.domain.services.knowledge_progress import knowledge_progress
 from bisheng.company_board.domain.services.boards import require_access, tenant_for
+from bisheng.company_board.domain.services.knowledge_progress import knowledge_progress
 
 
 async def plan_for(user, year):
@@ -42,7 +41,6 @@ async def plan_for(user, year):
         "built": len(built),
         "assets": [{k: a[k] for k in ("id", "kind", "name")} for a in assets],
         "knowledge_progress": await knowledge_progress(tenant, year, cutoff),
-        "default_topic": options_from_rows(tenant, year, ledger)["default_topic"],
     }
 
 

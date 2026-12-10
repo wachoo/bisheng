@@ -347,6 +347,14 @@ async def get_my_department_spaces(
     return resp_200(await KnowledgeSpaceService.decorate_web_space_list_creators(spaces))
 
 
+@router.get("/department/status")
+async def department_space_status(
+    department_only: bool = True,
+    login_user: UserPayload = Depends(UserPayload.get_tenant_admin_user),
+):
+    return resp_200(await DepartmentKnowledgeSpaceService.management_status(login_user, department_only))
+
+
 @router.get("/department/all")
 async def get_all_department_spaces(
     request: Request,

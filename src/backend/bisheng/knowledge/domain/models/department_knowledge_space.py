@@ -133,6 +133,7 @@ class DepartmentKnowledgeSpaceDao(DepartmentKnowledgeSpaceBase):
         cls,
         department_ids: list[int],
         is_hidden: bool,
+        *, tenant_id: int,
     ) -> int:
         """Bulk hide/restore department knowledge spaces by department id.
 
@@ -146,6 +147,7 @@ class DepartmentKnowledgeSpaceDao(DepartmentKnowledgeSpaceBase):
             result = await session.exec(
                 select(DepartmentKnowledgeSpace).where(
                     DepartmentKnowledgeSpace.department_id.in_(department_ids),
+                    DepartmentKnowledgeSpace.tenant_id == tenant_id,
                 )
             )
             rows = result.all()

@@ -87,6 +87,7 @@ from bisheng.knowledge.domain.models.knowledge import (
     KnowledgeRead,
     KnowledgeState,
     KnowledgeTypeEnum,
+    requires_space_content_grant,
 )
 from bisheng.knowledge.domain.models.knowledge_document_version import (
     KnowledgeDocumentVersion,
@@ -519,6 +520,8 @@ class KnowledgeSpaceService(KnowledgeUtils):
     async def _decorate_department_metadata(
         self,
         spaces: list[KnowledgeSpaceInfoResp],
+        *,
+        directory_tenant_id: int | None = None,
     ) -> list[KnowledgeSpaceInfoResp]:
         if not spaces:
             return spaces
@@ -527,8 +530,15 @@ class KnowledgeSpaceService(KnowledgeUtils):
         if not bindings:
             return spaces
         binding_map = {binding.space_id: binding for binding in bindings}
-        departments = await DepartmentDao.aget_by_ids([binding.department_id for binding in bindings])
-        department_name_map = {dept.id: dept.name for dept in departments}
+        department_ids = [binding.department_id for binding in bindings]
+        if directory_tenant_id is None:
+            departments = await DepartmentDao.aget_by_ids(department_ids)
+            department_name_map = {dept.id: dept.name for dept in departments}
+        else:
+            from bisheng.department.application.directory import department_display_records
+
+            departments = await department_display_records(directory_tenant_id, department_ids)
+            department_name_map = {dept_id: department.name for dept_id, department in departments.items()}
         for space in spaces:
             binding = binding_map.get(int(space.id))
             if binding is None:
@@ -1149,7 +1159,8 @@ class KnowledgeSpaceService(KnowledgeUtils):
 
     async def _require_read_permission(self, space_id: int) -> Knowledge:
         space = await KnowledgeDao.aquery_by_id(space_id)
-        if not space or space.type != KnowledgeTypeEnum.SPACE.value:
+        if (not space or space.type != KnowledgeTypeEnum.SPACE.value
+                or space.tenant_id != (get_current_tenant_id() or self.login_user.tenant_id)):
             raise SpaceNotFoundError()
         await self._require_action("knowledge_space", space_id, "visible")
         return space
@@ -1165,7 +1176,8 @@ class KnowledgeSpaceService(KnowledgeUtils):
         callers must also authorize the requested container before scanning.
         """
         space = await KnowledgeDao.aquery_by_id(space_id)
-        if not space or space.type != KnowledgeTypeEnum.SPACE.value:
+        if (not space or space.type != KnowledgeTypeEnum.SPACE.value
+                or space.tenant_id != (get_current_tenant_id() or self.login_user.tenant_id)):
             raise SpaceNotFoundError()
         parent_folder = None
         if parent_id:
@@ -1198,7 +1210,8 @@ class KnowledgeSpaceService(KnowledgeUtils):
 
     async def _require_space_info_permission(self, space_id: int) -> tuple[Knowledge, bool]:
         space = await KnowledgeDao.aquery_by_id(space_id)
-        if not space or space.type != KnowledgeTypeEnum.SPACE.value:
+        if (not space or space.type != KnowledgeTypeEnum.SPACE.value
+                or space.tenant_id != (get_current_tenant_id() or self.login_user.tenant_id)):
             raise SpaceNotFoundError()
         if await self._check_action(
             "knowledge_space",
@@ -2345,16 +2358,18 @@ class KnowledgeSpaceService(KnowledgeUtils):
             with measure("permission"):
                 if system_scope:
                     action_map = {
-                        str(space.id): frozenset(("visible", "edit", "manage_permission")) for space in spaces
+                        str(space.id): frozenset(("visible", "edit", "manage_permission"))
+                        for space in spaces if not requires_space_content_grant(space)
                     }
-                elif spaces:
+                check_spaces = [space for space in spaces if str(space.id) not in action_map]
+                if check_spaces:
                     adapter = self.f048_permission_adapter or await self._resource_adapter("knowledge_space")
                     member_ids = {int(member.business_id) for member in members}
                     rows_by_id = {str(space.id): space for space in spaces}
-                    for offset in range(0, len(spaces), _MANAGED_PERMISSION_BATCH_SIZE):
+                    for offset in range(0, len(check_spaces), _MANAGED_PERMISSION_BATCH_SIZE):
                         batch_count += 1
                         targets = await adapter.resolve_permission_targets_from_rows(
-                            rows=spaces[offset : offset + _MANAGED_PERMISSION_BATCH_SIZE],
+                            rows=check_spaces[offset : offset + _MANAGED_PERMISSION_BATCH_SIZE],
                             resource_type="knowledge_space",
                             actor=actor,
                         )
@@ -2632,23 +2647,25 @@ class KnowledgeSpaceService(KnowledgeUtils):
             )
             if not batch:
                 break
-            if system_scope:
-                # Preserve the existing unrestricted-super-admin fast path.
-                spaces.extend(batch)
-            else:
+            eligible = [space for space in batch if space.tenant_id == actor.current_tenant_id]
+            to_check = [space for space in eligible if not system_scope or requires_space_content_grant(space)]
+            allowed_ids = {space.id for space in eligible if system_scope and not requires_space_content_grant(space)}
+            if to_check:
+                adapter = adapter or await self._resource_adapter("knowledge_space")
                 targets = await adapter.resolve_permission_targets_from_rows(
-                    rows=batch,
+                    rows=to_check,
                     resource_type="knowledge_space",
                     actor=actor,
                 )
                 action_map = await batch_check_verified_business_actions(
                     actor=actor, targets=targets, actions=("upload_file",)
                 )
-                spaces.extend(
-                    space
-                    for space in batch
+                allowed_ids.update(
+                    space.id
+                    for space in to_check
                     if "upload_file" in action_map.get(("knowledge_space", str(space.id)), frozenset())
                 )
+            spaces.extend(space for space in eligible if space.id in allowed_ids)
             if len(batch) < _MANAGED_PERMISSION_BATCH_SIZE:
                 break
             offset += len(batch)
@@ -3341,7 +3358,8 @@ class KnowledgeSpaceService(KnowledgeUtils):
             stage_started_at = perf_counter()
             if system_scope:
                 verified_space, _ = await self._load_space_listing_scope(space_id, parent_id)
-            else:
+                system_scope = not requires_space_content_grant(verified_space)
+            if not system_scope:
                 verified_space, _ = await self._require_container_read_permission(space_id, parent_id)
             stage_elapsed_ms["auth_elapsed_ms"] = (perf_counter() - stage_started_at) * 1000
 
@@ -3455,7 +3473,8 @@ class KnowledgeSpaceService(KnowledgeUtils):
         parent_folder = None
         if system_scope:
             space, parent_folder = await self._load_space_listing_scope(space_id, parent_id)
-        else:
+            system_scope = not requires_space_content_grant(space)
+        if not system_scope:
             space, parent_folder = await self._require_container_read_permission(space_id, parent_id)
 
         file_level_path = None
@@ -4854,18 +4873,10 @@ class KnowledgeSpaceService(KnowledgeUtils):
     async def get_file_download(self, file_id: int, *, space_id: int | None = None) -> dict:
         file_record = await self._get_file_for_action(file_id, space_id=space_id)
         if self.f048_file_delivery is not None:
-            from bisheng.permission.domain.services.permission_action_service import (
-                PermissionActor,
-            )
-
             await self.f048_file_delivery.require_download(
                 resource_type="knowledge_file",
                 resource_id=str(file_id),
-                actor=PermissionActor(
-                    user_id=self.login_user.user_id,
-                    current_tenant_id=self.login_user.tenant_id,
-                    super_admin=bool(self.login_user.is_global_super),
-                ),
+                actor=await self._permission_actor(),
             )
         else:
             await self._require_action(

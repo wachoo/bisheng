@@ -20,12 +20,16 @@ from bisheng.common.errcode.knowledge_space import SpacePermissionDeniedError
 from bisheng.common.errcode.permission import InvalidCatalogActionError
 from bisheng.core.config.settings import KnowledgeQAFilterConf
 from bisheng.core.database import get_async_db_session
-from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, KnowledgeState, KnowledgeTypeEnum
+from bisheng.knowledge.domain.models.knowledge import (
+    KnowledgeDao,
+    KnowledgeState,
+    KnowledgeTypeEnum,
+    requires_space_content_grant,
+)
 from bisheng.knowledge.domain.repositories.retrieval_file_repository import KnowledgeRetrievalFileRepository
 from bisheng.knowledge.domain.services.knowledge_processing_guard import require_space_processing_idle
 from bisheng.permission.application.access import get_f048_resource_adapter
 from bisheng.permission.application.business_authorization import (
-    batch_check_business_actions,
     batch_check_verified_business_actions,
     batch_check_verified_business_visible,
 )
@@ -240,17 +244,16 @@ class KnowledgeFileVisibilityService:
         if not normalized_ids:
             return set()
 
-        from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
         from bisheng.knowledge.domain.models.knowledge_file import FileType, KnowledgeFileDao
 
         actor = await resolve_permission_actor(self.login_user)
         unrestricted_super_admin = actor.super_admin and actor.data_scope == DATA_SCOPE_ALL
-        knowledge = None
+        knowledge = await KnowledgeDao.aquery_by_id(space_id)
+        if knowledge is None or knowledge.tenant_id != actor.current_tenant_id:
+            return set()
+        unrestricted_super_admin = unrestricted_super_admin and not requires_space_content_grant(knowledge)
         adapter = None
         if not unrestricted_super_admin:
-            knowledge = await KnowledgeDao.aquery_by_id(space_id)
-            if knowledge is None:
-                return set()
             adapter = await get_f048_resource_adapter("knowledge_file")
 
         visible_ids: set[int] = set()
@@ -261,17 +264,7 @@ class KnowledgeFileVisibilityService:
             if not items:
                 continue
             if unrestricted_super_admin:
-                # Preserve the full-scope shortcut; narrowed tokens must still
-                # reach the runtime's data-scope checks on verified targets.
-                action_map = await batch_check_business_actions(
-                    self.login_user,
-                    resource_type="knowledge_file",
-                    resource_ids=(item.id for item in items),
-                    actions=("visible",),
-                )
-                visible_ids.update(
-                    int(item.id) for item in items if "visible" in action_map.get(str(item.id), frozenset())
-                )
+                visible_ids.update(int(item.id) for item in items if item.tenant_id == actor.current_tenant_id)
                 continue
             targets = await adapter.resolve_permission_targets_from_rows(
                 rows=items,

@@ -9,9 +9,11 @@ from copy import deepcopy
 
 from langchain_core.documents import Document
 from loguru import logger
+from sqlalchemy.exc import SQLAlchemyError
 
 from bisheng.api.v1.schema.workflow import WorkflowEventType
 from bisheng.api.v1.schemas import ChatResponse
+from bisheng.assistant.domain.services.assistant_turn import AssistantTurn
 from bisheng.chat_session.application.conversation_persistence import ConversationPersistence
 from bisheng.citation.domain.schemas.citation_schema import CitationRegistryItemSchema, CitationType
 from bisheng.citation.domain.services.citation_prompt_helper import (
@@ -36,14 +38,20 @@ from bisheng.common.schemas.telemetry.event_data_schema import NewMessageSession
 from bisheng.common.services import telemetry_service
 from bisheng.common.services.config_service import settings
 from bisheng.common.utils.title_generator import generate_conversation_title_sync
+from bisheng.company_board.domain.services.deliveries import (
+    SessionDelivery,
+    record_session_deliveries,
+    workflow_output_deliveries,
+)
 from bisheng.core.cache.redis_manager import get_redis_client_sync
-from bisheng.core.context.tenant import tenant_execution_scope
+from bisheng.core.context.tenant import get_current_tenant_id, tenant_execution_scope
 from bisheng.core.logger import trace_id_var
 from bisheng.core.storage.chat_attachment import promote_chat_attachments_sync
 from bisheng.database.models.flow import FlowDao, FlowType
 from bisheng.database.models.message import ChatMessage, ChatMessageDao
 from bisheng.database.models.session import MessageSession, MessageSessionDao
 from bisheng.llm.domain import LLMService
+from bisheng.utils.async_utils import run_async_safe
 from bisheng.utils.threadpool import thread_pool
 from bisheng.workflow.callback.base_callback import BaseCallback
 from bisheng.workflow.callback.event import (
@@ -79,6 +87,8 @@ class RedisCallback(BaseCallback):
         self.source = kwargs.get("source", "platform")  # only platform or api
 
         self.new_session = None
+        storage = settings.get_minio_conf()
+        self.delivery_receipts = AssistantTurn((storage.sharepoint, storage.endpoint) if storage else ())
 
         self.redis_client = get_redis_client_sync()
         self.workflow_data_key = f"workflow:{unique_id}:data"
@@ -908,6 +918,30 @@ class RedisCallback(BaseCallback):
             )
         )
 
+    def _capture_output_deliveries(self, response: ChatResponse, msg_id, generated_files_at=None):
+        tenant = get_current_tenant_id()
+        if not self.chat_id or not isinstance(msg_id, int) or not tenant or not self.user_id:
+            return
+        attachments = response.files or []
+        links = [file["path"] for file in attachments if isinstance(file, dict) and isinstance(file.get("path"), str)]
+        code_products = self.delivery_receipts.published_file_times(self._extract_message_text(response.message), links)
+        files = [SessionDelivery(path, produced_at=at) for path, at in code_products.items()]
+        if generated_files_at:
+            # Only the Report producer sets this marker. Output nodes can also echo existing links.
+            files.extend(workflow_output_deliveries(attachments, produced_at=generated_files_at))
+        if not files:
+            return
+        try:
+            session = self.new_session or MessageSessionDao.get_one(self.chat_id)
+            if session and session.api_subject_type is None and (session.tenant_id, session.user_id) == (tenant, self.user_id):
+                run_async_safe(record_session_deliveries(
+                    source="workflow", tenant_id=tenant, user_id=self.user_id, asset_id=self.workflow_id,
+                    run_id=self.unique_id, files=files, message_id=msg_id,
+                ))
+        except (TimeoutError, RuntimeError, SQLAlchemyError):
+            # The output was persisted before board reporting started.
+            logger.exception("Company board could not project workflow output {}", msg_id)
+
     def on_output_msg(self, data: OutputMsgData):
         logger.debug(f"output msg: {data}")
         chat_response = ChatResponse(
@@ -928,6 +962,7 @@ class RedisCallback(BaseCallback):
         )
         if msg_id:
             chat_response.message_id = msg_id
+        self._capture_output_deliveries(chat_response, msg_id, data.generated_files_at)
         self.send_chat_response(chat_response)
 
     def on_stream_msg(self, data: StreamMsgData):
@@ -965,6 +1000,7 @@ class RedisCallback(BaseCallback):
         )
         if msg_id:
             chat_response.message_id = msg_id
+        self._capture_output_deliveries(chat_response, msg_id)
         self.send_chat_response(chat_response)
 
     def on_output_choose(self, data: OutputMsgChooseData):
@@ -987,6 +1023,7 @@ class RedisCallback(BaseCallback):
         )
         if msg_id:
             chat_response.message_id = msg_id
+        self._capture_output_deliveries(chat_response, msg_id)
         self._remember_pending_input(chat_response)
         self.send_chat_response(chat_response)
 
@@ -1010,5 +1047,6 @@ class RedisCallback(BaseCallback):
         )
         if msg_id:
             chat_response.message_id = msg_id
+        self._capture_output_deliveries(chat_response, msg_id)
         self._remember_pending_input(chat_response)
         self.send_chat_response(chat_response)

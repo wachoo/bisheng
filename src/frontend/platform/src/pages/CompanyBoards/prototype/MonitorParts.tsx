@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useContext, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { userContext } from "@/contexts/userContext";
 import type { MonitorScope, OperationalAsset, OperationalKind } from "@/controllers/API/companyMonitoring";
 import type { PrototypeViewProps } from "./types";
@@ -50,6 +50,7 @@ export function useMonitorIdentity() {
 }
 export function useMonitorFilters(fixedTopic?: string) {
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
   const scope: MonitorScope = {
     topic: fixedTopic ?? params.get("om-topic") ?? "",
     scene: params.get("om-scene") ?? "",
@@ -66,7 +67,7 @@ export function useMonitorFilters(fixedTopic?: string) {
         if (key !== "page") next.delete("om-page");
         return next;
       },
-      { replace: true },
+      { replace: true, state },
     );
   }
   function setHealth(entry: string, value: string) {
@@ -78,7 +79,7 @@ export function useMonitorFilters(fixedTopic?: string) {
         next.delete("om-page");
         return next;
       },
-      { replace: true },
+      { replace: true, state },
     );
   }
   return { scope, change, params, setHealth };
@@ -238,7 +239,7 @@ export function HealthHelp() {
         <br />
         <strong>工具／MCP</strong>按调用失败率分级，超过 5% 为异常，其余为正常。超时和报错计为失败。
         <br />
-        监测覆盖以截至日已有终态采集证据的资产计。当期无终态显示“暂无执行”，缺少接入证据显示“未监测”。
+        已监测但本期无执行记录时显示“暂无执行”。
         <br />
         {t("coverageScope")}
       </div>

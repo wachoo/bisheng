@@ -13,18 +13,20 @@ from sqlmodel import select
 from bisheng.common.errcode.company_board import BoardLedgerConflictError, BoardLedgerInvalidError
 from bisheng.company_board.domain.models.ledger import BoardLedger
 from bisheng.company_board.domain.models.supplement import BoardSupplement
+from bisheng.company_board.domain.repositories.asset_context import DEFAULT_TOPIC, options_from_rows, topic_id
 from bisheng.company_board.domain.repositories.ledger import new_id, scene_owner
-from bisheng.company_board.domain.repositories.topic_state import KIND as TOPIC_STATE, topic_states
-from bisheng.company_board.domain.repositories.asset_context import DEFAULT_TOPIC, topic_id
 from bisheng.company_board.domain.repositories.planning_departments import (
-    board_departments, validate_plan_departments,
+    board_departments,
+    validate_plan_departments,
 )
 from bisheng.company_board.domain.repositories.scene_links import SCENE_LINKS
+from bisheng.company_board.domain.repositories.topic_state import KIND as TOPIC_STATE
+from bisheng.company_board.domain.repositories.topic_state import topic_states
 from bisheng.company_board.domain.schemas.ledger import LedgerInput
-from bisheng.company_board.domain.schemas.planning import Collection, Scene, Targets, Topic
+from bisheng.company_board.domain.schemas.planning import Collection, Targets, Topic
 from bisheng.core.database import get_async_db_session
 
-CHILD_KINDS = ("scene-team", "recognition", "collection-meta", "plan-date", SCENE_LINKS, TOPIC_STATE)
+CHILD_KINDS = ("scene-team", "collection-meta", "plan-date", SCENE_LINKS, TOPIC_STATE)
 
 
 def plan_cutoff(year):
@@ -106,9 +108,6 @@ def read_item(row, children, departments):
         completed_date=row.effective_date,
     )
     result["supports"] = [period for period, _ in support_periods(children, departments, result["department_id"]).values()]
-    result["recognition"] = [
-        {"id": c.id, "start": c.business_date, "end": fields(c).get("end")} for c in active(children, "recognition")
-    ]
     links = active(children, SCENE_LINKS)
     if links:
         result["asset_keys"] = fields(links[0])["assets"]
@@ -197,16 +196,22 @@ async def read_plan(tenant, year):
     async with get_async_db_session() as db:
         base = await heads(db, BoardLedger, tenant, year, ("goal", "topic", "scene"))
         details = await heads(db, BoardSupplement, tenant, year, CHILD_KINDS)
-        deleted = {r.parent_id for r in details if r.kind == TOPIC_STATE and fields(r).get("deleted")}
-        base = [r for r in base if r.id not in deleted]
+        states = {r.parent_id: fields(r) for r in details if r.kind == TOPIC_STATE}
+        options = options_from_rows(tenant, year, [r.model_dump() for r in base], states)
+        base = [r for r in base if r.id not in options["deleted"]]
         categories = await category_items(db, tenant, year)
         departments = await board_departments(db, tenant)
     by_parent = defaultdict(list)
     for detail in details:
         by_parent[detail.parent_id].append(detail)
     goals = [r for r in base if r.kind == "goal" and r.indicator in ("employee", "scene")]
+    items = [read_item(r, by_parent[r.id], departments) for r in base if r.kind != "goal"] + categories
+    if options["default_topic"] is not None and all(r["id"] != options["default_topic"] for r in items):
+        items.append({"id": options["default_topic"], "kind": "topic", "name": DEFAULT_TOPIC,
+                      "version": None, "is_featured": False})
     return {
         "departments": departments.options,
+        "default_topic": options["default_topic"],
         "historical_departments": [],
         "targets": {
             "employee": None,
@@ -214,9 +219,7 @@ async def read_plan(tenant, year):
             **{r.indicator: r.target for r in goals},
             "version": version(goals),
         },
-        "items": sorted(
-            [read_item(r, by_parent[r.id], departments) for r in base if r.kind != "goal"] + categories, key=lambda r: (r["name"], r["id"])
-        ),
+        "items": sorted(items, key=lambda r: (r["name"], r["id"])),
     }
 
 
@@ -285,6 +288,15 @@ def append_detail(db, tenant, operator, year, parent, kind, name, day, payload, 
     )
 
 
+async def is_virtual_default(db, tenant, year, ident):
+    if ident != topic_id(tenant, year, DEFAULT_TOPIC):
+        return False
+    topics = await heads(db, BoardLedger, tenant, year, ("topic",))
+    states = await topic_states(db, tenant, year=year)
+    options = options_from_rows(tenant, year, [r.model_dump() for r in topics], states)
+    return options["default_topic"] == ident
+
+
 async def write_item(db, tenant, operator, year, data, available_assets, inherited_assets):
     if not isinstance(data, Topic):
         for day in (data.planned_date, data.completed_date):
@@ -304,6 +316,9 @@ async def write_item(db, tenant, operator, year, data, available_assets, inherit
                 .order_by(BoardLedger.revision.desc()).limit(1).with_for_update()
             )
         ).first()
+        if parent is None and await is_virtual_default(db, tenant, year, str(data.topic_id)):
+            parent = str(data.topic_id)
+            append_base(db, tenant, operator, year, parent, None, kind="topic", name=DEFAULT_TOPIC)
         if parent is None or (await topic_states(db, tenant, topic=parent)).get(parent, {}).get("deleted"):
             raise BoardLedgerInvalidError(msg="所属专题不存在或年度不一致")
     standard = LedgerInput(
@@ -322,7 +337,7 @@ async def write_item(db, tenant, operator, year, data, available_assets, inherit
             .with_for_update()
         )
     ).first()
-    if data.id and not old:
+    if data.id and not old and not (isinstance(data, Topic) and await is_virtual_default(db, tenant, year, ident)):
         raise BoardLedgerInvalidError(msg="原计划记录不存在")
     if old and (old.year != year or old.kind != data.kind):
         raise BoardLedgerInvalidError(msg="计划类型或年度不符")
@@ -349,22 +364,33 @@ async def write_item(db, tenant, operator, year, data, available_assets, inherit
         await validate_plan_departments(db, tenant, ids)
         owner = scene_owner(departments, old, data.department_id)
         base.update(department_id=owner, parent_id=str(data.topic_id), effective_date=data.completed_date)
-    append_base(db, tenant, operator, year, ident, old, **base)
     if isinstance(data, Topic):
         if data.delete:
-            if not old:
+            if not data.id:
                 raise BoardLedgerInvalidError(msg="原专题不存在")
-            if "".join(old.name.split()) == DEFAULT_TOPIC or ident == topic_id(tenant, year, DEFAULT_TOPIC):
-                raise BoardLedgerInvalidError(msg="默认专题用于承接未指定专题的资产，无法删除")
             scenes = [r.name for r in await heads(db, BoardLedger, tenant, year, ("scene",), lock=True)
                       if r.parent_id == ident]
             if scenes:
                 raise BoardLedgerInvalidError(msg="请先编辑以下场景，更换所属专题：" + "、".join(sorted(scenes)))
-        if data.is_featured is not None or data.delete:
+        payload = fields(state) if state else {}
+        # Older deployments may have stored the default under a different display spelling and ID.
+        mark_default = (
+            old is not None and "".join(old.name.split()) == DEFAULT_TOPIC
+            and ident != topic_id(tenant, year, DEFAULT_TOPIC) and payload.get("default_for_year") != year
+        )
+        if mark_default:
+            payload["default_for_year"] = year
+        if data.is_featured is not None or data.delete or mark_default:
             day = max(date(year, 1, 1), plan_cutoff(year))
+            payload.update(
+                is_featured=bool(data.is_featured) if data.is_featured is not None else payload.get("is_featured", False),
+                deleted=data.delete,
+            )
             append_detail(db, tenant, operator, year, ident, TOPIC_STATE, data.name, day,
-                          {"is_featured": bool(data.is_featured), "deleted": data.delete}, state)
+                          payload, state)
+        append_base(db, tenant, operator, year, ident, old, **base)
         return
+    append_base(db, tenant, operator, year, ident, old, **base)
     jan = date(year, 1, 1)
     dates = active(children, "plan-date")
     if data.planned_date or dates:
@@ -391,7 +417,6 @@ async def write_item(db, tenant, operator, year, data, available_assets, inherit
             append_detail(db, tenant, operator, year, ident, SCENE_LINKS, data.name, jan,
                           {"assets": sorted(selected)}, prior)
 
-    slots_by_kind = {}
     periods = support_periods(children, departments, data.department_id)
     if data.support_department_ids is not None:
         requested = set(data.support_department_ids)
@@ -415,31 +440,26 @@ async def write_item(db, tenant, operator, year, data, available_assets, inherit
             append_detail(db, tenant, operator, year, ident, "scene-team", data.name, jan,
                           {"department": str(department)})
     elif "supports" in data.model_fields_set:
-        slots_by_kind["scene-team"] = data.supports
-    if "recognition" in data.model_fields_set:
-        slots_by_kind["recognition"] = data.recognition
-    for kind, slots in slots_by_kind.items():
-        remaining = ({r.id: r for _, sources in periods.values() for r in sources} if kind == "scene-team"
-                     else {r.id: r for r in active(children, kind)})
-        for slot in slots:
+        remaining = {r.id: r for _, sources in periods.values() for r in sources}
+        for slot in data.supports:
             if slot.start.year != year:
-                raise BoardLedgerInvalidError(msg="参与或认定的开始日期须在填报年度内")
+                raise BoardLedgerInvalidError(msg="支持单位的参与开始日期须在填报年度内")
             prior = remaining.pop(str(slot.id), None) if slot.id else None
             if slot.id and not prior:
                 raise BoardLedgerInvalidError(msg="子记录不属于当前场景或已重复提交")
-            payload = {"end": slot.end.isoformat()} if slot.end else {}
-            if kind == "scene-team":
-                if prior and str(slot.id) in periods:
-                    period, sources = periods[str(slot.id)]
-                    if (period["department"], period["start"], period["end"]) == (
-                        slot.department, slot.start, payload.get("end")
-                    ):
-                        for source in sources[1:]:
-                            remaining.pop(source.id)
-                        continue
-                payload["department"] = str(slot.department)
+            payload = {"department": str(slot.department)}
+            if slot.end:
+                payload["end"] = slot.end.isoformat()
+            if prior and str(slot.id) in periods:
+                period, sources = periods[str(slot.id)]
+                if (period["department"], period["start"], period["end"]) == (
+                    slot.department, slot.start, payload.get("end")
+                ):
+                    for source in sources[1:]:
+                        remaining.pop(source.id)
+                    continue
             append_detail(
-                db, tenant, operator, year, ident, kind, prior.name if prior else data.name, slot.start, payload, prior
+                db, tenant, operator, year, ident, "scene-team", prior.name if prior else data.name, slot.start, payload, prior
             )
         for prior in remaining.values():
             append_detail(
@@ -448,7 +468,7 @@ async def write_item(db, tenant, operator, year, data, available_assets, inherit
                 operator,
                 year,
                 ident,
-                kind,
+                "scene-team",
                 prior.name,
                 prior.business_date,
                 {**fields(prior), "_removed": "1"},

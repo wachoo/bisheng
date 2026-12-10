@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from bisheng.common.errcode.http_error import NotFoundError
 from bisheng.company_board.domain.repositories.catalog import EXTERNAL_EXECUTION_OBSERVATION, load_catalog
 from bisheng.company_board.domain.repositories.feedback import feedback_snapshot
-from bisheng.company_board.domain.repositories.ledger import list_ledger, release_departments
+from bisheng.company_board.domain.repositories.ledger import list_ledger, plan_years, resolve_asset_first_publish
 from bisheng.company_board.domain.repositories.monitoring import monthly_terminals, own_excerpts, run_receipt
 from bisheng.company_board.domain.repositories.planning_departments import load_board_departments
 from bisheng.company_board.domain.repositories.scene_links import legacy_scene_links, managed_scene_assets
@@ -86,35 +86,50 @@ def add_terminal_stats(scoped, known, events):
     return [{"day": day, **values} for day, values in sorted(days.items())]
 
 
-async def read_scope(tenant, year, cutoff, topic, scene, department, kind):
-    records = await list_ledger(tenant, year, cutoff)
+async def read_scope(tenant, year, cutoff, topic, scene, department, kind, detail_window=None):
+    years = (
+        [year]
+        if detail_window is None
+        else await plan_years(tenant, detail_window.start.date() if detail_window.start else None, cutoff)
+    )
+    records = []
+    for plan_year in years:
+        records.extend(await list_ledger(tenant, plan_year, cutoff, include_audits=False))
     _, catalog = await load_catalog(tenant)
+    firsts = await resolve_asset_first_publish(tenant, catalog=catalog)
+    catalog = [asset for asset in catalog if asset["id"] in firsts and firsts[asset["id"]][1] <= cutoff]
     await attach_asset_topics(tenant, year, cutoff, catalog, records)
-    ownership = await release_departments(tenant, cutoff)
+    ownership = {key: value[0] for key, value in firsts.items()}
     reused = await legacy_scene_links(tenant, cutoff)
     managed = await managed_scene_assets(tenant, cutoff)
     return monthly_scope(catalog, records, ownership, cutoff, topic, scene, department, kind, reused, managed)
 
 
-async def read_monitoring(user, board, year, month, topic, scene, department, kind):
-    await require_access(user, board)
-    tenant = tenant_for(user)
+def monitoring_window(year, month, detail_window):
+    if detail_window is not None:
+        return detail_window.utc_start, detail_window.utc_end, detail_window.cutoff
     now = datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
     start, end = reporting_period(year, month, now)
     cutoff = (end - timedelta(microseconds=1)).date()
-    scope, filters = await read_scope(tenant, year, cutoff, topic, scene, department, kind)
-    start, end = start - timedelta(hours=8), end - timedelta(hours=8)
-    known, series = await monthly_terminals(tenant, start, end)
+    return start - timedelta(hours=8), end - timedelta(hours=8), cutoff
+
+
+async def read_monitoring(user, board, year, month, topic, scene, department, kind, detail_window=None):
+    await require_access(user, board)
+    tenant = tenant_for(user)
+    start, end, cutoff = monitoring_window(year, month, detail_window)
+    scope, filters = await read_scope(tenant, year, cutoff, topic, scene, department, kind, detail_window)
+    known, series = await monthly_terminals(tenant, start, end, detail_window)
     return {"filters": filters, "assets": scope, "days": add_terminal_stats(scope, known, series)}
 
 
-async def read_issues(user, year, month, topic, scene, department, kind, stage, search, run_id, offset, limit):
+async def read_issues(
+    user, year, month, topic, scene, department, kind, stage, search, run_id, offset, limit, detail_window=None
+):
     access = await require_access(user, "monitor")
     tenant = tenant_for(user)
-    now = datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
-    start, end = reporting_period(year, month, now)
-    cutoff = (end - timedelta(microseconds=1)).date()
-    assets, _ = await read_scope(tenant, year, cutoff, topic, scene, department, kind)
+    start, end, cutoff = monitoring_window(year, month, detail_window)
+    assets, _ = await read_scope(tenant, year, cutoff, topic, scene, department, kind, detail_window)
     employees = {
         row["id"].removeprefix("assistant:"): row["name"] for row in assets if row["id"].startswith("assistant:")
     }
@@ -124,8 +139,8 @@ async def read_issues(user, year, month, topic, scene, department, kind, stage, 
         await require_access(user, "resolve")
     result = await feedback_snapshot(
         tenant,
-        start - timedelta(hours=8),
-        end - timedelta(hours=8),
+        start,
+        end,
         can_read,
         offset,
         limit,
@@ -140,20 +155,19 @@ async def read_issues(user, year, month, topic, scene, department, kind, stage, 
     return {**result, "details": can_read}
 
 
-async def read_run(user, run_id, year, month):
+async def read_run(user, run_id, year, month, detail_window=None):
     access = await require_access(user, "monitor")
     if not access["resolve"] and not access["manage"]:
         await require_access(user, "resolve")
     tenant = tenant_for(user)
-    now = datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
-    _, end = reporting_period(year, month, now)
-    row = await run_receipt(tenant, run_id, end - timedelta(hours=8))
+    _, end, _ = monitoring_window(year, month, detail_window)
+    row = await run_receipt(tenant, run_id, end)
     if row is None:
         raise NotFoundError.http_exception()
     source, output = await own_excerpts(tenant, user.user_id, row)
     issue = None
     if access["resolve"]:
-        feedback = await feedback_snapshot(tenant, row.occurred_at, end - timedelta(hours=8), True, 0, 1, run_id=run_id)
+        feedback = await feedback_snapshot(tenant, row.occurred_at, end, True, 0, 1, run_id=run_id)
         if feedback["rows"]:
             issue = {"comment": feedback["rows"][0]["comment"]}
     return {

@@ -131,7 +131,13 @@ async def test_resolve_kbs_uses_exact_ids_not_coarse_all(monkeypatch: pytest.Mon
         personal_knowledge_enabled=True,
         user_id=1,
     )
-    by_ids = AsyncMock(return_value=[SimpleNamespace(id=2745), SimpleNamespace(id=3124)])
+    sv.tenant_id = 1
+    monkeypatch.setattr("bisheng.utils.http_middleware._check_is_global_super", AsyncMock(return_value=True))
+    by_ids = AsyncMock(return_value=[SimpleNamespace(id=2745, type=0, tenant_id=1), SimpleNamespace(id=3124, type=3, tenant_id=1)])
+    async def grants(_, *, resource_ids, actions, actor, **kwargs):
+        assert actor.super_admin and actor.current_tenant_id == sv.tenant_id
+        return {str(ident): frozenset(actions) for ident in resource_ids}
+    monkeypatch.setattr("bisheng.knowledge.domain.services.selected_knowledge.batch_check_business_actions", grants)
     all_kbs = AsyncMock(return_value=[SimpleNamespace(id=i) for i in range(20)])
     monkeypatch.setattr(KnowledgeDao, "aget_list_by_ids", by_ids)
     monkeypatch.setattr(KnowledgeDao, "aget_user_knowledge", all_kbs)

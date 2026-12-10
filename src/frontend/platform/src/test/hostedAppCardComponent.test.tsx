@@ -56,6 +56,16 @@ async function openMenu() {
   return user
 }
 
+it("opens the supplied basic-info action without navigating into the workflow", async () => {
+  const onEditDetails = vi.fn()
+  const onClick = vi.fn()
+  renderCard({ onEditDetails, onClick })
+  const user = await openMenu()
+  await user.click(await screen.findByRole("menuitem", { name: "editBasicInfo" }))
+  expect(onEditDetails).toHaveBeenCalledWith({ id: "1" })
+  expect(onClick).not.toHaveBeenCalled()
+})
+
 describe("CardComponent delete entry", () => {
   it("hides the delete entry while the card is switched on (default behaviour)", async () => {
     renderCard({ checked: true, onDelete: vi.fn(), onPermission: vi.fn() })

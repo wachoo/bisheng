@@ -102,6 +102,9 @@ beforeEach(() => {
   mock.permissions.mockResolvedValue({ actions: [] });
   mock.scope.mockReturnValue({ scopes: { ordinary: scope, admin: { ...scope, view: "admin" } }, canManage: true, isLoading: false, retry: vi.fn() });
   mock.get.mockImplementation(async (url: string, options?: { params?: { file_type?: number; parent_id?: number | null } }) => {
+    if (url.endsWith("/department/status")) return [
+      { id: 18, name: "Restricted department space", department_id: 21, department_name: "Finance", auth_type: "approval", is_hidden: true, state: 1 },
+    ];
     if (url.endsWith("/admin/list")) return { data: [{ id: 7, name: "Reports", tenant_id: 60, space_kind: "normal" }], total: 1 };
     if (url.endsWith("/copy/tasks")) return { data: [], total: 0 };
     if (url.endsWith("/mine")) return [{ id: 7, name: "Reports", tenant_id: 60 }];
@@ -145,6 +148,29 @@ it("opens deep folder links while preserving the independent QA and management t
   expect(screen.getByRole("complementary")).toBeVisible();
   expect(screen.getByRole("region", { name: "sidebar.personal" })).toBeVisible();
 });
+
+it.each(["/filelib?view=admin", "/filelib?view=spaces"])(
+  "shows read-only status inside the existing space management entry from %s",
+  async (entry) => {
+    mount(entry);
+    if (entry.endsWith("admin")) {
+      await screen.findByTestId("files");
+      await userEvent.click(screen.getByRole("radio", { name: "companyBoards:spaces.statusTitle" }));
+    }
+    expect(await screen.findByRole("rowheader", { name: "Restricted department space" })).toBeVisible();
+    expect(screen.getByRole("cell", { name: "Finance" })).toBeVisible();
+    expect(screen.getByRole("cell", { name: "spaces.hidden" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "f118.manage_spaces" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(screen.queryByTestId("files")).toBeNull();
+    expect(screen.getByTestId("location")).toHaveTextContent("/filelib?view=admin&section=status");
+    expect(mock.get).toHaveBeenCalledWith("/api/v1/knowledge/space/department/status", {
+      params: { department_only: true }, headers: { "X-Management-Tenant": "60" },
+    });
+    await userEvent.click(screen.getByRole("radio", { name: "companyBoards:spaces.directoryTitle" }));
+    expect(await screen.findByTestId("files")).toHaveTextContent('"view":"admin"');
+  },
+);
 
 it("rejects invalid directory links without loading their file content", async () => {
   mount("/filelib/7?parent_id=9&parent_id=10");

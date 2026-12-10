@@ -4,27 +4,34 @@ from datetime import timedelta
 from sqlalchemy import case, func
 from sqlmodel import select
 
+from bisheng.company_board.domain.drilldown_buckets import calendar_buckets
 from bisheng.company_board.domain.models.runtime_event import BoardRuntimeEvent as Event
 from bisheng.core.database import get_async_db_session
 from bisheng.database.models.message import ChatMessage
 
 
-async def monthly_terminals(tenant_id, start, end):
+async def monthly_terminals(tenant_id, start, end, detail_window=None):
     """Aggregate actual terminals into Beijing days using portable SQL expressions."""
     predicate = (
         Event.tenant_id == tenant_id,
         Event.kind.in_(["employee", "knowledge", "tool"]),
         Event.occurred_at < end,
     )
-    thresholds = []
-    day = start
-    while day < end:
-        day += timedelta(days=1)
-        thresholds.append((Event.occurred_at < day, len(thresholds) + 1))
-    if not thresholds:
-        return [], []
-    bucket = case(*thresholds)
     async with get_async_db_session() as db:
+        thresholds = []
+        if detail_window is None:
+            day = start
+            while day < end:
+                day += timedelta(days=1)
+                thresholds.append((Event.occurred_at < day, len(thresholds) + 1))
+        else:
+            earliest = start or await db.scalar(select(func.min(Event.occurred_at)).where(*predicate))
+            thresholds = [
+                (Event.occurred_at < right, label) for label, _, _, right in calendar_buckets(detail_window, earliest)
+            ]
+        if not thresholds:
+            return [], []
+        bucket = case(*thresholds)
         known = (
             await db.exec(
                 select(Event.kind, Event.asset_id)
@@ -42,7 +49,11 @@ async def monthly_terminals(tenant_id, start, end):
                     func.count(Event.id),
                     func.max(Event.occurred_at),
                 )
-                .where(*predicate, Event.status.in_(["success", "failed"]), Event.occurred_at >= start)
+                .where(
+                    *predicate,
+                    Event.status.in_(["success", "failed"]),
+                    *([Event.occurred_at >= start] if start is not None else []),
+                )
                 .group_by(Event.kind, Event.asset_id, Event.status, bucket)
             )
         ).all()

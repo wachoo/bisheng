@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any, List, Optional
 
 from pydantic import BaseModel, Field
@@ -44,6 +45,7 @@ class OutputMsgData(BaseModel):
     name: str = Field(..., description='Node name')
     msg: str = Field(default='', description='Output msg')
     files: List[dict] = Field(default_factory=list, description='Output files', exclude=True)
+    generated_files_at: datetime | None = Field(default=None, exclude=True)
     output_key: str = Field(default="", description='Whether the message is stream')
     source_documents: Optional[Any] = Field(default=None, description='Source documents')
     citation_registry_items: List[CitationRegistryItemSchema] = Field(

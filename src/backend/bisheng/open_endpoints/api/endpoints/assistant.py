@@ -26,6 +26,7 @@ from bisheng.common.errcode.workstation import DepartmentDailyChatConcurrentLimi
 from bisheng.common.schemas.api import PageData, resp_200
 from bisheng.common.schemas.telemetry.event_data_schema import ApplicationAliveEventData, ApplicationProcessEventData
 from bisheng.common.services import telemetry_service
+from bisheng.company_board.domain.services.runtime import record_saved_assistant_reply
 from bisheng.core.logger import trace_id_var
 from bisheng.department.domain.services.department_flow_service import (
     DepartmentFlowService,
@@ -257,6 +258,7 @@ async def chat(
                 session_subject=session_subject,
                 flow_lease_id=flow_lease_id,
                 message_admission=message_admission,
+                board_delivery_sink=record_saved_assistant_reply if session_subject.subject_type == "user" else None,
             )
     except WebSocketException as exc:
         logger.error("websocket exception: {}", exc)

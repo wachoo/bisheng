@@ -363,6 +363,8 @@ class BaseExecutor(ABC):
     def _publish_generated_files(self, dir_path: str, touched: list[str]) -> list[str]:
         """Publish a successful run's changed files to its caller's storage."""
         file_list = []
+        publications = {}
+        report_publication = getattr(self, "on_workspace_publication", None)
         for rel in touched:
             file_name = os.path.join(dir_path, rel)
             if self.assistant_skill_outputs:
@@ -377,8 +379,13 @@ class BaseExecutor(ABC):
             if self.assistant_skill_outputs and url:
                 # Same-origin file proxy preserves the signed path and query.
                 url = urlsplit(url)._replace(scheme="", netloc="").geturl()
+            if report_publication and url:
+                publications[rel.replace(os.sep, "/").lstrip("/")] = url
             file_list.append(url)
-        self.sync_to_workspace(dir_path, touched)
+        if publications:
+            self.sync_to_workspace(dir_path, touched, publications=publications)
+        else:
+            self.sync_to_workspace(dir_path, touched)
         return file_list
 
     def _record_deliverable(self, rel: str, file_name: str, url: str) -> None:
@@ -483,7 +490,7 @@ class BaseExecutor(ABC):
         lines = "\n".join(f"- {old} -> {new}" for old, new in moved)
         return RELOCATED_PATH_NOTICE_HEADER + lines
 
-    def sync_to_workspace(self, dir_path: str, rel_paths: list[str]) -> int:
+    def sync_to_workspace(self, dir_path: str, rel_paths: list[str], *, publications: dict[str, str] | None = None) -> int:
         """Mirror this run's files into the session workspace prefix. Returns the count.
 
         The executor writes to a LOCAL working dir that is deleted when the task
@@ -538,9 +545,15 @@ class BaseExecutor(ABC):
             # (set as ``executor.on_workspace_file = fn(rel_path, size)``). Called on
             # the executor's thread; a failing callback must not undo the mirror.
             callback = getattr(self, "on_workspace_file", None)
-            if callback is not None:
+            published = (publications or {}).get(rel_key)
+            report = getattr(self, "on_workspace_publication", None) if published else None
+            if callback is not None or report is not None:
                 try:
-                    callback(rel_key, os.path.getsize(local_path))
+                    size = os.path.getsize(local_path)
+                    if report is not None:
+                        report(rel_key, size, published)
+                    elif callback is not None:
+                        callback(rel_key, size)
                 except Exception:
                     logger.exception("workspace mirror: file callback failed for {}", object_name)
         if synced:

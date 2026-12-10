@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { EmptyStateIllustration, StateView } from "@bisheng/ui";
 import type { PrototypeViewProps } from "./types";
 import type { MonitorSnapshot } from "@/controllers/API/companyMonitoring";
+import { isExecutionApplicable } from "@/controllers/API/companyBoards";
 import { fmt } from "./MonitorParts";
 
 export function MonitorTrend({
@@ -25,8 +26,9 @@ export function MonitorTrend({
   }));
   const success = dates.reduce((n, d) => n + d.success, 0),
     fail = dates.reduce((n, d) => n + d.failed, 0);
-  const observed = snapshot.assets.filter((row) => row.monitored).length;
-  const missing = snapshot.assets.length - observed;
+  const eligible = snapshot.assets.filter(isExecutionApplicable);
+  const observed = eligible.filter((row) => row.monitored).length;
+  const missing = eligible.length - observed;
   const total = (v: number) => (observed ? fmt(v) + " 次" : "—");
   const plot = (key: "success" | "failed", label: string) => {
     const name = key === "failed" ? "fail" : "success";

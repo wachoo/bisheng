@@ -2,6 +2,7 @@ import { Fragment, useContext, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { userContext } from "@/contexts/userContext";
+import { isExecutionApplicable } from "@/controllers/API/companyBoards";
 import {
   getAssetActivity,
   type SubjectRun,
@@ -150,6 +151,7 @@ function Asset(
   const { data, id, params, open } = props,
     asset = data.assets.find((a) => a.id === id);
   const { t } = useTranslation("activityCharts");
+  const { t: tMonitor } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
   const [span, setSpan] = useState(
     windows.some(([k]) => k === params.get("window"))
       ? params.get("window")!
@@ -198,10 +200,13 @@ function Asset(
         search,
         page,
       ),
-    enabled: !!asset,
+    enabled: !!asset && isExecutionApplicable(asset),
   });
   const trends = useBoardTrends(data, props.board);
   if (!asset) return <p className="al-empty">当前资产目录中未找到此资产。</p>;
+  if (!isExecutionApplicable(asset)) {
+    return <Panel title={asset.name}><p className="al-empty">{tMonitor("externalObservation")}</p></Panel>;
+  }
   const period =
     span === "month"
       ? trends.data?.months[month - 1]

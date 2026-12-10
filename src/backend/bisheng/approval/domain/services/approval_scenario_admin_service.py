@@ -361,6 +361,7 @@ class ApprovalScenarioAdminService:
 
     @classmethod
     async def list_open_exceptions(cls, *, tenant_id: int):
+        from bisheng.approval.application.remote_dify import is_remote_dify_approval
         from bisheng.approval.domain.repositories.approval_instance_repository import ApprovalInstanceRepository
 
         rows = await ApprovalQueryRepository.list_open_exceptions(tenant_id)
@@ -373,5 +374,7 @@ class ApprovalScenarioAdminService:
                 item["scenario_code"] = instance.scenario_code
                 item["scenario_name"] = instance.scenario_name
                 item["applicant_user_name"] = instance.applicant_user_name
+                if is_remote_dify_approval(instance):
+                    item["release_target"] = "remote_dify"
             result.append(item)
         return result

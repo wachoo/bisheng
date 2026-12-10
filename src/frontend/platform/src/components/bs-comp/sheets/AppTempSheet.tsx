@@ -16,19 +16,27 @@ import AppAvator from "../cardComponent/avatar";
 interface AppTempSheetProps {
     children: React.ReactNode;
     onSelect: (type: AppType, templateId?: number, driver?: AssistantRuntimeDriver) => void;
+    enableRemoteDify?: boolean;
+}
+
+function DifyIcon() {
+    return <img src={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/icons/dify.png`} className="size-6 shrink-0" alt="" />;
 }
 
 const categories = [
     { value: AppType.FLOW, label: 'workflow', Icon: FlowIcon },
     { value: 'legacy', label: 'assistant', Icon: HelperIcon },
     { value: 'workstation', label: 'assistantV2', Icon: HelperIcon },
+    { value: AppType.REMOTE_DIFY, label: 'bs:remoteDify.typeName', Icon: DifyIcon },
 ] as const;
 
-export default function AppTempSheet({ children, onSelect }: AppTempSheetProps) {
+export default function AppTempSheet({ children, onSelect, enableRemoteDify = false }: AppTempSheetProps) {
     const [open, setOpen] = useState(false)
-    const [category, setCategory] = useState<AppType.FLOW | AssistantRuntimeDriver>(AppType.FLOW);
-    const type = category === AppType.FLOW ? AppType.FLOW : AppType.ASSISTANT;
-    const driver = category === AppType.FLOW ? undefined : category;
+    const [selectedCategory, setCategory] = useState<typeof categories[number]['value']>(AppType.FLOW);
+    const category = !enableRemoteDify && selectedCategory === AppType.REMOTE_DIFY ? AppType.FLOW : selectedCategory;
+    const remoteDify = category === AppType.REMOTE_DIFY;
+    const type = remoteDify ? AppType.REMOTE_DIFY : category === AppType.FLOW ? AppType.FLOW : AppType.ASSISTANT;
+    const driver = category === 'legacy' || category === 'workstation' ? category : undefined;
     const { t } = useTranslation('flow')
     const createDesc = useMemo(() => {
         const descs = {
@@ -38,6 +46,10 @@ export default function AppTempSheet({ children, onSelect }: AppTempSheetProps) 
                     <p>{t('createAppWithNoCode')}</p>
                     <p>{t(driver === 'workstation' ? 'assistantV2UsesTools' : 'assistantCanUseSkillsAndTools')}</p>
                 </>
+            },
+            [AppType.REMOTE_DIFY]: {
+                title: t('bs:remoteDify.createTitle'),
+                desc: <span className="break-normal">{t('bs:remoteDify.urlHint')}</span>
             },
             [AppType.FLOW]: {
                 title: t('customWorkflow'),
@@ -61,7 +73,7 @@ export default function AppTempSheet({ children, onSelect }: AppTempSheetProps) 
         const request = ++generation.current;
         setTemplates([]);
         setKeyword('');
-        if (!open) return;
+        if (!open || remoteDify) return;
         readTempsDatabase(type).then(res => {
             if (request === generation.current) setTemplates(res);
         }).catch(error => {
@@ -69,7 +81,7 @@ export default function AppTempSheet({ children, onSelect }: AppTempSheetProps) 
         });
         const invalidate = () => { ++generation.current; };
         return invalidate;
-    }, [type, open])
+    }, [type, open, remoteDify])
 
     const options = useMemo(() => {
         return templates.filter(el => el.name.toLowerCase().includes(keyword.toLowerCase()))
@@ -84,10 +96,10 @@ export default function AppTempSheet({ children, onSelect }: AppTempSheetProps) 
                 <div className="w-fit p-6">
                     <SheetTitle>{t('appTemplate')}</SheetTitle>
                     <SheetDescription>{t('chooseTemplateOrCreateBlank')}</SheetDescription>
-                    <SearchInput value={keyword} placeholder={t('search')} onChange={(e) => setKeyword(e.target.value)} className={"my-6"} />
+                    <SearchInput disabled={remoteDify} value={keyword} placeholder={t('search')} onChange={(e) => setKeyword(e.target.value)} className={"my-6"} />
                     {/* type */}
                     <div className="mt-4">
-                        {categories.map(({ value, label, Icon }) => (
+                        {categories.filter(({ value }) => enableRemoteDify || value !== AppType.REMOTE_DIFY).map(({ value, label, Icon }) => (
                             <button key={value} type="button" aria-pressed={category === value}
                                 className={`flex w-full items-center gap-2 px-4 py-2 rounded-md cursor-pointer hover:bg-muted-foreground/10 transition-all duration-200 mb-2 ${category === value ? 'bg-muted-foreground/10' : ''}`}
                                 onClick={() => setCategory(value)}>
@@ -124,10 +136,11 @@ export default function AppTempSheet({ children, onSelect }: AppTempSheetProps) 
                         data={null}
                         title={createDesc.title}
                         description={createDesc.desc}
+                        logo={remoteDify ? <DifyIcon /> : undefined}
                         onClick={() => { onSelect(type, undefined, driver); setOpen(false) }}
                     ></CardComponent>
                     {
-                        options.map((flow, i) => (
+                        !remoteDify && options.map((flow, i) => (
                             <CardComponent key={i}
                                 id={i + 1}
                                 data={flow}

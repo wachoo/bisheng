@@ -1,4 +1,68 @@
 {
+  "remoteDify": {
+    "typeName": "外部 Dify アプリ",
+    "createTitle": "外部 Dify アプリを追加",
+    "editTitle": "Dify アプリの設定",
+    "configure": "設定",
+    "name": "アプリ名",
+    "logo": "アプリアイコン",
+    "uploadLogo": "アプリアイコンをアップロード",
+    "uploadingLogo": "アイコンをアップロード中…",
+    "removeLogo": "アイコンを削除",
+    "description": "説明",
+    "draftUrl": "Dify WebApp URL",
+    "urlHint": "公開済み WebApp のリンク、または Dify の埋め込みコードからコピーした URL を貼り付けてください。",
+    "urlExample": "入力例 http://dify.example.com/chat/example-app",
+    "effectiveUrl": "現在の公開 URL",
+    "noEffectiveUrl": "未公開",
+    "nextOpen": "公開再開時",
+    "staged": "公開を再開すると、最後に公開した URL が有効になります。",
+    "create": "追加",
+    "save": "下書きを保存",
+    "publish": "公開",
+    "stop": "公開停止",
+    "resume": "公開再開",
+    "withdraw": "申請を取り下げ",
+    "refresh": "再読み込み",
+    "loadFailed": "Dify アプリを読み込めませんでした。もう一度お試しください。",
+    "approvalTitle": "公開承認",
+    "reviewTitle": "Dify WebApp の URL",
+    "submittedUrl": "申請された URL",
+    "previousUrl": "申請時の有効な URL",
+    "state": {
+      "draft": "下書き",
+      "online": "公開中",
+      "stopped": "公開停止中",
+      "deleted": "削除済み"
+    },
+    "approval": {
+      "pending": "承認待ち",
+      "approved": "承認済み・反映待ち",
+      "executing": "反映中",
+      "executed": "承認済み",
+      "rejected": "却下",
+      "exception": "承認エラー",
+      "withdrawn": "取り下げ済み",
+      "cancelled": "キャンセル済み",
+      "execute_failed": "反映に失敗",
+      "unknown": "不明"
+    },
+    "confirm": {
+      "stop": "「{{name}}」をワークベンチで公開停止しますか？",
+      "resume": "最後に公開した URL で「{{name}}」の公開を再開しますか？",
+      "publish": "「{{name}}」を公開し、利用権限を持つユーザーがワークベンチから開けるようにしますか？",
+      "publishUpdate": "ワークベンチで「{{name}}」の保存済み URL を使用しますか？",
+      "publishStaged": "「{{name}}」の保存済み URL を公開しますか？公開再開時に有効になります。"
+    },
+    "done": {
+      "save": "下書きを保存しました",
+      "publish": "アプリを公開しました",
+      "publishStaged": "公開再開後に公開済みの URL を利用できます。",
+      "stop": "アプリの公開を停止しました",
+      "resume": "アプリの公開を再開しました",
+      "withdraw": "公開申請を取り下げました"
+    }
+  },
   "license": {
     "name": {
       "gateway": "Gateway ライセンス",

@@ -1,4 +1,16 @@
 {
+  "apps": {
+    "remote_dify": {
+      "back": "返回工作台",
+      "retry": "重新加载应用",
+      "loading": "正在打开应用…",
+      "unavailable": "此应用暂不可用。",
+      "stopped": "此应用已下线。",
+      "review_title": "Dify WebApp 地址",
+      "submitted_url": "本次申请地址",
+      "previous_url": "提交时的生效地址"
+    }
+  },
   "com_company_boards": "公司看板",
   "com_company_leadboard": "领导看板",
   "com_company_monitorboard": "监控看板",

@@ -3,6 +3,7 @@
 # hosts below at those Services.
 
 timezone: Asia/Shanghai
+remoteDifyOrigins: ""  # Space-separated HTTP or HTTPS origins with no path.
 
 imagePullSecrets: []
 

@@ -6,6 +6,7 @@ import { formatDateTime, HIDDEN_DETAIL_KEYS } from "./approvalMetadata";
 import { ActionBtn } from "./ApprovalPrimitives";
 import { ApprovalTimeline } from "./ApprovalTimeline";
 import { CurrentAppVisibility } from './CurrentAppVisibility';
+import { RemoteDifyReview } from './RemoteDifyReview';
 
 import type { useApprovalController } from "./useApprovalController";
 interface ExceptionPanelProps {
@@ -91,12 +92,12 @@ export function ExceptionPanel({ controller }: ExceptionPanelProps) {
                           <ActionBtn variant="outline" onClick={() => void handleRetryException(item)}>
                             {t("approvalPage.retryAction")}
                           </ActionBtn>
-                          <ActionBtn
+                          {item.release_target !== "remote_dify" && instanceDetailCache[item.id]?.release_target !== "remote_dify" && <ActionBtn
                             variant="outline"
                             onClick={() => void handleRetryException(item, { action: "mark_manually_completed" })}
                           >
                             {t("approvalPage.markManuallyCompletedAction")}
-                          </ActionBtn>
+                          </ActionBtn>}
                         </>
                       )}
                       {/* approver_empty: assign approvers / skip node */}
@@ -113,12 +114,12 @@ export function ExceptionPanel({ controller }: ExceptionPanelProps) {
                           >
                             {t("approvalPage.assignApproversAction")}
                           </ActionBtn>
-                          <ActionBtn
+                          {item.release_target !== "remote_dify" && instanceDetailCache[item.id]?.release_target !== "remote_dify" && <ActionBtn
                             variant="outline"
                             onClick={() => void handleRetryException(item, { action: "skip_node" })}
                           >
                             {t("approvalPage.skipNodeAction")}
-                          </ActionBtn>
+                          </ActionBtn>}
                         </>
                       )}
                       {/* cancel: open exceptions only */}
@@ -205,6 +206,7 @@ export function ExceptionPanel({ controller }: ExceptionPanelProps) {
                         ) : instanceDetailCache[item.id] ? (
                           <>
                             <ApprovalTimeline detail={instanceDetailCache[item.id]} />
+                            <RemoteDifyReview review={instanceDetailCache[item.id].remote_dify_review} />
                             {instanceDetailCache[item.id].scenario_code === 'app_publish_request' && <CurrentAppVisibility value={instanceDetailCache[item.id].current_visibility} onRefresh={() => void refreshExceptionProgress(item)} />}
                           </>
                         ) : (

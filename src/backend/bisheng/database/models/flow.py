@@ -56,6 +56,7 @@ class FlowType(Enum):
     # the row lives in ``app``, not in ``flow`` (design D8). 35 is the next free
     # value; 5/10/15/20/25/30 are taken.
     HOSTED_APP = 35
+    REMOTE_DIFY = 40
 
 
 class AppEnum(Enum):
@@ -523,7 +524,7 @@ class FlowDao(FlowBase):
     def _app_row_to_dict(one) -> dict:
         """Map one UNION row to the list payload.
 
-        ``app_state`` is attached **only to hosted-application rows**. Workflows
+        ``app_state`` is attached only to registered web applications. Workflows
         and assistants keep the exact payload they had before F054 — a null
         ``app_state`` on every card would be a new field in a response two
         front-ends already parse, for no reader (AC-59).
@@ -539,8 +540,10 @@ class FlowDao(FlowBase):
             "create_time": one[7],
             "update_time": one[8],
         }
-        if one[3] == FlowType.HOSTED_APP.value:
+        if one[3] in (FlowType.HOSTED_APP.value, FlowType.REMOTE_DIFY.value):
             item["app_state"] = one[9]
+        if one[3] == FlowType.REMOTE_DIFY.value:
+            item["app_kind"] = "remote_dify"
         return item
 
     @classmethod
@@ -562,6 +565,8 @@ class FlowDao(FlowBase):
         app_state: str | None = None,
         status_exempt_flow_types: set[int] | None = None,
         app_state_in: set[str] | None = None,
+        enabled_flow_types: set[int] | None = None,
+        remote_app_tenant_id: int | None = None,
     ) -> tuple[list[dict], bool]:
         """List flow-based apps, assistants and hosted applications (F027 cursor-paginated).
 
@@ -591,7 +596,9 @@ class FlowDao(FlowBase):
             ``(data, has_more)`` — the list of app dicts and whether a
             further page exists. The legacy ``(data, total)`` shape is gone.
         """
-        sub_query = cls._build_apps_subquery(app_state_in=app_state_in)
+        sub_query = cls._build_apps_subquery(
+            app_state_in=app_state_in, remote_app_tenant_id=remote_app_tenant_id
+        )
 
         statement = select(
             sub_query.c.id,
@@ -605,6 +612,8 @@ class FlowDao(FlowBase):
             sub_query.c.update_time,
             sub_query.c.app_state,
         )
+        if enabled_flow_types is not None:
+            statement = statement.where(sub_query.c.flow_type.in_(sorted(enabled_flow_types)))
         used_rank = None
         sort_time = None
         if ranking_user_id is not None:
@@ -728,7 +737,9 @@ class FlowDao(FlowBase):
         return clause
 
     @classmethod
-    def _build_apps_subquery(cls, *, app_state_in: set[str] | None = None):
+    def _build_apps_subquery(
+        cls, *, app_state_in: set[str] | None = None, remote_app_tenant_id: int | None = None
+    ):
         """Build the workflow+assistant+hosted-app ``UNION ALL`` subquery with tenant isolation.
 
         The ``do_orm_execute`` auto-filter (see ``core/database/tenant_filter.py``)
@@ -743,7 +754,7 @@ class FlowDao(FlowBase):
         no auto-filter behind this to catch it (design K5 ③).
 
         The third leg (F054 design D8) projects the ``app`` table onto the same
-        column set: ``flow_type`` becomes the constant 35, ``user_id`` becomes
+        column set: ``flow_type`` is 35 for hosted and 40 for remote Dify, ``user_id`` becomes
         the owner, and ``status`` is folded to 2 (online) / 1 (everything else)
         so the existing on/off switch and ``status`` filter keep working
         unchanged. The five real application states ride a **tenth column**,
@@ -781,7 +792,7 @@ class FlowDao(FlowBase):
             App.id,
             App.name,
             App.description,
-            FlowType.HOSTED_APP.value,
+            case((App.app_kind == "remote_dify", FlowType.REMOTE_DIFY.value), else_=FlowType.HOSTED_APP.value),
             App.logo,
             App.owner_user_id,
             case((App.state == APP_STATE_ONLINE, FlowStatus.ONLINE.value), else_=FlowStatus.OFFLINE.value),
@@ -796,6 +807,9 @@ class FlowDao(FlowBase):
             # here it also keeps drafts out of the row set entirely, which is
             # why "not visible even to the owner" needs no permission code.
             app_select = app_select.where(col(App.state).in_(sorted(app_state_in)))
+            app_select = app_select.where(or_(App.app_kind != "remote_dify", App.state == APP_STATE_ONLINE))
+        if remote_app_tenant_id is not None:
+            app_select = app_select.where(or_(App.app_kind != "remote_dify", App.tenant_id == remote_app_tenant_id))
 
         flow_clause = build_tenant_filter_clause(Flow.tenant_id)
         if flow_clause is not None:

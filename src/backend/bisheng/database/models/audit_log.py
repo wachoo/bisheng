@@ -541,6 +541,8 @@ class AuditLogDao(AuditLogBase):
         ip_address: str | None = None,
         operator_name: str | None = None,
         object_name: str | None = None,
+        *,
+        session=None,
     ) -> AuditLog:
         """Structured audit_log insert (v2.5.1 schema).
 
@@ -593,6 +595,10 @@ class AuditLogDao(AuditLogBase):
             ip_address=ip_address,
             object_name=object_name,
         )
+        if session is not None:
+            session.add(entry)
+            await session.flush()
+            return entry
         with bypass_tenant_filter():
             async with get_async_db_session() as session:
                 session.add(entry)

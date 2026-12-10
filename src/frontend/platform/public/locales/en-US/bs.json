@@ -1,4 +1,68 @@
 {
+  "remoteDify": {
+    "typeName": "Remote Dify app",
+    "createTitle": "Add a remote Dify app",
+    "editTitle": "Configure Dify app",
+    "configure": "Configure",
+    "name": "App name",
+    "logo": "App icon",
+    "uploadLogo": "Upload app icon",
+    "uploadingLogo": "Uploading icon…",
+    "removeLogo": "Remove icon",
+    "description": "Description",
+    "draftUrl": "Dify WebApp URL",
+    "urlHint": "Paste the link to a published WebApp or copy its URL from the Dify embed code.",
+    "urlExample": "For example, http://dify.example.com/chat/example-app",
+    "effectiveUrl": "Current release URL",
+    "noEffectiveUrl": "No release yet",
+    "nextOpen": "Next time the app comes online",
+    "staged": "The latest published URL will take effect when you bring the app online.",
+    "create": "Add app",
+    "save": "Save draft",
+    "publish": "Publish",
+    "stop": "Take offline",
+    "resume": "Bring online",
+    "withdraw": "Withdraw request",
+    "refresh": "Reload",
+    "loadFailed": "Could not load the Dify app. Try again.",
+    "approvalTitle": "Release approval",
+    "reviewTitle": "Dify WebApp URLs",
+    "submittedUrl": "Submitted URL",
+    "previousUrl": "URL in use at submission",
+    "state": {
+      "draft": "Draft",
+      "online": "Online",
+      "stopped": "Offline",
+      "deleted": "Deleted"
+    },
+    "approval": {
+      "pending": "Awaiting approval",
+      "approved": "Approved, awaiting activation",
+      "executing": "Activating",
+      "executed": "Approved",
+      "rejected": "Rejected",
+      "exception": "Approval needs attention",
+      "withdrawn": "Withdrawn",
+      "cancelled": "Canceled",
+      "execute_failed": "Activation failed",
+      "unknown": "Unknown"
+    },
+    "confirm": {
+      "stop": "Take {{name}} offline in the workbench?",
+      "resume": "Bring {{name}} online using its latest published URL?",
+      "publish": "Publish {{name}} so people with access can open it from the workbench?",
+      "publishUpdate": "Switch {{name}} to its saved URL in the workbench?",
+      "publishStaged": "Publish the saved URL for {{name}}? It will take effect when you bring the app online."
+    },
+    "done": {
+      "save": "Draft saved",
+      "publish": "App published",
+      "publishStaged": "The published URL will be available when you bring the app back online.",
+      "stop": "App taken offline",
+      "resume": "App brought online",
+      "withdraw": "Release request withdrawn"
+    }
+  },
   "license": {
     "name": {
       "gateway": "Gateway license",

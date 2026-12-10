@@ -1,4 +1,16 @@
 {
+  "apps": {
+    "remote_dify": {
+      "back": "ワークベンチへ戻る",
+      "retry": "アプリを再読み込み",
+      "loading": "アプリを開いています…",
+      "unavailable": "このアプリは利用できません。",
+      "stopped": "このアプリは公開停止中です。",
+      "review_title": "Dify WebApp の URL",
+      "submitted_url": "申請された URL",
+      "previous_url": "申請時の有効な URL"
+    }
+  },
   "com_company_boards": "会社ダッシュボード",
   "com_company_leadboard": "経営看板",
   "com_company_monitorboard": "運用監視",

@@ -14,6 +14,7 @@ router = APIRouter(tags=["Chat"])
 chat_manager = ChatManager()
 
 
+@router.get("/workbench/apps/online")
 @router.get("/chat/online")
 async def get_online_chat(
     *,

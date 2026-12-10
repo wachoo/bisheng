@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from bisheng.common.errcode.http_error import NotFoundError
-from bisheng.company_board.domain.repositories.catalog import load_catalog
+from bisheng.company_board.domain.repositories.catalog import EXTERNAL_EXECUTION_OBSERVATION, load_catalog
 from bisheng.company_board.domain.repositories.feedback import feedback_snapshot
 from bisheng.company_board.domain.repositories.ledger import list_ledger, release_departments
 from bisheng.company_board.domain.repositories.monitoring import monthly_terminals, own_excerpts, run_receipt
@@ -70,11 +70,11 @@ def monthly_scope(assets, records, ownership, cutoff, topic, scene, department, 
 
 
 def add_terminal_stats(scoped, known, events):
-    assets = {row["id"]: row for row in scoped}
+    assets = {row["id"]: row for row in scoped if row.get("execution_observation") != EXTERNAL_EXECUTION_OBSERVATION}
     observed = {asset_key(kind, ident) for kind, ident in known}
     days = defaultdict(lambda: {"success": 0, "failed": 0})
     for row in scoped:
-        row.update(monitored=row["id"] in observed, success=0, failed=0, last=None)
+        row.update(monitored=row["id"] in assets and row["id"] in observed, success=0, failed=0, last=None)
     for kind, ident, status, day, count, last in events:
         row = assets.get(asset_key(kind, ident))
         if row is not None:

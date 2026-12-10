@@ -11,6 +11,7 @@ from bisheng.common.errcode.app_factory import AppNotFoundError
 from bisheng.common.errcode.app_publish import AppPreviewForbiddenError
 from bisheng.common.errcode.permission import PermissionDeniedError
 from bisheng.core.context.tenant import management_tenant_scope, tenant_execution_scope
+from bisheng.database.models.app import APP_KIND_HOSTED
 from bisheng.open_api.application.runtime_authorization import without_open_api_identity
 from bisheng.open_api.application.runtime_credentials import preview_credential_is_live
 from bisheng.permission.application.identity import reset_current_permission_actor, set_current_permission_actor
@@ -44,7 +45,8 @@ class CapabilityAccessContext:
 
 
 async def load_app(app_id):
-    return await PreviewRuntimeRepository.read_application(app_id)
+    app = await PreviewRuntimeRepository.read_application(app_id)
+    return app if app is not None and getattr(app, "app_kind", APP_KIND_HOSTED) == APP_KIND_HOSTED else None
 
 
 async def qualify(app_id, version_id, *, actor, purpose):

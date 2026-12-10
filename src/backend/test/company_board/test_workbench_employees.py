@@ -188,6 +188,49 @@ async def test_active_task_stream_passes_outputs_through_and_saves_its_measureme
         )
 
 
+async def test_repeated_task_segments_project_each_skill_once_for_the_board(employee_db, monkeypatch, tmp_path):
+    from bisheng.company_board.domain.repositories import subjects
+    from bisheng.linsight.domain.services.workspace_backend import WorkspaceBackend
+
+    monkeypatch.setattr(observation.MessageSessionDao, "async_get_one", AsyncMock(return_value=conversation(11)))
+    monkeypatch.setattr(subjects, "get_async_db_session", employee_db)
+    backend = WorkspaceBackend(svid="task", minio=SimpleNamespace(bucket="bisheng"), file_dir=str(tmp_path))
+    # Old session snapshots did not store tenant_id.
+    backend.skill_snapshot = [
+        {"name": "html-report", "skill_id": 5, "owner_user_id": 0},
+        {"name": "personal-report", "skill_id": 7, "owner_user_id": 11, "tenant_id": 1},
+    ]
+    monkeypatch.setattr(backend, "_skill_enabled_sync", lambda skill_id: True)
+    backend._cache_write("skills/html-report/SKILL.md", b"Instructions")
+    backend._cache_write("skills/html-report/examples.md", b"Examples")
+    backend._cache_write("skills/personal-report/SKILL.md", b"Private instructions")
+
+    class Agent:
+        async def astream(self, *, config):
+            assert backend.read("/skills/html-report/examples.md").file_data
+            assert backend.read("/skills/html-report/SKILL.md").file_data
+            assert backend.read("/skills/personal-report/SKILL.md").file_data
+            yield "done"
+
+    version = SimpleNamespace(tenant_id=1, id="skill-task", session_id="personal", user_id=11, api_meta=None)
+    with tenant_execution_scope(1):
+        for _ in range(2):
+            assert [x async for x in observation.task_stream(Agent(), version, config={})] == ["done"]
+
+    async with employee_db() as db:
+        rows = (await db.exec(select(BoardRuntimeEvent).where(BoardRuntimeEvent.kind == "skill"))).all()
+        assert sorted((row.asset_id, row.status, row.department_id) for row in rows) == [
+            ("5", "entered", 2),
+            ("7", "entered", 2),
+        ]
+        assert {row.run_id for row in rows} == {observation.run_key(1, "task", version.id)}
+    record = rows[0]
+    start = record.occurred_at - timedelta(hours=1)
+    end = record.occurred_at + timedelta(hours=1)
+    usage = await subjects.asset_activity(1, "skill:7", start, end, "", False, "", "", 1)
+    assert usage["known"] and usage["series"][0]["entered"] == 1
+
+
 async def test_completed_task_followup_has_its_own_hours_and_one_shared_rating(employee_db, monkeypatch):
     monkeypatch.setattr(observation.MessageSessionDao, "async_get_one", AsyncMock(return_value=conversation(11)))
     ticks = iter([0, 7, 50, 55, 340, 348])
@@ -240,9 +283,13 @@ async def test_completed_task_followup_has_its_own_hours_and_one_shared_rating(e
 
 
 async def test_preparation_failure_and_followup_files_keep_accepted_round_identity(employee_db, monkeypatch):
+    from bisheng.company_board.domain.services.deliveries import (
+        SessionDelivery,
+        file_event_id,
+        record_session_deliveries,
+    )
     from bisheng.linsight.domain import task_exec as te
     from bisheng.linsight.worker import encode_queue_item, parse_queue_item
-    from bisheng.company_board.domain.services.deliveries import SessionDelivery, file_event_id, record_session_deliveries
 
     version = SimpleNamespace(
         id="multi-round", tenant_id=1, user_id=11, session_id="chat", status="completed", api_meta=None

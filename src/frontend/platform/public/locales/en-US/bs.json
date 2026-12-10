@@ -342,7 +342,8 @@
     }
   },
   "menu": {
-    "companyBoardRoleScope": "Company-wide roles may receive leadership, register and feedback permissions. Department roles may receive monitoring access.",
+    "companyBoardRoleScope": "Enabling the leadership dashboard lets members with this role view company-wide summaries. Register and feedback permissions require an all-departments role.",
+    "companyBoardDepartmentAdminHint": "Department administrators can enable the monitoring dashboard. Company administrators grant access to the leadership dashboard.",
     "companyBoards": "Company dashboards",
     "companyLeadboard": "Leadership",
     "companyMonitorboard": "Monitoring",
@@ -1694,6 +1695,7 @@
     "configFormatError": "Configuration format error, please check JSON format",
     "exampleGaode": "AMap",
     "toolNameCannotBeEmpty": "Tool name cannot be empty",
+    "assetDepartmentTool": "Select a tool to assign a department",
     "schemaCannotBeEmpty": "Schema cannot be empty",
     "apiKeyCannotBeEmpty": "API Key cannot be empty",
     "apiKeyMaxLengthExceeded": "API Key cannot exceed 1000 characters",
@@ -3128,6 +3130,9 @@
       "giteeRateLimit": "Gitee rate limit exceeded, please retry later"
     },
     "catalogHint": "Saved skills are available within organization permissions. Users choose per task; disabled skills stay unavailable.",
+    "personalDepartmentSettings": "Personal Skill Departments",
+    "searchPersonalSkill": "Search personal skills",
+    "personalDepartmentEmpty": "No personal skills yet",
     "autoEnabledTip": "When on, the skill is hidden from users and loaded in every chat",
     "autoEnabledNeedsEnable": "Enable the skill first",
     "autoEnabledOnToast": "Set to always on and hidden from users",

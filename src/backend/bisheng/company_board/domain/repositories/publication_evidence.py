@@ -8,7 +8,7 @@ from bisheng.company_board.domain.models.supplement import BoardSupplement as Su
 from bisheng.database.models.audit_log import AuditLog
 
 
-def first_registrations(tenant):
+def first_registrations(tenant, *, asset_keys=None):
     revisions = (
         select(Ledger.id, func.max(Ledger.revision).label("revision"))
         .where(Ledger.tenant_id == tenant, Ledger.kind == "release")
@@ -28,8 +28,10 @@ def first_registrations(tenant):
         )
         .join(revisions, and_(Ledger.id == revisions.c.id, Ledger.revision == revisions.c.revision))
         .where(Ledger.tenant_id == tenant, Ledger.effective_date.is_not(None), Ledger.asset_key.is_not(None))
-        .subquery()
     )
+    if asset_keys is not None:
+        ranked = ranked.where(Ledger.asset_key.in_(asset_keys))
+    ranked = ranked.subquery()
     return select(ranked).where(ranked.c.n == 1).cte("first_registration")
 
 

@@ -67,7 +67,7 @@ export default function Directory({
     (a) =>
       (filter === "all" || filter === a.kind ||
         (a.department_id != null && owners.has(a.department_id) && filter === "department:" + a.department_id)) &&
-      [a.name, a.department_id == null ? "" : owners.get(a.department_id),
+      [a.name, a.department_name, a.department_id == null ? "" : owners.get(a.department_id),
         a.id, a.kind === "knowledge" ? a.knowledge_category_name : profiles.get(a.id)]
         .join(" ")
         .toLowerCase()
@@ -95,13 +95,15 @@ export default function Directory({
         ].map(t)}
         rows={entries.map(({ a, uses, metric }, i) => {
           if (!i || uses !== entries[i - 1].uses) rank = i + 1;
+          const reportDepartment = a.department_id == null ? undefined : owners.get(a.department_id);
+          const owningDepartment = a.department_name ?? reportDepartment;
           return [
             ...(showRanking ? [uses === null ? "—" : rank] : []),
             <Link to={"asset:" + a.id} open={open} title={a.name} />,
             t(kindNames[a.kind]),
-            a.department_id != null ? (
-              <Link to={"department:" + a.department_id + "?view=published"} open={open} title={owners.get(a.department_id) || "—"} />
-            ) : "—",
+            reportDepartment && owningDepartment === reportDepartment
+              ? <Link to={"department:" + a.department_id + "?view=published"} open={open} title={reportDepartment} />
+              : owningDepartment ?? "—",
             dates.get(a.id) || "—",
             ...(showRanking ? [fmt(uses), <span title={fmt(metric.ratings) + " " + t("条回复")}>{pct(metric.rating)}</span>] : []),
           ];

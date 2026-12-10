@@ -13,6 +13,7 @@ import {
 import { managementRequestScope } from '@/controllers/managementScope';
 import { showApiError } from '@/controllers/request';
 import { uploadFileWithProgress } from '@/modals/UploadModal/upload';
+import { AssetDepartmentSetting } from '@/pages/CompanyBoards/AssetDepartment';
 import { AppNumType } from '@/types/app';
 
 interface RemoteDifyDialogProps {
@@ -212,6 +213,7 @@ export function RemoteDifyDialog({ appId, canPublish, onClose, onChange }: Remot
                   onChange={(event) => setDraft({ ...draft, webapp_url: event.target.value })} />
               </label>
             </fieldset>
+            {appId && detail && <AssetDepartmentSetting assetId={`app:${appId}`} assetName={detail.name} />}
             {detail && (
               <dl className="grid gap-2 text-body-sm">
                 <div className="grid gap-1">

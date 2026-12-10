@@ -150,7 +150,7 @@
   "laborEfficiency": "折算创效",
   "currencyYuan": "元",
   "observedUsageTotal": "已观测使用合计",
-  "skillUsageScope": "Skill 次数按 Web 助手实际读取技能说明的轮次统计，包含已有加载记录。灵思任务中的使用尚未采集。",
+  "skillUsageScope": "每轮成功读取同一个 Skill 的说明，计为 1 次。",
   "搜索数字员工或部门": "搜索数字员工或部门",
   "搜索资产或部门": "搜索资产或部门",
   "所属专题": "所属专题",

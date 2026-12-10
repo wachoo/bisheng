@@ -1,5 +1,6 @@
 // @ts-strict-ignore
 import { AssetContextFields, type AssetContextHandle } from "@/pages/CompanyBoards/AssetContextFields";
+import { AssetDepartmentSetting } from "@/pages/CompanyBoards/AssetDepartment";
 import { Button, Input, Textarea } from '@bisheng/ui';
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
 
@@ -305,6 +306,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps>(
                             <Textarea id="desc" name="desc" placeholder={isEditMode ? undefined : appType === AppType.ASSISTANT ? assistantRoleExample() : t('enterWorkflowDescription')} maxLength={1000} value={formData.desc} onChange={handleChange} readOnly={detailsReadOnly || loading} textareaClassName={"mt-3 min-h-32 pt-3"} showCount />
                         </div>
                         <AssetContextFields ref={assetContext} assetKey={isEditMode ? appType + ":" + appId : undefined} />
+                        {isEditMode && appId && <AssetDepartmentSetting assetId={appType + ":" + appId} assetName={initial.name} />}
                     </div>
                     {/* Workflow Security Review */}
                     <div className={isEditMode ? '' : 'hidden'}>

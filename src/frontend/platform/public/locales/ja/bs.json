@@ -341,7 +341,8 @@
     }
   },
   "menu": {
-    "companyBoardRoleScope": "経営看板、台帳、フィードバック対応は会社全体のロールに付与します。部門ロールには運用監視を付与できます。",
+    "companyBoardRoleScope": "経営看板を有効にすると、このロールを持つユーザーは会社全体の集計を閲覧できます。台帳入力とフィードバック対応には全部門のロールが必要です。",
+    "companyBoardDepartmentAdminHint": "部門管理者は運用監視を設定できます。経営看板の閲覧権限は会社管理者が付与します。",
     "companyBoards": "会社ダッシュボード",
     "companyLeadboard": "経営看板",
     "companyMonitorboard": "運用監視",
@@ -1677,6 +1678,7 @@
     "configFormatError": "設定フォーマットエラー。JSON形式が正しいか確認してください",
     "exampleGaode": "高徳地図",
     "toolNameCannotBeEmpty": "ツール名は空にできません",
+    "assetDepartmentTool": "所属部門を設定するツールを選択",
     "schemaCannotBeEmpty": "schema は空にできません",
     "apiKeyCannotBeEmpty": "API Key は空にできません",
     "apiKeyMaxLengthExceeded": "API Key は 1000 文字を超えてはいけません",
@@ -3073,6 +3075,9 @@
       "giteeRateLimit": "Gitee のレート制限に達しました。しばらくしてから再試行してください"
     },
     "catalogHint": "保存したスキルは企業権限に従って提供され、タスクごとに選択します。無効化すると提供を停止します。",
+    "personalDepartmentSettings": "個人スキルの所属部門",
+    "searchPersonalSkill": "個人スキル名を検索",
+    "personalDepartmentEmpty": "個人スキルはありません",
     "autoEnabledTip": "オンにするとユーザーには表示されず、毎回の会話で読み込まれます",
     "autoEnabledNeedsEnable": "先にスキルを有効にしてください",
     "autoEnabledOnToast": "常時有効に設定し、ユーザーには表示しません",

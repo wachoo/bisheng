@@ -14,6 +14,7 @@
  * the platform interceptor navigate the whole SPA to `/403`.
  */
 import { EditableAssetContext } from "@/pages/CompanyBoards/AssetContextFields"
+import { AssetDepartmentSetting } from "@/pages/CompanyBoards/AssetDepartment"
 import { appActionState } from "./appActions"
 import { AppSecretSettings } from "./publish/AppSecretSettings"
 import { LoadingIcon } from "@/components/bs-icons/loading"
@@ -157,6 +158,7 @@ export function HostedAppDetail() {
                   )}
                   {actions.edit && <AppSecretSettings appId={app.app_id} canManage={actions.edit} canRebuild={actions.rebuild} />}
                   {actions.edit && <EditableAssetContext kind="app" id={app.app_id} />}
+                  {actions.edit && <AssetDepartmentSetting assetId={`app:${app.app_id}`} assetName={app.name} />}
                   {actions.managePermission && <VisibilityScopeSection app={app} />}
                 </div>
               </Panel>

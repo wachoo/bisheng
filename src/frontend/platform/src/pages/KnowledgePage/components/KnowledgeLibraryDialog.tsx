@@ -1,4 +1,5 @@
 import { AssetContextFields, type AssetContextHandle } from "@/pages/CompanyBoards/AssetContextFields";
+import { AssetDepartmentSetting } from "@/pages/CompanyBoards/AssetDepartment";
 import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
 import { Button, notification, toast } from "@bisheng/ui";
 import {
@@ -502,6 +503,7 @@ function EditSpaceForm({
             disabled={busy}
           />
           <AssetContextFields knowledge ref={assetContext} assetKey={"knowledge:" + spaceId} managementTenantId={scope.managementTenantId} disabled={busy} />
+          <AssetDepartmentSetting assetId={`knowledge:${spaceId}`} assetName={read.value.name} enabled={!busy} />
         </>
       ) : read.isError ? (
         <div role="alert">

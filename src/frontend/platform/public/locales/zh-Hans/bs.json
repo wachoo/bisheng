@@ -342,7 +342,8 @@
     }
   },
   "menu": {
-    "companyBoardRoleScope": "公司级角色可分配领导看板、台账及反馈处置权限。部门角色可分配监控汇总权限。",
+    "companyBoardRoleScope": "开启领导看板后，持有此角色的用户可查看公司级汇总。台账填报和反馈处置需使用全部部门角色。",
+    "companyBoardDepartmentAdminHint": "部门管理员可配置监控看板。领导看板由公司管理员授权。",
     "companyBoards": "公司看板",
     "companyLeadboard": "领导看板",
     "companyMonitorboard": "监控",
@@ -1677,6 +1678,7 @@
     "configFormatError": "配置格式错误，请检查JSON格式是否正确",
     "exampleGaode": "高德地图",
     "toolNameCannotBeEmpty": "工具名称不能为空",
+    "assetDepartmentTool": "选择要设置所属部门的工具",
     "schemaCannotBeEmpty": "schema不能为空",
     "apiKeyCannotBeEmpty": "API Key不可为空",
     "apiKeyMaxLengthExceeded": "API Key不可大于1000字符",
@@ -3073,6 +3075,9 @@
       "giteeRateLimit": "Gitee 访问已达速率限制，请稍后再试"
     },
     "catalogHint": "技能保存后按企业权限提供，用户在前台按任务选择。停用后停止提供。",
+    "personalDepartmentSettings": "个人技能所属部门",
+    "searchPersonalSkill": "搜索个人技能名称",
+    "personalDepartmentEmpty": "暂无个人技能",
     "autoEnabledTip": "开启后不在用户端展示，每次对话自动加载",
     "autoEnabledNeedsEnable": "启用技能后才能设置",
     "autoEnabledOnToast": "已设为自动启用，用户端不再展示",

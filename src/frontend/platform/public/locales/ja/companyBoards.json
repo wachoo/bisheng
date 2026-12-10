@@ -1,4 +1,16 @@
 {
+  "assetDepartments": {
+    "field": "所属部門",
+    "skillContent": "Skill の内容",
+    "skillDescription": "説明",
+    "unassigned": "所属部門が未設定",
+    "editAsset": "{{name}} の所属部門を編集",
+    "automatic": "自動割り当てを使用",
+    "automaticCurrent": "自動割り当て（{{department}}）",
+    "save": "所属部門を保存",
+    "saved": "所属部門を保存しました",
+    "search": "検索"
+  },
   "range": {
     "launched": "稼働済み",
     "healthDefinition": "集計期間の実行成功率に応じて分類します。",

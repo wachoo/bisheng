@@ -1,4 +1,16 @@
 {
+  "assetDepartments": {
+    "field": "Owning department",
+    "skillContent": "Skill details",
+    "skillDescription": "Description",
+    "unassigned": "Unassigned department",
+    "editAsset": "Edit the owning department of {{name}}",
+    "automatic": "Use automatic assignment",
+    "automaticCurrent": "Automatic ({{department}})",
+    "save": "Save owning department",
+    "saved": "Owning department saved",
+    "search": "Search"
+  },
   "range": {
     "launched": "Launched",
     "healthDefinition": "Health is based on the run success rate in the reporting range.",

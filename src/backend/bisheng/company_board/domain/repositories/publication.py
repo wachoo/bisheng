@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from bisheng.company_board.domain.models.ledger import BoardLedger
 from bisheng.company_board.domain.models.supplement import BoardSupplement
+from bisheng.company_board.domain.repositories.catalog import personal_skill_name
 from bisheng.core.database.dialect_helpers import json_object_field_equals
 from bisheng.database.models.app import APP_STATE_ONLINE, App
 from bisheng.database.models.assistant import Assistant, AssistantStatus
@@ -23,7 +24,7 @@ from bisheng.linsight.domain.models.linsight_skill import LinsightSkill
 from bisheng.tool.domain.models.gpts_tools import GptsTools, GptsToolsType
 
 
-def record_first(connection, tenant, key, name, owner, day):
+def record_first(connection, tenant, key, name, owner, day, *, personal=False):
     ledger = BoardLedger.__table__
     latest = (
         select(ledger.c.id, func.max(ledger.c.revision).label("rev"))
@@ -78,7 +79,7 @@ def record_first(connection, tenant, key, name, owner, day):
             department_id=department,
             asset_key=key,
             effective_date=day,
-            operator_id=owner or 0,
+            operator_id=0 if personal else owner or 0,
         )
     )
 
@@ -155,7 +156,9 @@ def visible_entry(connection, row):
         and row.auth_type == AuthTypeEnum.PUBLIC
     ):
         return row.name, row.user_id
-    if isinstance(row, LinsightSkill) and row.owner_user_id == 0 and row.enabled:
+    if isinstance(row, LinsightSkill) and row.enabled:
+        if row.owner_user_id:
+            return personal_skill_name(row.id), row.owner_user_id
         return row.display_name or row.name, row.created_by
     if isinstance(row, GptsTools) and not row.is_delete:
         active = connection.execute(
@@ -203,7 +206,15 @@ def capture_visibility(connection, row, *, created=False):
         # If the ledger is unavailable, a later successful retry retains the
         # actual first date. Do not infer a historical department from a new owner.
         with reporting_savepoint(connection, key):
-            record_first(connection, row.tenant_id, key, name, owner if first_day == today else None, first_day)
+            record_first(
+                connection,
+                row.tenant_id,
+                key,
+                name,
+                owner if first_day == today else None,
+                first_day,
+                personal=isinstance(row, LinsightSkill) and bool(row.owner_user_id),
+            )
 
 
 def inserted(mapper, connection, row):
@@ -253,6 +264,12 @@ def after_catalog_update(state):
                 query = select(Knowledge).where(Knowledge.id == marker[1])
             elif marker[0] == "app":
                 query = select(App).where(App.id == marker[1])
+            elif marker[0] == "personal-skill":
+                query = select(LinsightSkill).where(
+                    LinsightSkill.tenant_id == marker[1],
+                    LinsightSkill.id == marker[2],
+                    LinsightSkill.owner_user_id == marker[3],
+                )
             else:
                 query = select(LinsightSkill).where(
                     LinsightSkill.tenant_id == marker[1],

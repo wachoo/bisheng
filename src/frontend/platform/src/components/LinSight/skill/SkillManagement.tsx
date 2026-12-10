@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { SkillDetailSheet } from "./SkillDetailSheet";
 import { SkillFormDrawer } from "./SkillFormDrawer";
 import { SkillUploadDialog } from "./SkillUploadDialog";
+import { PersonalSkillDepartmentSettings } from "./PersonalSkillDepartmentSettings";
 
 const PAGE_SIZE = 10;
 
@@ -191,6 +192,7 @@ export function SkillManagement({ scopeVersion = 0, entryAction }: SkillManageme
           }}
         />
         <SkillAuthoringActions onUpload={() => setUploadOpen(true)} onCreate={handleCreate} />
+        <PersonalSkillDepartmentSettings />
       </div>
       <div className="border rounded-md">
         {/* table-fixed: honor column widths so the description truncates instead of

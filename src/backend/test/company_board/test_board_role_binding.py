@@ -11,7 +11,8 @@ from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode.company_board import BoardLedgerInvalidError
 from bisheng.common.errcode.department import DepartmentInvalidRolesError
 from bisheng.company_board.domain.schemas.ledger import LedgerInput
-from bisheng.company_board.domain.services.boards import record_entry
+from bisheng.company_board.domain.services.asset_departments import can_assign_asset_department
+from bisheng.company_board.domain.services.boards import board_access, record_entry
 from bisheng.database.models.role import Role
 from bisheng.database.models.role_access import AccessType, RoleAccess
 from bisheng.department.domain.schemas.department_schema import DepartmentMemberEditApply
@@ -35,6 +36,7 @@ class BoardRoleBindingTest(unittest.IsolatedAsyncioTestCase):
             async with AsyncSession(self.engine, expire_on_commit=False) as db:
                 yield db
 
+        self.session = session
         async with session() as db:
             db.add_all(
                 [
@@ -61,6 +63,32 @@ class BoardRoleBindingTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.stack.close()
         await self.engine.dispose()
+
+    async def test_member_with_department_scoped_leadership_role_can_view_board(self):
+        from bisheng.role.application.effective_roles import EffectiveRoles
+        from bisheng.role.domain.repositories.effective_role_repository import EffectiveRoleRepository
+
+        leader = Role(id=22, role_type="tenant", tenant_id=1, role_name="dept lead", department_id=10)
+        async with self.session() as db:
+            db.add(leader)
+            db.add(RoleAccess(role_id=22, type=AccessType.WEB_MENU.value, third_id="company_leadboard"))
+            await db.commit()
+        with patch("bisheng.role.domain.repositories.effective_role_repository.get_async_db_session", self.session):
+            menus = await EffectiveRoleRepository.menu([leader])
+        policy = EffectiveRoles(8, 1, (22,), (leader,), menus, False)
+        with (
+            patch("bisheng.user.domain.models.user.UserDao.aget_user", AsyncMock(return_value=self.user)),
+            patch("bisheng.role.application.effective_roles.load_effective_roles", AsyncMock(return_value=policy)),
+            patch.object(UserPayload, "is_home_tenant_admin", AsyncMock(return_value=False)),
+            patch(
+                "bisheng.user.domain.services.auth.UserMenuAccessService.list_effective_menu_grants",
+                AsyncMock(return_value=[]),
+            ),
+        ):
+            self.assertEqual(
+                await board_access(self.user), {"lead": True, "monitor": False, "manage": False, "resolve": False}
+            )
+            self.assertFalse(can_assign_asset_department(self.user))
 
     async def test_catalog_and_default_replacement(self):
         service = dep.DepartmentService

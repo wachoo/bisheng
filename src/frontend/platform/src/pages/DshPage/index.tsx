@@ -13,6 +13,7 @@ import { DshContentSafetySettings } from "@/pages/SystemPage/dsh/DshContentSafet
 import { ModelAuditTenantSelect } from "@/pages/SystemPage/dsh/ModelAuditTenantSelect";
 import { displayTenantName } from "@/utils/tenantDisplayName";
 import { PluginMarketPage } from "@/pages/BuildPage/dsh/PluginMarketPage";
+import { ClientDownloadAdmin } from "./client-download/ClientDownloadAdmin";
 import { DSH_SECTIONS, resolveDshSection, type DshSection } from "./sections";
 
 const SECTION_ICONS: Record<DshSection, ReactNode> = {
@@ -23,6 +24,7 @@ const SECTION_ICONS: Record<DshSection, ReactNode> = {
   "content-safety": <ShieldAlert aria-hidden="true" />,
   operations: <Outlined.History aria-hidden="true" />,
   access: <Outlined.DeviceDesktopExchange aria-hidden="true" />,
+  "client-download": <Outlined.Download aria-hidden="true" />,
   plugins: <Plug aria-hidden="true" />,
 };
 
@@ -36,8 +38,13 @@ export function DshPage() {
   const [marketToolbarTarget, setMarketToolbarTarget] = useState<HTMLDivElement | null>(null);
   const canManageDsh = user?.role === "admin" || !!user?.is_global_super || !!user?.is_child_admin;
   const canManageSafety = canManageDsh && appConfig.isPro === true;
+  // Installers are deployment-wide, so only a global administrator may open the tab.
+  const canManageClientDownload = user?.role === "admin" || user?.is_global_super === true;
   const sections = DSH_SECTIONS.filter(({ value }) =>
-    config?.enabled === false ? value === "access" : value !== "content-safety" || canManageSafety,
+    config?.enabled === false
+      ? value === "access"
+      : (value !== "content-safety" || canManageSafety) &&
+        (value !== "client-download" || canManageClientDownload),
   );
   const section = resolveDshSection(
     location.search,
@@ -99,6 +106,14 @@ export function DshPage() {
           {section !== "content-safety" &&
             (section === "plugins" ? (
               <PluginMarketPage toolbarTarget={marketToolbarTarget} />
+            ) : section === "client-download" ? (
+              !config ? (
+                <p role={failed ? "alert" : "status"}>{t(failed ? "dsh.unavailable" : "dsh.loading")}</p>
+              ) : !config.management_enabled ? (
+                <p>{t("dsh.managementUnavailable")}</p>
+              ) : (
+                <ClientDownloadAdmin />
+              )
             ) : (
               <DshManagement section={section} />
             ))}

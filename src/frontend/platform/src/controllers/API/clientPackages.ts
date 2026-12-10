@@ -1,0 +1,46 @@
+import request from "@/controllers/request";
+
+export type ClientPackagePlatform = "windows" | "macos";
+
+export interface ClientPackagePublic {
+    id: string;
+    platform: ClientPackagePlatform;
+    version: string;
+    file_name: string;
+    size: number;
+    published_at: string | null;
+    download_url: string | null;
+}
+
+export interface ClientPackageAdmin extends ClientPackagePublic {
+    published: boolean;
+    created_at: string;
+}
+
+export interface ClientPackageUpload {
+    platform: ClientPackagePlatform;
+    version: string;
+    file: File;
+}
+
+const adminBase = "/api/v1/dsh/admin/client-packages";
+
+export const getPublishedClientPackages = (signal?: AbortSignal) =>
+    request.get<unknown, ClientPackagePublic[]>("/api/v1/client-packages", { signal });
+
+export const getAdminClientPackages = (signal?: AbortSignal) =>
+    request.get<unknown, ClientPackageAdmin[]>(adminBase, { signal });
+
+export const uploadClientPackage = ({ platform, version, file }: ClientPackageUpload) => {
+    const body = new FormData();
+    body.append("platform", platform);
+    body.append("version", version);
+    body.append("file", file);
+    return request.post<unknown, ClientPackageAdmin>(adminBase, body);
+};
+
+export const setClientPackagePublished = (id: string, published: boolean) =>
+    request.patch<unknown, ClientPackageAdmin>(`${adminBase}/${id}`, { published });
+
+export const deleteClientPackage = (id: string) =>
+    request.delete<unknown, null>(`${adminBase}/${id}`);

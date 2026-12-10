@@ -1,0 +1,115 @@
+# Tasks: G-WORK Desktop 客户端下载
+
+**关联规格**: [spec.md](./spec.md)
+**版本**: v3.1.0
+
+---
+
+## 状态
+
+| 步骤 | 状态 | 备注 |
+|------|------|------|
+| spec.md | ✅ 已评审 | 2026-12-10 用户确认 |
+| design.md | ✅ 已评审 | 2026-12-10 用户确认 |
+| tasks.md | ✅ 已拆解 | 2026-12-10 |
+| 实现 | ✅ 已完成 | 12 / 12；验证记录见文末 |
+
+---
+
+## Tasks
+
+### Wave 1 — 后端基础
+
+- [x] **T001**: 表模型 `dsh_client_package`
+  **文件**: `src/backend/bisheng/dsh/domain/models/client_package.py`
+  **逻辑**: SQLModel 表；字段见 design §4.2；`(platform, version)` 唯一约束；自动被 `model_discovery` 发现（启动 `create_all` 建表）。
+  **回滚**: 新表无既有数据；回滚删除代码后手动 `DROP TABLE dsh_client_package` 即可（对象文件可另行清理）。
+  **覆盖 AC**: AC-02, AC-04
+  **依赖**: 无
+
+- [x] **T002**: 错误码 26177–26179
+  **文件**: `src/backend/bisheng/common/errcode/dsh.py`
+  **逻辑**: `DshClientPackageInvalidError(26177/400)`、`DshClientPackageConflictError(26178/409)`、`DshClientPackageNotFoundError(26179/404)`；加入 `DSH_ERROR_TYPES`。
+  **覆盖 AC**: AC-03, AC-04, AC-12
+  **依赖**: 无
+
+- [x] **T003**: 错误码三语文案
+  **文件**: `src/frontend/packages/locales/src/api_errors/{zh-Hans,en,ja}.json`
+  **逻辑**: 26177/26178/26179 各一条；`pnpm --filter @bisheng/locales build` 已生成产物。
+  **覆盖 AC**: AC-03, AC-04, AC-12
+  **依赖**: T002
+
+### Wave 2 — 后端服务与接口
+
+- [x] **T004**: Repository
+  **文件**: `src/backend/bisheng/dsh/domain/repositories/client_package.py`
+  **逻辑**: list(published_only) / get / create(唯一冲突转 26178) / set_published / delete。
+  **依赖**: T001, T002
+
+- [x] **T005**: Service + 单元测试
+  **文件**: `src/backend/bisheng/dsh/domain/services/client_package.py`、`src/backend/test/dsh/test_client_packages.py`
+  **逻辑**: 平台/版本/扩展名/大小校验；存储适配器；发布/下线；删除；公开列表过滤；下载仅允许已发布。
+  **测试**: 10 项通过（SQLite + FakeStorage，不依赖中间件）。
+  **覆盖 AC**: AC-02, AC-03, AC-04, AC-05, AC-06, AC-07, AC-09, AC-11, AC-12
+  **依赖**: T004
+
+- [x] **T006**: API 端点 + 路由作用域
+  **文件**: `src/backend/bisheng/dsh/api/endpoints/client_packages.py`、`src/backend/bisheng/dsh/api/router.py`
+  **逻辑**: 管理 4 个端点（`get_admin_user`）；公开 2 个端点（scope PUBLIC，`no-store`）；下载 `StreamingResponse` + 附件头。
+  **覆盖 AC**: AC-01, AC-02, AC-03, AC-04, AC-05, AC-06, AC-07, AC-08, AC-09, AC-10, AC-11, AC-12, AC-13
+  **依赖**: T005
+
+### Wave 3 — 前端
+
+- [x] **T007**: API 客户端
+  **文件**: `src/frontend/platform/src/controllers/API/clientPackages.ts`
+  **逻辑**: 公开列表/下载 URL + 管理列表/上传(multipart)/发布切换/删除。
+  **依赖**: T006
+
+- [x] **T008**: 管理页签
+  **文件**: `src/frontend/platform/src/pages/DshPage/client-download/ClientDownloadAdmin.tsx`、`sections.ts`、`index.tsx`
+  **逻辑**: `/dsh?tab=client-download`：上传表单（平台/版本/文件）、列表、发布/下线、删除确认；仅全局管理员可写（子租户管理员只读）；i18n。
+  **覆盖 AC**: AC-01, AC-02, AC-03, AC-04, AC-05, AC-06, AC-07, AC-08
+  **依赖**: T007
+
+- [x] **T009**: 公开下载页
+  **文件**: `src/frontend/platform/src/pages/ClientDownload/ClientDownloadPage.tsx`
+  **逻辑**: 免登录页面，按平台分组展示已发布包、空状态、失败提示、下载按钮。
+  **覆盖 AC**: AC-09, AC-10, AC-11, AC-13, AC-14
+  **依赖**: T007
+
+- [x] **T010**: 路由注册（两套路由器）
+  **文件**: `src/frontend/platform/src/routes/index.tsx`
+  **逻辑**: `/zh/enterprise` 同时注册到 `publicRouter` 与 `privateRouter`。
+  **覆盖 AC**: AC-09, AC-14
+  **依赖**: T009
+
+- [x] **T011**: 文案（管理页签 + 公开页，三语）
+  **文件**: `platform/public/locales/{zh-Hans,en-US,ja}/bs.json`
+  **逻辑**: `dsh.clientDownload`、`dsh.clientDownloadForm.*`、`dsh.clientDownloadPage.*`。
+  **依赖**: T008, T009
+
+### Wave 4 — 验证
+
+- [x] **T012**: 质量门禁与回归
+  **逻辑**: 见下方「验证记录」。
+  **依赖**: T006, T010, T011
+
+---
+
+## 已完成的其他改动（同批提交）
+
+- 帮助文档链接替换：`platform/src/layout/MainLayout.tsx`（2 处）、`platform/src/pages/LoginPage/login.tsx`（1 处），改为用户提供的微信 smartpage 链接。
+- `features/v3.1.0/release-contract.md` 登记 F029 领域对象与变更记录。
+
+## 验证记录（2026-12-10）
+
+- 后端：`uv run pytest test/dsh/test_client_packages.py` → 10 passed；`ruff check` / `ruff format --check` 通过（改动文件）。
+- 前端：`pnpm --filter bisheng typecheck` → 全量 strict 通过；`eslint` 改动文件通过；`pnpm check-i18n` → no new drift。
+- 前端测试：`src/test/clientDownloadPage.test.tsx`、`src/test/clientDownloadAdmin.test.tsx`、`src/pages/DshPage/dshPageNavigation.test.tsx` → 25 passed。
+- 全量 platform vitest：22 个文件 / 70 项失败，均为既有失败（例如 `dshMarket.test.tsx` 引用不存在的 `dsh.unified.usage` 标签、`f114ConcreteScope` 2 项、知识空间/审批相关）；与本次改动无交集。`test/dsh` 全量因本机缺 `fakeredis` 在既有 `test_mobile_access.py` 收集失败，亦与本次无关。
+
+## 实际偏差记录
+
+- T008 增加可见性/只读门禁：页签只对全局管理员显示；组件内仍保留 `canEdit` 门禁作为纵深防御，后端由 `get_admin_user` 拒绝。已回写 design §7（不推翻已确认决策）。
+- 实现细节：公开页文案 key 放在 `dsh.clientDownloadPage.*`（复用 bs 命名空间，避免新增顶层命名空间）。

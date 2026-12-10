@@ -44,6 +44,8 @@ export interface PermissionCatalogModel {
   allow_same_level: boolean
   action_codes: string[]
   version: number
+  readonly visibility_only_resource_types?: readonly PermissionResourceType[]
+  readonly visibility_level?: PermissionActionLevel | null
 }
 
 export interface PermissionModelPreset {
@@ -91,11 +93,32 @@ export interface CreatePermissionCatalogDraftRequest {
   changes: PermissionCatalogChange[]
 }
 
+export interface PermissionCatalogAffectedUser {
+  user_id: number
+  username: string
+  tenant_id: number
+  tenant_name: string
+}
+
+export interface PermissionCatalogAffectedUsersPage {
+  draft_id: number
+  total: number
+  page: number
+  page_size: number
+  has_more: boolean
+  cross_tenant: boolean
+  items: PermissionCatalogAffectedUser[]
+}
+
 export interface PermissionCatalogImpact {
   checksum: string
   resource_count: number
   grant_count: number
   assignee_count: number
+  affected_user_count?: number
+  affected_users?: PermissionCatalogAffectedUser[]
+  affected_users_has_more?: boolean
+  affected_users_cross_tenant?: boolean
   expansion_count: number
   revocation_count: number
   action_changes?: PermissionCatalogActionChange[]
@@ -148,6 +171,7 @@ export interface GrantablePermissionModel {
   name: string
   level: PermissionActionLevel | null
   active: boolean
+  readonly visibility_only?: boolean
 }
 
 export interface ResourcePermissionContext {
@@ -167,6 +191,7 @@ export interface PermissionGrantSubject {
   type: PermissionSubjectKind
   id: string
   name: string | null
+  avatar?: string | null
 }
 
 export interface PermissionGrantSource {
@@ -302,6 +327,17 @@ export async function getPermissionCatalogDraftApi(
   return await axios.get(`/api/v1/permissions/catalog/drafts/${draftId}`)
 }
 
+export async function getPermissionCatalogDraftAffectedUsersApi(
+  draftId: number,
+  params: { page?: number; page_size?: number } = {},
+  config: { silent?: boolean } = {},
+): Promise<PermissionCatalogAffectedUsersPage> {
+  return await axios.get(`/api/v1/permissions/catalog/drafts/${draftId}/affected-users`, {
+    params,
+    silent: config.silent,
+  })
+}
+
 export async function publishPermissionCatalogDraftApi(
   draftId: number,
   payload: PublishPermissionCatalogDraftRequest,
@@ -357,9 +393,11 @@ export async function getResourcePermissionGrantsApi(
 export async function getMyResourcePermissionsApi(
   resourceType: PermissionResourceType,
   resourceId: string,
+  config?: { showError?: boolean; signal?: AbortSignal },
 ): Promise<MyResourcePermissions> {
   return await axios.get(
     `${permissionResourcePath(resourceType, resourceId)}/my-permissions`,
+    config,
   )
 }
 
@@ -414,6 +452,7 @@ export async function checkResourceActionApi(
  */
 
 export interface GrantSubjectUser {
+  avatar?: string | null
   external_id?: string | null
   department_path?: string | null
   primary_department_path?: string | null

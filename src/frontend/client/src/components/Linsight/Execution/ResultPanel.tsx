@@ -56,7 +56,7 @@ export function ResultPanel({ children, messageId, liked, allowFeedback, onLiked
                 rate it through the shared chatmessage feedback endpoints keyed by
                 message id (rollup to message_session is maintained backend-side). */}
             {allowFeedback && messageId && (
-                <div className="mt-3">
+                <div className="mt-3 flex flex-wrap items-center">
                     <MessageFeedbackButtons
                         liked={liked}
                         onLike={(l) => {

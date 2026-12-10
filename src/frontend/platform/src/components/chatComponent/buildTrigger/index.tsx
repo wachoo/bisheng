@@ -1,8 +1,9 @@
 // @ts-strict-ignore
+import { managementStreamUrl } from "@/controllers/request";
 import { Transition } from "@headlessui/react";
 import { Zap } from "lucide-react";
 import { useContext, useState } from "react";
-import Loading from "../../../components/ui/loading";
+import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
 import { useSSE } from "../../../contexts/SSEContext";
 import { alertContext } from "../../../contexts/alertContext";
 import { typesContext } from "../../../contexts/typesContext";
@@ -73,7 +74,7 @@ export default function BuildTrigger({
     let finished = false;
     let buildEnd = false
     const apiUrl = `${__APP_ENV__.BASE_URL}/api/v1/build/stream/${flowId}`;
-    const eventSource = new EventSource(apiUrl);
+    const eventSource = new EventSource(managementStreamUrl(apiUrl));
 
     eventSource.onmessage = (event) => {
       // If the event is parseable, return
@@ -187,10 +188,7 @@ export default function BuildTrigger({
                   value={progress}
                 ></RadialProgressComponent>
               ) : isBuilding ? (
-                <Loading
-                  strokeWidth={1.5}
-                  className="build-trigger-loading-icon"
-                />
+                <LoadingState size="inline" />
               ) : (
                 <Zap
                   strokeWidth={1.5}

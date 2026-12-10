@@ -11,7 +11,6 @@ import { KnowledgeHint } from "./KnowledgeTooltip";
 
 import { cn } from "@/utils";
 
-
 // Utility function: Convert 1/0 or boolean values to standard boolean
 const toBoolean = (value) => {
     if (value === undefined || value === null) return false;
@@ -285,7 +284,7 @@ export default function RuleFile({
                                             {t('splitLength')}
                                         </Label>
                                         <div className="flex h-9 overflow-hidden rounded-md border border-input bg-white">
-                                            <Input id="splitLength" type="number" step="100" min={0} value={internalValues.chunkSize} onChange={(e) => { if (!isNumberDraftWithinBounds(e.currentTarget.value, { min: 0 })) return; return handleSettingChange('chunkSize', e); }} placeholder={t('splitSizePlaceholder')} onBlur={(e) => {
+                                            <Input id="splitLength" type="number" step="100" min={1} value={internalValues.chunkSize} onChange={(e) => { if (!isNumberDraftWithinBounds(e.currentTarget.value, { min: 1 })) return; return handleSettingChange('chunkSize', e); }} placeholder={t('splitSizePlaceholder')} onBlur={(e) => {
                                                     if (!e.target.value) handleSettingChange('chunkSize', { target: { value: '1000' } });
                                                 }} className={["w-[150px]", "h-full rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0"].filter(Boolean).join(" ")} />
                                             <div className="pointer-events-none flex items-center border-l border-[#ebecf0] bg-white px-3 text-sm text-[#9ca3af]">
@@ -309,7 +308,11 @@ export default function RuleFile({
                                     </div>
                                 </div>
                                 <div className="pt-2">
-                                    <FileUploadSplitStrategy data={strategies} onChange={handleStrategiesChange} />
+                                    <FileUploadSplitStrategy
+                                        data={strategies}
+                                        onChange={handleStrategiesChange}
+                                        compact={showPreview}
+                                    />
                                 </div>
                             </div>
                         )}
@@ -345,7 +348,7 @@ export default function RuleFile({
                                         </Label>
                                         <div className="flex items-center gap-2">
                                             <div className="flex h-9 overflow-hidden rounded-md border border-input bg-white">
-                                                <Input id="maxChunkSize" type="number" step="100" min={0} value={internalValues.maxChunkSize} onChange={(e) => { if (!isNumberDraftWithinBounds(e.currentTarget.value, { min: 0 })) return; return handleSettingChange('maxChunkSize', e); }} className={["w-[150px]", "h-full rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0"].filter(Boolean).join(" ")} />
+                                                <Input id="maxChunkSize" type="number" step="100" min={1} value={internalValues.maxChunkSize} onChange={(e) => { if (!isNumberDraftWithinBounds(e.currentTarget.value, { min: 1 })) return; return handleSettingChange('maxChunkSize', e); }} className={["w-[150px]", "h-full rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0"].filter(Boolean).join(" ")} />
                                                 <div className="pointer-events-none flex items-center border-l border-[#ebecf0] bg-white px-3 text-sm text-[#9ca3af]">
                                                     {t('characters')}
                                                 </div>

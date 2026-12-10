@@ -29,6 +29,8 @@ class DepartmentMemberEditApply(BaseModel):
     # 主属（本地/第三方）：主部门角色 + 各附属部门角色
     primary_role_ids: list[int] | None = None
     affiliate_roles: list[DepartmentMemberAffiliateRolesPayload] | None = None
+    # Explicit revocation also covers existing grants outside the assignment catalog.
+    revoke_role_ids: list[int] | None = None
 
 
 class DepartmentCreate(BaseModel):
@@ -67,8 +69,8 @@ class DepartmentMemberAdd(BaseModel):
 class DepartmentLocalMemberCreate(BaseModel):
     """PRD §3.2.1：在部门内创建本地人员（主部门固定为当前部门）。"""
 
-    user_name: str = Field(..., min_length=1, max_length=128)
-    person_id: str = Field(..., min_length=1, max_length=128, description="人员ID（登录唯一凭证）")
+    user_name: str = Field(..., min_length=1, max_length=32, description="Nickname")
+    person_id: str = Field(..., min_length=1, max_length=64, description="Login account; immutable after creation")
     password: str = Field(..., description="RSA 加密后的密码（与 /user/create 一致）")
     role_ids: list[int] = Field(
         default_factory=list,

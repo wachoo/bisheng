@@ -1,19 +1,28 @@
+import { isAccessExpired } from '@bisheng/api-client';
+import { requiresManagementScope, managementRequestScope, guardManagementResponse } from "./managementScope";
 import request, {
+  platformAuth,
   handleRequestError,
   handleRequestResponse,
   requestAuthHeaders,
+  bootstrapManagementRequestScope,
 } from "./request";
 
 export async function requestStream(
   url: string,
   signal?: AbortSignal,
+  retried = false,
 ): Promise<ReadableStream<Uint8Array>> {
   const sharedBase = (request.defaults.baseURL || "/").replace(/\/?$/, "/");
   const target = new URL(
     url.replace(/^\//, ""),
     new URL(sharedBase, location.origin),
   );
-  const config = { url, method: "post" };
+  await platformAuth.settled();
+  const scoped = requiresManagementScope("POST", url, request.defaults.baseURL);
+  if (scoped) await bootstrapManagementRequestScope();
+  const snapshot = scoped ? managementRequestScope() : null;
+  const config = { url, method: "post", managementScopeSnapshot: snapshot };
   let response: Response;
   try {
     response = await fetch(target, {
@@ -22,6 +31,7 @@ export async function requestStream(
       signal,
       headers: {
         ...requestAuthHeaders(url),
+        ...(snapshot === null ? {} : {"X-Management-Tenant": String(snapshot)}),
         "Content-Type": "application/json",
         Accept: "application/x-ndjson",
       },
@@ -37,6 +47,17 @@ export async function requestStream(
     response.headers.get("content-type")?.startsWith("application/x-ndjson") &&
     response.body
   ) {
+    try {
+      if (scoped) guardManagementResponse(
+        {"x-management-tenant": response.headers.get("x-management-tenant") ?? undefined},
+        snapshot,
+      );
+    } catch (error) {
+      await response.body.cancel();
+      await handleRequestError({ config, status_code: 19704 });
+      throw error;
+    }
+    platformAuth.noteBusinessActivity();
     return response.body;
   }
   const reader = response.body?.getReader();
@@ -63,6 +84,9 @@ export async function requestStream(
       status_code: response.status,
       status_message: "Stream unavailable",
     };
+  }
+  if (isAccessExpired(data) && !retried && await platformAuth.refresh()) {
+    return requestStream(url, signal, true);
   }
   if (response.ok) {
     await handleRequestResponse({

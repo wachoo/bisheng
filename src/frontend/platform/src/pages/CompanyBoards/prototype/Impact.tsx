@@ -21,6 +21,7 @@ function valuation(metrics: ReturnType<typeof aggregation>, registers: Prototype
   for (const output of metrics.outputs) {
     const valid = rates.filter(
       (r) =>
+        output.output_day != null &&
         r.date <= output.output_day &&
         r.fields.category === output.output_category &&
         r.fields.unit === output.kind,

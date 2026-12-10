@@ -1,10 +1,12 @@
 import axios from "@/controllers/request"
 import {
   Tenant,
+  TenantAdminUser,
   TenantCreateForm,
   TenantDetail,
   TenantQuota,
   TenantUpdateForm,
+  TenantUser,
   UserTenantItem,
 } from "@/types/api/tenant"
 
@@ -64,7 +66,7 @@ export async function setTenantQuotaApi(
 
 export async function listTenantAdminsApi(
   tenantId: number
-): Promise<{ user_ids: number[] }> {
+): Promise<{ user_ids: number[]; users?: TenantAdminUser[] }> {
   return await axios.get(`/api/v1/tenants/${tenantId}/admins`)
 }
 
@@ -90,7 +92,7 @@ export async function getTenantUsersApi(
   tenantId: number,
   params: { page: number; page_size: number; keyword?: string },
   config: { signal?: AbortSignal } = {},
-): Promise<{ data: any[]; total: number }> {
+): Promise<{ data: TenantUser[]; total: number }> {
   return await axios.get(`/api/v1/tenants/${tenantId}/users`, { params, signal: config.signal })
 }
 

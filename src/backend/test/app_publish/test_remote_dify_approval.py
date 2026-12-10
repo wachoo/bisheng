@@ -144,6 +144,17 @@ async def remote_release_app(publish_db, monkeypatch):
         assert (tenant_id, owner_user_id, self_review_user_id) == (TENANT_ID, APPLICANT_ID, APPLICANT_ID)
         return app_candidates.QualifiedAppCandidates(tuple(uid for uid in candidates if uid == APPROVER_ID))
 
+    class _CandidatePolicy:
+        async def qualify(self, candidates):
+            return app_candidates.QualifiedAppCandidates(tuple(uid for uid in candidates if uid == APPROVER_ID))
+
+    async def candidate_policy(tenant_id, owner_user_id, self_review_user_id):
+        # The merged handler builds its policy through this seam instead of
+        # calling qualify_app_candidates directly; the permission runtime is
+        # not wired in unit tests, so the admin lookup is answered here.
+        assert (tenant_id, owner_user_id, self_review_user_id) == (TENANT_ID, APPLICANT_ID, APPLICANT_ID)
+        return _CandidatePolicy()
+
     async def quiet_notification(*args, **kwargs):
         pass
 
@@ -157,6 +168,7 @@ async def remote_release_app(publish_db, monkeypatch):
     monkeypatch.setattr(publish, "resolve_current_person_in_tenant", applicant_identity)
     monkeypatch.setattr(publish.AppAuthorizationService, "authorize_loaded_app", authorize)
     monkeypatch.setattr(app_candidates, "qualify_app_candidates", qualify)
+    monkeypatch.setattr(app_candidates, "app_candidate_policy", candidate_policy)
     monkeypatch.setattr(ApprovalNotificationService, "notify_users", quiet_notification)
     monkeypatch.setattr(ApprovalNotificationService, "notify_admins", quiet_notification)
     monkeypatch.setattr(approval_gate, "AuditLogDao", SimpleNamespace(ainsert_v2=quiet_notification))

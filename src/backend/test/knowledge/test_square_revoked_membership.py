@@ -18,6 +18,9 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from sqlmodel import Field, SQLModel
 
+from bisheng.common.errcode.knowledge_space import SpaceNotFoundError
+from bisheng.core.context.tenant import is_strict_tenant_filter, strict_tenant_filter
+
 BACKEND = Path(__file__).resolve().parents[2]
 SERVICE = BACKEND / "bisheng/knowledge/domain/services/knowledge_space_service.py"
 
@@ -85,10 +88,7 @@ def context(monkeypatch):
     space = SimpleNamespace(**space_data, model_dump=lambda: space_data)
     worker = ModuleType("bisheng.worker")
     worker.rebuild_knowledge_celery = SimpleNamespace()
-    user_module = ModuleType("bisheng.user.domain.services.user")
-    user_module.UserService = SimpleNamespace(get_avatar_share_link=AsyncMock())
     monkeypatch.setitem(sys.modules, worker.__name__, worker)
-    monkeypatch.setitem(sys.modules, user_module.__name__, user_module)
     members = SimpleNamespace(
         async_find_member=AsyncMock(return_value=member), async_count_space_members=AsyncMock(return_value=2)
     )
@@ -99,6 +99,8 @@ def context(monkeypatch):
     )
     namespace = {
         "KnowledgeUtils": object,
+        "strict_tenant_filter": strict_tenant_filter,
+        "SpaceNotFoundError": SpaceNotFoundError,
         "datetime": datetime,
         "asyncio": asyncio,
         "perf_counter": perf_counter,
@@ -118,6 +120,7 @@ def context(monkeypatch):
             aget_user=AsyncMock(return_value=SimpleNamespace(user_name="owner")),
             aget_user_by_ids=AsyncMock(return_value=[]),
         ),
+        "read_visible_user_avatar_urls": AsyncMock(return_value={}),
         "UserDepartmentDao": SimpleNamespace(aget_user_primary_department=AsyncMock(return_value=None)),
         "batch_check_business_visible": AsyncMock(return_value={"74": False}),
         "ApprovalGateRequest": lambda **kw: SimpleNamespace(**kw),
@@ -131,6 +134,7 @@ def context(monkeypatch):
         "_resolve_effective_subscription_status",
         "_exclude_failed_subscriptions",
         "_apply_subscription_flags",
+        "_space_creator_avatars",
         "get_space_info",
         "get_knowledge_square",
         "subscribe_space",
@@ -163,6 +167,30 @@ def context(monkeypatch):
     # subscribe_space uses the class-owned permission projector.
     type(service).sync_direct_space_user_permissions = service.sync_direct_space_user_permissions
     return SimpleNamespace(service=service, member=member, space=space, namespace=namespace)
+
+
+async def test_square_queries_use_only_current_tenant(context):
+    async def load(**kwargs):
+        assert is_strict_tenant_filter(), "Discovery must exclude Root resources for child tenants"
+        return []
+
+    async def count(**kwargs):
+        assert is_strict_tenant_filter(), "The total must use the same tenant boundary"
+        return 0
+
+    context.namespace["KnowledgeDao"].async_get_public_spaces_paginated.side_effect = load
+    context.namespace["KnowledgeDao"].async_count_public_spaces.side_effect = count
+    await context.service.get_knowledge_square()
+    assert not is_strict_tenant_filter()
+
+
+async def test_cross_tenant_subscribe_rejected_before_membership_or_approval(context):
+    context.service.login_user.tenant_id = 69
+    with pytest.raises(SpaceNotFoundError):
+        await context.service.subscribe_space(context.space.id)
+    context.namespace["SpaceChannelMemberDao"].async_find_member.assert_not_awaited()
+    context.service.approval_gate.request_or_pass.assert_not_awaited()
+    context.service._persist_space_member.assert_not_awaited()
 
 
 @pytest.mark.parametrize("status", [Status.SUBSCRIBED, Status.NOT_SUBSCRIBED])

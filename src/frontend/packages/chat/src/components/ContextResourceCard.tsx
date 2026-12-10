@@ -12,14 +12,15 @@ interface ContextResourceCardProps {
   onRemove?: () => void;
   onClick?: () => void;
   thumbnail?: boolean;
+  expanded?: boolean;
 }
 
 export const ContextResourceCard = forwardRef<HTMLDivElement, ContextResourceCardProps>(
   function ContextResourceCard({ icon, label, description, title, actionLabel, removeLabel = 'Remove',
-    onRemove, onClick, thumbnail = false }, ref) {
+    onRemove, onClick, thumbnail = false, expanded }, ref) {
     const tooltip = title ?? (thumbnail ? [label, description].filter(Boolean).join(' · ') : undefined);
     return <div ref={ref} className={['dsh-composer-chip group', thumbnail && 'dsh-composer-thumbnail', onClick && 'cursor-pointer'].filter(Boolean).join(' ')}
-      data-composer-resource={onRemove ? '' : undefined} title={tooltip} aria-label={actionLabel}
+      data-composer-resource={onRemove ? '' : undefined} title={tooltip} aria-label={actionLabel} aria-expanded={expanded}
       role={onClick ? 'button' : undefined} tabIndex={onRemove || onClick ? 0 : undefined}
       onClick={event => { if (onRemove) event.currentTarget.focus(); onClick?.(); }}
       onKeyDown={event => {

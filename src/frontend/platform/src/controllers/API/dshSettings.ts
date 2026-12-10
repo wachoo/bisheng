@@ -1,8 +1,12 @@
 import request from '@/controllers/request'
 import { parseDshLaunchBase } from '@/utils/dshLaunch'
+import { notifyDshBrowserConfigChanged } from '@bisheng/api-client'
 
 export type DshManagementSettings = { enabled: boolean; download_url: string | null; launch_url: string; platform_public_url?: string | null }
-export type DshBrowserConfig = DshManagementSettings & { management_enabled: boolean }
+export type DshBrowserConfig = DshManagementSettings & {
+    management_enabled: boolean
+    credit_billing_enabled?: boolean
+}
 
 /** Null/blank keeps the deployment value (BS_DSH_PLATFORM_PUBLIC_URL); otherwise a bare HTTP(S) origin. */
 function parsePlatformPublicUrl(raw: unknown): string | null {
@@ -44,11 +48,18 @@ export async function getDshBrowserConfig(signal?: AbortSignal): Promise<DshBrow
     if (!raw || typeof raw !== 'object' || !('management_enabled' in raw) || typeof raw.management_enabled !== 'boolean') {
         throw new Error('Invalid DSH deployment response')
     }
-    return { ...settings, management_enabled: raw.management_enabled }
+    const creditBillingEnabled = 'credit_billing_enabled' in raw && typeof raw.credit_billing_enabled === 'boolean'
+        ? raw.credit_billing_enabled
+        : settings.enabled
+    return {
+        ...settings,
+        management_enabled: raw.management_enabled,
+        credit_billing_enabled: creditBillingEnabled,
+    }
 }
 
 export async function saveDshManagementSettings(value: DshManagementSettings): Promise<DshManagementSettings> {
     const result = parseDshManagementSettings(await request.put('/api/v1/dsh/admin/settings', value))
-    window.dispatchEvent(new Event('dsh-settings-changed'))
+    notifyDshBrowserConfigChanged()
     return result
 }

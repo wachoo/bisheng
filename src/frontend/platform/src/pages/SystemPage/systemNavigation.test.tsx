@@ -15,6 +15,7 @@ vi.mock('./components/PersonalToken', () => ({ PersonalToken: () => <div>Tokens 
 vi.mock('./components/ServiceAccount', () => ({ ServiceAccount: () => <div>Accounts content</div> }))
 vi.mock('./components/Config', () => ({ default: () => <div>Configuration content</div> }))
 vi.mock('./components/DocumentParse', () => ({ DocumentParse: () => <div>Document parse content</div> }))
+vi.mock('./components/OAuthClients', () => ({ OAuthClients: () => <div>OAuth Clients content</div> }))
 vi.mock('./theme', () => ({ default: () => <div>Theme content</div> }))
 
 interface FixtureProps {
@@ -33,9 +34,10 @@ afterEach(cleanup)
 
 it('keeps administrator navigation and switches real shared tabs', async () => {
     render(<Fixture user={{ role: 'admin' }} apiEnabled><SystemPage /></Fixture>)
-    // Instance-level tabs: the document-parse form sits next to the YAML editor.
-    expect(screen.getAllByRole('tab')).toHaveLength(9)
+    expect(screen.getAllByRole('tab')).toHaveLength(11)
     expect(screen.getByRole('tab', { name: 'system.docParseTab' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: 'oauth2.admin.tab' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'system.inviteCode.tab' })).toBeInTheDocument()
     expect(screen.getByText('Organization content')).toBeVisible()
     await userEvent.click(screen.getByRole('tab', { name: 'openApiManagement.serviceAccount.title' }))
     expect(screen.getByText('Accounts content')).toBeVisible()
@@ -50,6 +52,7 @@ it('keeps instance settings hidden for child administrators', () => {
     expect(screen.queryByRole('tab', { name: 'system.docParseTab' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'orgSync:title' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'system.appearanceSettings' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'system.inviteCode.tab' })).not.toBeInTheDocument()
 })
 it('respects the deployment flag and the legacy user-only entry', () => {
     render(<Fixture user={{ role: 'user' }}><SystemPage /></Fixture>)

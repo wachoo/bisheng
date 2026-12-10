@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from bisheng.api.v1.schemas import WSModel
 from bisheng.llm.domain.models import LLMModelBase, LLMServerBase
@@ -43,12 +43,22 @@ class LLMServerInfo(LLMServerBase):
         description="True when the caller sees this server via Root→Child share",
     )
     # Filled by the Service layer for super-admin callers viewing Root-owned
-    # servers, by reading the FGA ``shared_with`` tuple set. Drives the
+    # servers, from explicit sharing intent with legacy tuple fallback. Drives the
     # ModelConfig "share with child tenants" toggle. Always False for child
     # callers (they consume ``is_root_shared_readonly`` instead — no leak).
     share_to_children: bool = Field(
         default=False,
-        description="True when this Root-owned server is currently shared to children",
+        description="Whether the Root provider is shared with any child tenant",
+    )
+    # F005: the child tenants this Root provider is actually shared with.
+    # Filled for Root super-admin callers only; empty for everyone else.
+    shared_child_ids: list[int] = Field(
+        default_factory=list,
+        description="Child tenants that can use this Root provider",
+    )
+    sharing_pending_plan: dict | None = Field(
+        default=None,
+        description="An unfinished sharing operation of this provider, if any",
     )
     # Display name of the owning tenant. Hydrated by the Service layer for
     # Root-owned rows so the frontend "Root 共享 · 只读" badge can render
@@ -92,12 +102,12 @@ class WorkbenchModelConfig(BaseModel):
         default=None,
         description="Daily-chat default model id (single-select from models)",
     )
-    # RetrieveembeddingModels
-    embedding_model: WSModel | None = Field(default=None, description="embeddingModels")
     # Speech-to-text model
     asr_model: WSModel | None = Field(default=None, description="Speech-to-text model")
     tts_model: WSModel | None = Field(default=None, description="Text-to-speech model")
     chat_title_llm: WSModel | None = Field(default=None, description="Chat Title Generation Model")
+    # F132: model that consolidates long-term memory in the background. Empty -> first daily-chat model.
+    memory_llm: WSModel | None = Field(default=None, description="Memory consolidation model")
     # Model that reads document images for knowledge Q&A, channel Q&A, and daily chat.
     image_read_model: WSModel | None = Field(default=None, description="Image reading model")
 
@@ -134,21 +144,49 @@ class LLMServerCreateReq(BaseModel):
     # caller is writing under a non-Root tenant.
     share_to_children: bool = Field(
         default=True,
-        description="Fan out this server to all Children via FGA shared_with tuples",
+        description="Legacy switch: true shares with all active children, false with none",
+    )
+    # F005: when present, the provider is shared with exactly these active
+    # child tenants and ``share_to_children`` is ignored.
+    shared_child_ids: list[int] | None = Field(
+        default=None,
+        description="Child tenants to share this Root provider with",
     )
     models: list[LLMModelCreateReq] | None = Field(
         default_factory=list, description="List of models under Service Provider"
     )
 
 
+class ModelRemovalSourcesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    server_id: int = Field(strict=True, gt=0, le=2**63 - 1)
+    retained_model_ids: list[StrictInt] = Field(default_factory=list)
+    delete_server: bool = Field(default=False, strict=True)
+    cursor: str | None = None
+    page_size: int = Field(default=50, strict=True, ge=1, le=200)
+
+    @model_validator(mode="after")
+    def exact_retained_models(self):
+        values = self.retained_model_ids
+        if (
+            any(not 0 < value <= 2**63 - 1 for value in values)
+            or len(values) != len(set(values))
+            or (self.delete_server and values)
+        ):
+            raise ValueError("exact unique retained model identities are required")
+        return self
+
+
 class KnowledgeLLMConfig(BaseModel):
-    embedding_model_id: int | None = Field(None, description="Knowledge Base DefaultembeddingModel'sID")
-    source_model_id: int | None = Field(None, description="the Knowledge Base Traceability Model'sID")
+    embedding_model_id: int | None = Field(
+        None, description="Default embedding model ID for new knowledge spaces and QA knowledge bases"
+    )
     extract_title_model_id: int | None = Field(
-        None, description="Documentation Knowledge Base Extraction Header Model'sID"
+        None, description="Knowledge space file summary and tag generation model ID"
     )
     qa_similar_model_id: int | None = Field(None, description="QAThe Knowledge Base Similarity Question Model'sID")
-    asr_model_id: int | None = Field(None, description="Knowledge base media transcription ASR model ID")
+    asr_model_id: int | None = Field(None, description="Knowledge space media transcription ASR model ID")
     abstract_enabled: bool = Field(default=True, description="Whether to generate file summaries after parsing")
     auto_tag_enabled: bool = Field(default=True, description="Whether to generate file tags after upload parsing")
     abstract_prompt: str | None = Field(None, description="Summary Prompt")

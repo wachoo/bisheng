@@ -12,8 +12,10 @@ from bisheng.core.database.dialect_helpers import UPDATE_TIME_SERVER_DEFAULT, Js
 from bisheng.database.models.role_access import AccessType, RoleAccess
 from bisheng.utils import generate_uuid
 
-
 AssistantRuntimeDriver = Literal["legacy", "workstation"]
+
+# F132: memory switch of newly created assistants. Rows that predate the column stay off (server_default).
+ASSISTANT_MEMORY_DEFAULT = False
 
 
 class AssistantStatus(Enum):
@@ -65,6 +67,15 @@ class AssistantBase(SQLModelSerializable):
             server_default=text("0"),
             comment="F041: 用户知识库权限校验 — ON filters knowledge-space retrieval by the runtime "
             "user's view_file, OFF by the config author's (default OFF preserves current behavior)",
+        ),
+    )
+    memory_enabled: bool = Field(
+        default=ASSISTANT_MEMORY_DEFAULT,
+        sa_column=Column(
+            Boolean,
+            nullable=False,
+            server_default=text("0"),
+            comment="F132: long-term memory switch of this assistant (default OFF)",
         ),
     )
     create_time: datetime | None = Field(

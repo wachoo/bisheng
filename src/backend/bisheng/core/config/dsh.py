@@ -1,5 +1,6 @@
 """Optional DSH settings; construction never loads application secrets or IO."""
 
+import os
 from typing import Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -36,13 +37,48 @@ class DshSettings(BaseModel):
         default=300, ge=60, le=600, description="Lifetime in seconds of a native DSH access token."
     )
     session_ttl_seconds: int = Field(
-        default=2592000, ge=600, le=2592000, description="Absolute lifetime in seconds of a native desktop session."
+        default=2592000,
+        ge=600,
+        le=2592000,
+        description="Legacy absolute-session lifetime; new sessions use the separate idle lifetime.",
+    )
+    session_idle_ttl_seconds: int = Field(
+        default=1209600,
+        ge=600,
+        le=2592000,
+        description="Business inactivity lifetime for new desktop sessions; refresh and polling do not renew it.",
+    )
+    session_idle_migrate_existing: bool = Field(
+        default=False,
+        description="Convert valid absolute sessions on their next admitted business activity. Never revives expired sessions.",
+    )
+    refresh_reuse_grace_seconds: int = Field(
+        default=86400,
+        ge=0,
+        le=604800,
+        description=(
+            "Seconds a consumed refresh token may be presented again while its successor "
+            "is still unused. Covers a lost response and a laptop sleeping overnight. "
+            "Zero keeps strict replay revocation."
+        ),
+    )
+    mobile_session_idle_ttl_seconds: int = Field(
+        default=1209600,
+        ge=600,
+        le=2592000,
+        description="Each phone refresh extends the session by this idle lifetime, up to the absolute cap.",
+    )
+    mobile_session_ttl_seconds: int = Field(
+        default=15552000,
+        ge=600,
+        le=31536000,
+        description=(
+            "Absolute cap in seconds of a phone refresh session, measured from creation. "
+            "Refresh cannot extend the session past it. A deployment that set the old "
+            "30-day lifetime here now sets this cap instead."
+        ),
     )
 
-    enabled: bool = Field(
-        default=False,
-        description="Expose the DSH management module; disabled by default. Business access is enabled separately in its management page.",
-    )
     client_id: Literal["dsh-desktop"] = Field(
         default="dsh-desktop", description="Desktop OAuth client identifier fixed by the DSH contract."
     )
@@ -51,7 +87,11 @@ class DshSettings(BaseModel):
     )
     platform_public_url: str | None = Field(
         default=None,
-        description="Single public HTTP(S) origin shared by Desktop login, Chat and Work tools; include the public port and omit paths.",
+        description="Optional public HTTP(S) origin override. Empty uses the current request for Desktop and Work.",
+    )
+    trusted_proxy_hosts: list[str] = Field(
+        default_factory=lambda: ["127.0.0.1", "::1"],
+        description="Deployment-owned proxy IPs, CIDRs or DNS names allowed to supply the public HTTP scheme.",
     )
     web_session_cookie_name: str = Field(
         default="access_token_cookie",
@@ -149,27 +189,10 @@ class DshSettings(BaseModel):
         default=None, max_length=64, description="Active external audit encryption key reference; no key material."
     )
 
-    @field_validator("enabled", mode="before")
-    @classmethod
-    def coerce_env_bool(cls, value):
-        """Accept the string forms ``config.yaml``'s ``!env`` tag produces.
-
-        ``BS_DSH_ENABLED: !env ${BS_DSH_ENABLED}`` hands pydantic the string
-        "true"/"false"; the model is strict, so without this the backend would
-        reject its own config at import time and refuse to start.
-        """
-        if isinstance(value, str):
-            normalized = value.strip().lower()
-            if normalized in {"1", "true", "yes", "on"}:
-                return True
-            if normalized in {"0", "false", "no", "off", ""}:
-                return False
-        return value
-
     @field_validator("platform_public_url", "gateway_internal_url")
     @classmethod
     def validate_origin(cls, value: str | None) -> str | None:
-        if value is None:
+        if value is None or not value.strip():
             return None
         return normalize_dsh_origin(value)
 
@@ -183,14 +206,27 @@ class DshSettings(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def validate_enabled_trust(self):
+    def validate_enabled_capacity(self):
         if self.quota_memory_headroom_bytes >= self.quota_memory_budget_bytes:
             raise ValueError("Quota capacity requires positive settlement headroom below its finite memory budget")
-        if not self.enabled:
-            return self
-        names = ("platform_public_url",)
-        if any(not getattr(self, name) for name in names):
-            raise ValueError("Enabled DSH requires endpoint addresses")
         if self.backlog_stop_seconds <= self.projection_target_seconds:
             raise ValueError("Backlog threshold must exceed the projection target")
+        return self
+
+
+class CreditBillingConf(BaseModel):
+    """全局积分与计费总开关配置（独立于桌面端基础接入开关）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(
+        default=True,
+        description="Enable credit billing, quota enforcement, and tool pricing across desktop and web platforms.",
+    )
+
+    @model_validator(mode="after")
+    def overlay_env(self):
+        raw = os.getenv("BS_CREDIT_BILLING__ENABLED")
+        if raw is not None:
+            object.__setattr__(self, "enabled", raw.strip().lower() in {"1", "true", "yes", "on"})
         return self

@@ -35,6 +35,11 @@ from bisheng.core.openfga.authorization_model_f048 import (
     required_relations_checksum,
 )
 from bisheng.core.openfga.client import FGAClient
+from bisheng.permission.application.catalog_affected_users import (
+    DEFAULT_AFFECTED_USER_PAGE_SIZE,
+    AffectedUsersPage,
+    resolve_affected_users,
+)
 from bisheng.permission.domain.models import (
     AuthorizationModelRelease,
     PermissionAction,
@@ -42,12 +47,12 @@ from bisheng.permission.domain.models import (
     PermissionCatalogProjectionTuple,
     PermissionCatalogRelease,
     PermissionGrant,
-    PermissionGrantAssignee,
     PermissionModel,
     PermissionModelAction,
     PermissionProjectionOperation,
     PermissionVisibleSourceProjection,
 )
+from bisheng.permission.domain.repositories.catalog_impact_repository import CatalogImpactRepository
 from bisheng.permission.domain.schemas import (
     CatalogChangeRequest,
     CatalogChangeType,
@@ -71,6 +76,7 @@ from bisheng.permission.domain.services.catalog_service import (
     CatalogService,
     CatalogTupleChange,
 )
+from bisheng.permission.domain.services.maintenance_guard import acheck_transaction
 from bisheng.permission.domain.services.model_policy import (
     CustomModelSelection,
     ModelReferenceSummary,
@@ -154,6 +160,7 @@ class SqlCatalogState:
         with bypass_tenant_filter():
             async with self._session_factory() as session:
                 async with session.begin():
+                    await acheck_transaction(session)
                     existing = (
                         (
                             await session.execute(
@@ -233,6 +240,7 @@ class SqlCatalogState:
         with bypass_tenant_filter():
             async with self._session_factory() as session:
                 async with session.begin():
+                    await acheck_transaction(session)
                     release = (
                         (
                             await session.execute(
@@ -295,6 +303,16 @@ class SqlCatalogState:
                     raise PermissionPublishNotReadyError(msg="Permission Catalog release is missing")
                 return row
 
+    async def release_for_idempotency(self, key: str) -> PermissionCatalogRelease | None:
+        """Read a maintenance publication without reserving or changing it."""
+        with bypass_tenant_filter():
+            async with self._session_factory() as session:
+                return (
+                    await session.exec(
+                        select(PermissionCatalogRelease).where(PermissionCatalogRelease.idempotency_key == key)
+                    )
+                ).one_or_none()
+
     async def current_release(self) -> PermissionCatalogRelease:
         with bypass_tenant_filter():
             async with self._session_factory() as session:
@@ -347,6 +365,7 @@ class SqlCatalogState:
         with bypass_tenant_filter():
             async with self._session_factory() as session:
                 async with session.begin():
+                    await acheck_transaction(session)
                     draft = (
                         (
                             await session.execute(
@@ -397,6 +416,42 @@ class SqlCatalogState:
                             msg="Authorization model release Store differs from the Catalog predecessor"
                         )
                     draft.required_authorization_model_release_id = authorization_release_id
+
+    async def model_creation_order(self, model_keys: tuple[str, ...]) -> dict[str, int]:
+        """Order display rows by their first published creation, across releases.
+
+        Every Catalog edit creates new model rows. Sorting just the CURRENT
+        rows would lose the original creation order on the next publication.
+        Drafts that were never published must not influence the list.
+        """
+        if not model_keys:
+            return {}
+        with bypass_tenant_filter():
+            async with self._session_factory() as session:
+                keys = (
+                    (
+                        await session.execute(
+                            select(PermissionModel.model_key)
+                            .join(
+                                PermissionCatalogRelease,
+                                PermissionCatalogRelease.id == PermissionModel.catalog_release_id,
+                            )
+                            .where(
+                                col(PermissionModel.model_key).in_(model_keys),
+                                col(PermissionCatalogRelease.status).in_(("CURRENT", "RETIRED")),
+                            )
+                            .group_by(PermissionModel.model_key)
+                            .order_by(
+                                func.min(PermissionModel.create_time),
+                                func.min(PermissionModel.id),
+                                PermissionModel.model_key,
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+        return {key: index for index, key in enumerate(keys)}
 
     async def grant_references(
         self,
@@ -501,6 +556,7 @@ class SqlCatalogState:
         with bypass_tenant_filter():
             async with self._session_factory() as session:
                 async with session.begin():
+                    await acheck_transaction(session)
                     draft = (
                         (
                             await session.execute(
@@ -604,6 +660,7 @@ class SqlCatalogState:
         with bypass_tenant_filter():
             async with self._session_factory() as session:
                 async with session.begin():
+                    await acheck_transaction(session)
                     rows = list(
                         (
                             await session.execute(
@@ -645,6 +702,7 @@ class SqlCatalogState:
         with bypass_tenant_filter():
             async with self._session_factory() as session:
                 async with session.begin():
+                    await acheck_transaction(session)
                     await session.execute(
                         update(PermissionCatalogRelease)
                         .where(
@@ -675,6 +733,7 @@ class SqlCatalogState:
         with bypass_tenant_filter():
             async with self._session_factory() as session:
                 async with session.begin():
+                    await acheck_transaction(session)
                     await session.execute(
                         update(PermissionCatalogRelease)
                         .where(PermissionCatalogRelease.id == context.draft.release_id)
@@ -724,6 +783,7 @@ class SqlCatalogState:
         with bypass_tenant_filter():
             async with self._session_factory() as session:
                 async with session.begin():
+                    await acheck_transaction(session)
                     result = await session.execute(
                         update(PermissionCatalogRelease)
                         .where(
@@ -861,6 +921,8 @@ class SqlCatalogState:
                 )
             ).scalars()
         )
+        if any(row.kind != "CUSTOM" and row.retired_use_level_floor is not None for row in rows):
+            raise ValueError("retired-use floor belongs only to a controlled custom model")
         ids = [int(row.id) for row in rows if row.id is not None]
         pairs = (
             list(
@@ -894,15 +956,26 @@ class SqlCatalogState:
                 active=bool(row.active),
                 allow_same_level=bool(row.allow_same_level),
                 config_scope=row.config_scope,
+                visibility_only_resource_types=tuple(row.visibility_only_resource_types or ()),
+                visibility_level=row.visibility_level,
+                retired_use_level_floor=row.retired_use_level_floor,
             )
             for row in rows
             if row.kind == "CUSTOM"
         )
         standard_policy = {row.model_key: bool(row.allow_same_level) for row in rows if row.kind == "STANDARD"}
+        standard_actions = {
+            row.model_key: tuple(
+                action.code for action in actions.actions if action.code in selected.get(int(row.id or 0), ())
+            )
+            for row in rows
+            if row.kind == "STANDARD"
+        }
         return derive_permission_models(
             actions,
             custom_models=customs,
             standard_allow_same_level=standard_policy,
+            standard_action_codes=standard_actions or None,
         )
 
     @staticmethod
@@ -972,6 +1045,9 @@ class SqlCatalogState:
                 derived_level=model.derived_level,
                 active=model.active,
                 allow_same_level=model.allow_same_level,
+                visibility_only_resource_types=list(model.visibility_only_resource_types),
+                visibility_level=model.visibility_level,
+                retired_use_level_floor=model.retired_use_level_floor,
             )
             session.add(row)
             await session.flush()
@@ -1009,93 +1085,60 @@ class SqlCatalogImpact:
     ) -> CatalogImpactSummary:
         candidate_keys = set(action_impact.affected_model_keys)
         candidate_keys.update(model_impact.changed_model_keys)
+        # Scope-only changes can affect standards whose action selection stays
+        # identical. Include their existing Grants in the impact checksum too.
+        changed_actions = set(action_impact.changed_action_codes)
+        candidate_keys.update(
+            model.model_key
+            for model in (*before_models.models, *after_models.models)
+            if changed_actions.intersection(model.action_codes)
+        )
         before_by_key = {model.model_key: model for model in before_models.models}
         after_by_key = {model.model_key: model for model in after_models.models}
-        with bypass_tenant_filter():
-            async with self._session_factory() as session:
-                grants = (
-                    list(
-                        (
-                            await session.execute(
-                                select(PermissionGrant)
-                                .where(
-                                    PermissionGrant.state != "INACTIVE",
-                                    col(PermissionGrant.model_key).in_(candidate_keys or {""}),
-                                )
-                                .order_by(
-                                    PermissionGrant.tenant_id,
-                                    PermissionGrant.resource_type,
-                                    PermissionGrant.resource_id,
-                                    PermissionGrant.model_key,
-                                    PermissionGrant.id,
-                                )
-                            )
-                        ).scalars()
-                    )
-                    if candidate_keys
-                    else []
-                )
-                grant_ids = [int(row.id) for row in grants if row.id is not None]
-                sources = (
-                    list(
-                        (
-                            await session.execute(
-                                select(PermissionGrantAssignee)
-                                .where(
-                                    col(PermissionGrantAssignee.grant_id).in_(grant_ids),
-                                    PermissionGrantAssignee.state == "ACTIVE",
-                                )
-                                .order_by(
-                                    PermissionGrantAssignee.grant_id,
-                                    PermissionGrantAssignee.id,
-                                )
-                            )
-                        ).scalars()
-                    )
-                    if grant_ids
-                    else []
-                )
-        sources_by_grant: dict[int, list[PermissionGrantAssignee]] = {}
-        for source in sources:
-            sources_by_grant.setdefault(source.grant_id, []).append(source)
-        affected: list[tuple[PermissionGrant, set[str], set[str]]] = []
-        for grant in grants:
-            before_model = before_by_key.get(grant.model_key)
-            after_model = after_by_key.get(grant.model_key)
-            before_effective = set(
-                effective_model_action_codes(
-                    before_model,
-                    before_actions,
-                    grant.resource_type,
-                )
-                if before_model is not None
-                else ()
-            )
-            after_effective = set(
-                effective_model_action_codes(
-                    after_model,
-                    after_actions,
-                    grant.resource_type,
-                )
-                if after_model is not None
-                else ()
-            )
-            if before_effective == after_effective:
-                continue
-            affected.append((grant, before_effective, after_effective))
-        resource_keys = {(row.tenant_id, row.resource_type, row.resource_id) for row, _, _ in affected}
-        assignee_count = sum(len(sources_by_grant.get(int(row.id), ())) for row, _, _ in affected)
-        expansion_count = sum(
-            len(after - before) * len(sources_by_grant.get(int(row.id), ())) for row, before, after in affected
-        )
-        revocation_count = sum(
-            len(before - after) * len(sources_by_grant.get(int(row.id), ())) for row, before, after in affected
-        )
+        repository = CatalogImpactRepository(session_factory=self._session_factory)
+        digest = sha256(repr(("catalog-impact-v2", action_impact.checksum, model_impact.checksum)).encode())
+        resource_count = grant_count = assignee_count = expansion_count = revocation_count = 0
+        previous_resource = None
         affected_assignees_by_model: dict[str, int] = {}
-        for row, _, _ in affected:
-            affected_assignees_by_model[row.model_key] = affected_assignees_by_model.get(row.model_key, 0) + len(
-                sources_by_grant.get(int(row.id), ())
-            )
+        # Cache the small Catalog applicability matrix, never user x resource
+        # combinations. Grant and source pages are both bounded at 200 rows.
+        matrix = {}
+        async for grants in repository.agrant_pages(candidate_keys):
+            affected = []
+            for grant in grants:
+                key = (grant.model_key, grant.resource_type)
+                if key not in matrix:
+                    sets = []
+                    for model, actions in (
+                        (before_by_key.get(grant.model_key), before_actions),
+                        (after_by_key.get(grant.model_key), after_actions),
+                    ):
+                        sets.append(
+                            frozenset(effective_model_action_codes(model, actions, grant.resource_type))
+                            if model is not None
+                            else frozenset()
+                        )
+                    matrix[key] = tuple(sets)
+                before, after = matrix[key]
+                if before != after:
+                    affected.append((grant, before, after))
+            sources = await repository.asource_summaries([int(row.id) for row, _, _ in affected])
+            for row, before, after in affected:
+                count, source_digest = sources[int(row.id)]
+                resource = (row.tenant_id, row.resource_type, row.resource_id)
+                resource_count += resource != previous_resource
+                previous_resource = resource
+                grant_count += 1
+                assignee_count += count
+                expansion_count += len(after - before) * count
+                revocation_count += len(before - after) * count
+                affected_assignees_by_model[row.model_key] = affected_assignees_by_model.get(row.model_key, 0) + count
+                digest.update(
+                    repr(
+                        (*resource, row.model_key, tuple(sorted(before)), tuple(sorted(after)), count, source_digest)
+                    ).encode()
+                    + b"\n"
+                )
         before_action_by_code = {action.code: action for action in before_actions.actions}
         after_action_by_code = {action.code: action for action in after_actions.actions}
         action_changes = tuple(
@@ -1138,37 +1181,10 @@ class SqlCatalogImpact:
             )
             for model_key in model_impact.changed_model_keys
         )
-        source_signatures = {
-            int(row.id): tuple(
-                (
-                    source.source_fingerprint,
-                    source.version,
-                    source.protected,
-                )
-                for source in sources_by_grant.get(int(row.id), ())
-            )
-            for row, _, _ in affected
-        }
-        payload = (
-            action_impact.checksum,
-            model_impact.checksum,
-            tuple(
-                (
-                    row.tenant_id,
-                    row.resource_type,
-                    row.resource_id,
-                    row.model_key,
-                    tuple(sorted(before)),
-                    tuple(sorted(after)),
-                    source_signatures[int(row.id)],
-                )
-                for row, before, after in affected
-            ),
-        )
         return CatalogImpactSummary(
-            checksum=sha256(repr(payload).encode()).hexdigest(),
-            resource_count=len(resource_keys),
-            grant_count=len(affected),
+            checksum=digest.hexdigest(),
+            resource_count=resource_count,
+            grant_count=grant_count,
             assignee_count=assignee_count,
             expansion_count=expansion_count,
             revocation_count=revocation_count,
@@ -1219,12 +1235,11 @@ class SqlCatalogImpact:
             draft.action_release,
             custom_model_actions=custom_actions,
         )
-        references = await self._state.grant_references()
-        model_impact = calculate_model_impact(
-            before.model_release,
-            draft.model_release,
-            grant_references=references,
-        )
+        model_impact = calculate_model_impact(before.model_release, draft.model_release, grant_references={})
+        if model_impact.changed_model_keys:
+            model_impact = calculate_model_impact(
+                before.model_release, draft.model_release, grant_references=await self._state.grant_references()
+            )
         return await self.analyze_draft(
             action_impact=action_impact,
             model_impact=model_impact,
@@ -1232,6 +1247,62 @@ class SqlCatalogImpact:
             after_actions=draft.action_release,
             before_models=before.model_release,
             after_models=draft.model_release,
+        )
+
+    async def describe_affected_users(
+        self,
+        draft: CatalogDraftSnapshot,
+        *,
+        page: int = 1,
+        page_size: int = DEFAULT_AFFECTED_USER_PAGE_SIZE,
+    ) -> AffectedUsersPage:
+        """按草稿变更范围展开并分页返回去重活跃受影响用户。"""
+        before = await self._state.load_snapshot(draft.predecessor_release_id)
+        if (
+            before.action_release is None
+            or before.model_release is None
+            or draft.action_release is None
+            or draft.model_release is None
+        ):
+            raise PermissionPublishNotReadyError()
+        from bisheng.permission.domain.services.catalog_policy import calculate_action_impact
+        from bisheng.permission.domain.services.model_policy import calculate_model_impact
+
+        custom_actions = {
+            model.model_key: frozenset(model.selected_action_codes)
+            for model in before.model_release.models
+            if model.kind == "CUSTOM"
+        }
+        custom_actions.update(
+            {
+                model.model_key: frozenset(model.selected_action_codes)
+                for model in draft.model_release.models
+                if model.kind == "CUSTOM"
+            }
+        )
+        action_impact = calculate_action_impact(
+            before.action_release,
+            draft.action_release,
+            custom_model_actions=custom_actions,
+        )
+        model_impact = calculate_model_impact(before.model_release, draft.model_release, grant_references={})
+        candidate_keys = set(action_impact.affected_model_keys)
+        candidate_keys.update(model_impact.changed_model_keys)
+        changed_actions = set(action_impact.changed_action_codes)
+        candidate_keys.update(
+            model.model_key
+            for model in (*before.model_release.models, *draft.model_release.models)
+            if changed_actions.intersection(model.action_codes)
+        )
+        return await resolve_affected_users(
+            session_factory=self._session_factory,
+            candidate_model_keys=candidate_keys,
+            before_actions=before.action_release,
+            after_actions=draft.action_release,
+            before_models=before.model_release,
+            after_models=draft.model_release,
+            page=page,
+            page_size=page_size,
         )
 
 
@@ -1355,14 +1426,8 @@ class OpenFGACatalogProjector:
         for subject in TECHNICAL_MARKER_SUBJECTS[1:]:
             subject_active = active_by_subject[subject]
             if subject_active not in (frozenset(), frozenset({old_key})):
-                raise CatalogCommitUnknownError(
-                    f"Catalog active pointer for {subject} is {sorted(subject_active)}"
-                )
-        present_deletes = [
-            change
-            for change in deletes
-            if active_by_subject[change.user] == frozenset({old_key})
-        ]
+                raise CatalogCommitUnknownError(f"Catalog active pointer for {subject} is {sorted(subject_active)}")
+        present_deletes = [change for change in deletes if active_by_subject[change.user] == frozenset({old_key})]
         await self._client.write_tuples(
             writes=[
                 {
@@ -1401,11 +1466,7 @@ class OpenFGACatalogProjector:
         )
         prefix = "permission_catalog_release:"
         return {
-            subject: frozenset(
-                row["object"].removeprefix(prefix)
-                for row in rows
-                if row["object"].startswith(prefix)
-            )
+            subject: frozenset(row["object"].removeprefix(prefix) for row in rows if row["object"].startswith(prefix))
             for subject, rows in zip(TECHNICAL_MARKER_SUBJECTS, pages, strict=True)
         }
 
@@ -1419,6 +1480,13 @@ class OpenFGACatalogProjector:
                     f"Catalog active pointer for {subject} differs: {sorted(subject_active)}"
                 )
         return canonical
+
+    @staticmethod
+    def expected_stage_tuples(draft: CatalogDraftSnapshot) -> tuple[tuple[str, str, str], ...]:
+        """The original Catalog graph, without changing its active pointer."""
+        return tuple(
+            (row["user"], row["relation"], row["object"]) for row in OpenFGACatalogProjector._expected_tuples(draft)
+        )
 
     @staticmethod
     def _expected_tuples(
@@ -1462,6 +1530,7 @@ class OpenFGACatalogProjector:
         with bypass_tenant_filter():
             async with self._session_factory() as session:
                 async with session.begin():
+                    await acheck_transaction(session)
                     existing = set(
                         (
                             await session.execute(
@@ -1510,6 +1579,7 @@ class OpenFGACatalogProjector:
         with bypass_tenant_filter():
             async with self._session_factory() as session:
                 async with session.begin():
+                    await acheck_transaction(session)
                     await session.execute(
                         update(PermissionCatalogProjectionTuple)
                         .where(
@@ -1529,7 +1599,6 @@ class F048CatalogApi:
             "name": "协作编辑",
             "action_codes": (
                 "download",
-                "use",
                 "rename",
                 "edit",
                 "create_folder",
@@ -1549,7 +1618,6 @@ class F048CatalogApi:
             "name": "权限管理",
             "action_codes": (
                 "download",
-                "use",
                 "rename",
                 "edit",
                 "create_folder",
@@ -1598,7 +1666,7 @@ class F048CatalogApi:
         before = await self._state.load_snapshot(reservation.predecessor_id)
         if before.action_release is None or before.model_release is None:
             raise PermissionPublishNotReadyError()
-        actions, customs, standard_policy = await self._apply_changes(
+        actions, customs, standard_policy, standard_actions = await self._apply_changes(
             request.changes,
             before,
         )
@@ -1622,6 +1690,7 @@ class F048CatalogApi:
                     actions=actions,
                     custom_models=customs,
                     standard_allow_same_level=standard_policy,
+                    standard_action_codes=standard_actions,
                     grant_references=(await self._state.grant_references()),
                     model_reference_summaries=(await self._state.model_reference_summaries(deleted_model_keys)),
                     draft_owner_id=operator_id,
@@ -1652,6 +1721,47 @@ class F048CatalogApi:
         del operator_id
         return await self._draft_payload(await self._state.load_snapshot(draft_id))
 
+    async def list_draft_affected_users(
+        self,
+        *,
+        draft_id: int,
+        operator_id: int,
+        page: int = 1,
+        page_size: int = DEFAULT_AFFECTED_USER_PAGE_SIZE,
+    ) -> dict:
+        """Page draft-bound affected users after checking state, expiry, and base version."""
+        del operator_id
+        row = await self._state.release_row(draft_id)
+        if row.status != "DRAFT":
+            raise PermissionImpactExpiredError(msg="Catalog draft is no longer active")
+        draft = await self._state.load_snapshot(draft_id)
+        if draft.expires_at is not None and _as_utc(draft.expires_at) <= _as_utc(_utc_now_naive()):
+            raise PermissionImpactExpiredError(msg="Catalog draft has expired")
+        current = await self._state.current_release()
+        if int(current.id) != draft.predecessor_release_id:
+            raise PermissionVersionConflictError(msg="Catalog base release has changed")
+        impact = await self._impact.describe(draft)
+        if impact.checksum != draft.impact_checksum:
+            raise PermissionImpactExpiredError(msg="Catalog impact changed after draft creation")
+        users_page = await self._impact.describe_affected_users(draft, page=page, page_size=page_size)
+        return {
+            "draft_id": draft.release_id,
+            "total": users_page.total,
+            "page": users_page.page,
+            "page_size": users_page.page_size,
+            "has_more": users_page.has_more,
+            "cross_tenant": users_page.cross_tenant,
+            "items": [
+                {
+                    "user_id": item.user_id,
+                    "username": item.username,
+                    "tenant_id": item.tenant_id,
+                    "tenant_name": item.tenant_name,
+                }
+                for item in users_page.items
+            ],
+        }
+
     async def publish_draft(
         self,
         *,
@@ -1679,6 +1789,11 @@ class F048CatalogApi:
         impact = await self._impact.describe(draft)
         if impact.checksum != draft.impact_checksum:
             raise PermissionImpactExpiredError(msg="Catalog impact changed after draft creation")
+        affected_users = await self._impact.describe_affected_users(
+            draft,
+            page=1,
+            page_size=DEFAULT_AFFECTED_USER_PAGE_SIZE,
+        )
         expires_at = draft.expires_at or (_utc_now_naive() + timedelta(minutes=10))
         return {
             "draft_id": draft.release_id,
@@ -1688,6 +1803,18 @@ class F048CatalogApi:
                 "resource_count": impact.resource_count,
                 "grant_count": impact.grant_count,
                 "assignee_count": impact.assignee_count,
+                "affected_user_count": affected_users.total,
+                "affected_users_has_more": affected_users.has_more,
+                "affected_users_cross_tenant": affected_users.cross_tenant,
+                "affected_users": [
+                    {
+                        "user_id": item.user_id,
+                        "username": item.username,
+                        "tenant_id": item.tenant_id,
+                        "tenant_name": item.tenant_name,
+                    }
+                    for item in affected_users.items
+                ],
                 "expansion_count": impact.expansion_count,
                 "revocation_count": impact.revocation_count,
                 "action_changes": [
@@ -1728,6 +1855,9 @@ class F048CatalogApi:
         if snapshot.action_release is None or snapshot.model_release is None:
             raise PermissionPublishNotReadyError()
         authorization = await self._state.authorization_release(snapshot.release_id)
+        model_order = await self._state.model_creation_order(
+            tuple(model.model_key for model in snapshot.model_release.models)
+        )
         return {
             "id": snapshot.release_id,
             "release_key": snapshot.release_key,
@@ -1757,8 +1887,13 @@ class F048CatalogApi:
                     "allow_same_level": model.allow_same_level,
                     "action_codes": list(model.selected_action_codes),
                     "version": row.version,
+                    "visibility_only_resource_types": list(model.visibility_only_resource_types),
+                    "visibility_level": model.visibility_level,
                 }
-                for model in snapshot.model_release.models
+                for model in sorted(
+                    snapshot.model_release.models,
+                    key=lambda model: model_order.get(model.model_key, len(model_order)),
+                )
             ],
             "presets": [
                 {
@@ -1797,12 +1932,17 @@ class F048CatalogApi:
                 active=model.active,
                 allow_same_level=model.allow_same_level,
                 config_scope=model.config_scope,
+                visibility_only_resource_types=model.visibility_only_resource_types,
+                visibility_level=model.visibility_level,
+                retired_use_level_floor=model.retired_use_level_floor,
             )
             for model in before.model_release.models
             if model.kind == "CUSTOM"
         }
         standard_by_key = {model.model_key: model for model in before.model_release.models if model.kind == "STANDARD"}
         standard_policy = {key: model.allow_same_level for key, model in standard_by_key.items()}
+        standard_actions = {key: model.selected_action_codes for key, model in standard_by_key.items()}
+        explicitly_updated_standards: set[str] = set()
         touched_standard_keys: set[str] = set()
         for change in changes:
             kind = change.type
@@ -1840,16 +1980,31 @@ class F048CatalogApi:
                     allow_same_level=bool(change.allow_same_level),
                 )
             elif kind == CatalogChangeType.UPDATE_MODEL:
-                model = self._custom_model(change.model_key, custom_by_key)
-                custom_by_key[model.model_key] = replace(
-                    model,
-                    name=change.name if change.name is not None else model.name,
-                    action_codes=(change.action_codes if change.action_codes is not None else model.action_codes),
-                    active=(change.active if change.active is not None else model.active),
-                    allow_same_level=(
-                        change.allow_same_level if change.allow_same_level is not None else model.allow_same_level
-                    ),
-                )
+                if change.model_key and change.model_key in standard_by_key:
+                    standard_model = standard_by_key[change.model_key]
+                    # Standard names and activation are fixed; actions and same-level policy are editable.
+                    if change.name is not None and change.name.strip() != standard_model.name:
+                        raise ImmutableStandardModelError(msg="Standard model name is immutable")
+                    if change.active is False:
+                        raise ImmutableStandardModelError(msg="Standard model cannot be deactivated")
+                    if change.action_codes is not None:
+                        if not change.action_codes:
+                            raise InvalidCatalogActionError(msg="Standard model must include at least one action")
+                        standard_actions[change.model_key] = tuple(change.action_codes)
+                        explicitly_updated_standards.add(change.model_key)
+                    if change.allow_same_level is not None:
+                        standard_policy[change.model_key] = change.allow_same_level
+                else:
+                    model = self._custom_model(change.model_key, custom_by_key)
+                    custom_by_key[model.model_key] = replace(
+                        model,
+                        name=change.name if change.name is not None else model.name,
+                        action_codes=(change.action_codes if change.action_codes is not None else model.action_codes),
+                        active=(change.active if change.active is not None else model.active),
+                        allow_same_level=(
+                            change.allow_same_level if change.allow_same_level is not None else model.allow_same_level
+                        ),
+                    )
             elif kind == CatalogChangeType.SET_MODEL_ACTIVE:
                 if change.active is None:
                     raise PermissionModelStateConflictError()
@@ -1878,14 +2033,24 @@ class F048CatalogApi:
             else:
                 raise InvalidCatalogActionError()
             if change.model_key and change.model_key in standard_by_key:
-                if change.type is not CatalogChangeType.SET_ALLOW_SAME_LEVEL:
+                if change.type not in {
+                    CatalogChangeType.SET_ALLOW_SAME_LEVEL,
+                    CatalogChangeType.UPDATE_MODEL,
+                }:
                     touched_standard_keys.add(change.model_key)
         try:
             action_release = derive_action_release(actions)
+            action_by_code = {action.code: action for action in action_release.actions}
+            for model_key in explicitly_updated_standards:
+                for code in standard_actions[model_key]:
+                    action = action_by_code.get(code)
+                    if action is None or not action.active or action.level is None:
+                        raise ValueError(f"standard model {model_key} selects unavailable action: {code}")
             derive_permission_models(
                 action_release,
                 custom_models=custom_by_key.values(),
                 standard_allow_same_level=standard_policy,
+                standard_action_codes=standard_actions,
             )
         except SameLevelGrantRequiresManagePermission as exc:
             raise SameLevelGrantRequiresManagePermissionError(
@@ -1906,6 +2071,7 @@ class F048CatalogApi:
             tuple(actions),
             tuple(custom_by_key[key] for key in sorted(custom_by_key)),
             standard_policy,
+            standard_actions,
         )
 
     @staticmethod

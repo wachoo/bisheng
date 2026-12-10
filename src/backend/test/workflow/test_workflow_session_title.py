@@ -103,6 +103,23 @@ def test_existing_title_is_not_overwritten(title_context):
     assert title_context.received == []
 
 
+@pytest.mark.parametrize("failure", ["unset", "configuration", "model"])
+def test_optional_title_unavailable_does_not_raise(monkeypatch, title_context, failure):
+    def unavailable(**kwargs):
+        raise RuntimeError("title model offline")
+
+    if failure == "unset":
+        monkeypatch.setattr(
+            callback_module.LLMService, "get_workbench_llm_sync", lambda **kwargs: SimpleNamespace(chat_title_llm=None)
+        )
+    else:
+        method = "get_workbench_llm_sync" if failure == "configuration" else "get_bisheng_llm_sync"
+        monkeypatch.setattr(callback_module.LLMService, method, unavailable)
+    title_context.callback.generate_session_title()
+    assert title_context.session.name == ""
+    assert title_context.received == []
+
+
 @pytest.mark.parametrize("category,should_schedule", [("question", True), ("guide_word", False)])
 @pytest.mark.parametrize("session_exists", [False, True])
 def test_title_is_scheduled_after_question_not_session_creation(
@@ -128,5 +145,17 @@ def test_title_is_scheduled_after_question_not_session_creation(
     monkeypatch.setattr(callback_module, "save_message_citations_sync", lambda **kwargs: None)
     monkeypatch.setattr(callback_module.telemetry_service, "log_event_sync", lambda **kwargs: None)
     monkeypatch.setattr(callback_module.thread_pool, "submit", lambda key, fn, *args: scheduled.append(fn))
+    from contextlib import nullcontext
+
+    def save_message(message, template):
+        return SimpleNamespace(id=1), insert_session(template) if template is not None else None
+
+    # This test owns title scheduling; durable storage is covered by real SQL
+    # in test_moderation_continuation rather than a live database here.
+    monkeypatch.setattr(
+        callback_module,
+        "ConversationPersistence",
+        lambda user_id: SimpleNamespace(scope=lambda *args: nullcontext(), save=save_message),
+    )
     callback.save_chat_message(callback_module.ChatResponse(category=category, message="Hello", source=0, type="over"))
     assert (callback.generate_session_title in scheduled) is should_schedule

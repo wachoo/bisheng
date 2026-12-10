@@ -2,10 +2,11 @@
 
 Continue/resume used to have no mutual exclusion at all: two queue items for
 the same svid both wrote FINAL_RESULT onto the same ChatMessage row, and the
-later wrap-up erased a cited report. The Redis run lock is the ONLY mutex for
+later wrap-up erased a cited report. The Redis driver lock is the ONLY mutex for
 continue/resume — the DB status cannot be one, because /workbench/continue
 flips the row to IN_PROGRESS before it enqueues, so every follow-up turn
-arrives in that status.
+arrives in that status. The lock itself (taken in ``_unified_run_scope``) is
+covered by ``test_planned_run_unified.py``; this file covers the status handling.
 """
 
 from __future__ import annotations
@@ -16,18 +17,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-import bisheng.core.cache.redis_manager as redis_manager_mod
 from bisheng.linsight.domain import task_exec as te
 from bisheng.linsight.domain.models.linsight_session_version import (
     LinsightSessionVersion,
     SessionVersionStatusEnum,
 )
-from bisheng.linsight.domain.task_exec import (
-    LINSIGHT_RUN_LOCK_KEY_PREFIX,
-    LINSIGHT_RUN_LOCK_TTL_SECONDS,
-    LinsightWorkflowTask,
-    TaskAlreadyInProgressError,
-)
+from bisheng.linsight.domain.task_exec import LinsightWorkflowTask, TaskAlreadyInProgressError
 from test.linsight.test_deferred_ingest_worker import FakeStateManager
 
 
@@ -59,54 +54,6 @@ def fail_open_lock(monkeypatch: pytest.MonkeyPatch):
         yield
 
     monkeypatch.setattr(LinsightWorkflowTask, "_acquire_session_run_lock", _open)
-
-
-@pytest.fixture
-def redis_lock(monkeypatch: pytest.MonkeyPatch):
-    client = SimpleNamespace(
-        async_connection=SimpleNamespace(set=AsyncMock(return_value=True)),
-        adelete=AsyncMock(),
-    )
-    monkeypatch.setattr(redis_manager_mod, "get_redis_client", AsyncMock(return_value=client))
-    return client
-
-
-async def test_run_lock_uses_set_nx_ex_and_releases(redis_lock):
-    task = LinsightWorkflowTask()
-    task.session_version_id = "sv-lock"
-    async with task._acquire_session_run_lock():
-        pass
-    redis_lock.async_connection.set.assert_awaited_once_with(
-        f"{LINSIGHT_RUN_LOCK_KEY_PREFIX}sv-lock",
-        b"1",
-        nx=True,
-        ex=LINSIGHT_RUN_LOCK_TTL_SECONDS,
-    )
-    redis_lock.adelete.assert_awaited_once_with(f"{LINSIGHT_RUN_LOCK_KEY_PREFIX}sv-lock")
-
-
-async def test_run_lock_rejects_when_already_held(redis_lock):
-    redis_lock.async_connection.set.return_value = False
-    task = LinsightWorkflowTask()
-    task.session_version_id = "sv-lock"
-    with pytest.raises(TaskAlreadyInProgressError):
-        async with task._acquire_session_run_lock():
-            raise AssertionError("second driver must not enter")
-    redis_lock.adelete.assert_not_awaited()
-
-
-async def test_run_lock_fail_open_when_redis_client_unavailable(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        redis_manager_mod,
-        "get_redis_client",
-        AsyncMock(side_effect=RuntimeError("redis manager missing")),
-    )
-    task = LinsightWorkflowTask()
-    task.session_version_id = "sv-lock"
-    entered = False
-    async with task._acquire_session_run_lock():
-        entered = True
-    assert entered is True
 
 
 async def test_managed_resume_enters_in_progress_after_api_flip(monkeypatch: pytest.MonkeyPatch, fail_open_lock):
@@ -154,3 +101,79 @@ async def test_async_continue_swallows_in_progress_and_does_not_fail_session(
     await task.async_continue("sv-lock", "追问", tenant_id=3)
 
     task._handle_execution_error.assert_not_awaited()
+
+
+def _resume_lock(task: LinsightWorkflowTask, outcomes: list) -> list[str]:
+    """``_managed_resume`` that raises the queued errors in order, then enters."""
+    entered: list[str] = []
+
+    @asynccontextmanager
+    async def _managed_resume():
+        if outcomes:
+            raise outcomes.pop(0)
+        entered.append("resume")
+        yield _session(status=SessionVersionStatusEnum.WAITING_FOR_USER_INPUT)
+
+    task._managed_resume = _managed_resume
+    task._resume_workflow = AsyncMock()
+    return entered
+
+
+@pytest.fixture
+def no_wait(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(te, "_RESUME_LOCK_RETRY_SECONDS", 0)
+
+
+async def test_resume_waits_for_the_parking_run_to_drop_its_lock(monkeypatch: pytest.MonkeyPatch, no_wait):
+    # The answer lands while the run that asked is still closing: the resume must
+    # run once the lock is free instead of being discarded (task stuck forever).
+    task, _ = _task(_session(status=SessionVersionStatusEnum.WAITING_FOR_USER_INPUT))
+    monkeypatch.setattr(
+        te.LinsightSessionVersionDao,
+        "get_by_id",
+        AsyncMock(return_value=_session(status=SessionVersionStatusEnum.WAITING_FOR_USER_INPUT)),
+    )
+    entered = _resume_lock(task, [TaskAlreadyInProgressError("held"), TaskAlreadyInProgressError("held")])
+
+    await task._resume_after_park_closes("答案")
+
+    assert entered == ["resume"]
+    task._resume_workflow.assert_awaited_once()
+
+
+@pytest.mark.parametrize("status", [SessionVersionStatusEnum.IN_PROGRESS, SessionVersionStatusEnum.TERMINATED])
+async def test_resume_gives_up_when_the_record_no_longer_waits(monkeypatch: pytest.MonkeyPatch, no_wait, status):
+    # IN_PROGRESS: another worker is already driving this run; TERMINATED: the user stopped it.
+    task, _ = _task(_session(status=status))
+    monkeypatch.setattr(te.LinsightSessionVersionDao, "get_by_id", AsyncMock(return_value=_session(status=status)))
+    entered = _resume_lock(task, [TaskAlreadyInProgressError("held")])
+
+    with pytest.raises(TaskAlreadyInProgressError):
+        await task._resume_after_park_closes("答案")
+    assert entered == []
+
+
+async def test_resume_does_not_retry_a_busy_conversation(no_wait):
+    # The busy conversation already stored the item in its pending list.
+    task, _ = _task(_session(status=SessionVersionStatusEnum.WAITING_FOR_USER_INPUT))
+    entered = _resume_lock(task, [te.ConversationBusyError("busy"), TaskAlreadyInProgressError("x")])
+
+    with pytest.raises(te.ConversationBusyError):
+        await task._resume_after_park_closes("答案")
+    assert entered == []
+
+
+async def test_resume_stops_retrying_after_one_lease(monkeypatch: pytest.MonkeyPatch, no_wait):
+    task, _ = _task(_session(status=SessionVersionStatusEnum.WAITING_FOR_USER_INPUT))
+    monkeypatch.setattr(
+        te.LinsightSessionVersionDao,
+        "get_by_id",
+        AsyncMock(return_value=_session(status=SessionVersionStatusEnum.WAITING_FOR_USER_INPUT)),
+    )
+    clock = iter([0.0, 10.0])
+    monkeypatch.setattr(te, "time", SimpleNamespace(monotonic=lambda: next(clock, 999.0)))
+    entered = _resume_lock(task, [TaskAlreadyInProgressError("held")] * 5)
+
+    with pytest.raises(TaskAlreadyInProgressError):
+        await task._resume_after_park_closes("答案")
+    assert entered == []

@@ -2,7 +2,7 @@
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 
@@ -14,7 +14,7 @@ from bisheng.knowledge.domain.services import knowledge_permission_service as pe
 from bisheng.permission.application import business_authorization as business
 from bisheng.permission.application.control_state import PermissionResourceSnapshot
 from bisheng.permission.application.identity import reset_current_permission_actor, set_current_permission_actor
-from bisheng.permission.domain.services.data_scope import DATA_SCOPE_PERSONAL
+from bisheng.permission.domain.services.data_scope import DATA_SCOPE_ALL, DATA_SCOPE_PERSONAL
 from bisheng.permission.domain.services.permission_action_service import PermissionActor
 
 
@@ -83,7 +83,11 @@ def batch_visibility(monkeypatch):
         )
 
     state.files = AsyncMock(side_effect=load_files)
-    state.space = AsyncMock(return_value=SimpleNamespace(id=10, tenant_id=1, type=KnowledgeTypeEnum.SPACE.value))
+    state.space = AsyncMock(
+        return_value=SimpleNamespace(
+            id=10, tenant_id=1, type=KnowledgeTypeEnum.SPACE.value, state=1, model_transition=None
+        )
+    )
     state.single_file = AsyncMock(side_effect=AssertionError("files must be loaded in batches"))
     state.versions = SimpleNamespace(
         get_permission_snapshots=AsyncMock(side_effect=snapshots),
@@ -109,6 +113,8 @@ def batch_visibility(monkeypatch):
         )
         result._non_primary_ids = AsyncMock(return_value=set())
         result._list_primary_file_ids_in_space = AsyncMock(return_value=set(rows))
+        # These rows are successful; T657 covers the real SQL status boundary.
+        result._successful_file_ids = AsyncMock(side_effect=lambda _space_id, file_ids=None: set(file_ids or ()))
         result._config = lambda: SimpleNamespace(index_filter_threshold=10000)
         return result
 
@@ -127,7 +133,7 @@ async def test_thousand_file_filters_use_bounded_bulk_loading(batch_visibility, 
     else:
         assert await service.post_filter_visible_files(10, state.rows) == state.allowed
 
-    state.space.assert_awaited_once_with(10)
+    assert state.space.await_args_list == [call(10)] * (2 if prefilter else 1)
     assert state.files.await_count == 11
     assert state.versions.get_permission_snapshots.await_count == 11
     assert state.runtime.batch_check_actions.await_count == 11
@@ -150,7 +156,7 @@ async def test_concurrent_large_space_filters_do_not_multiply_connections_by_fil
     results = await asyncio.wait_for(asyncio.gather(*(request(index % 2) for index in range(8))), timeout=10)
 
     assert results == [len(state.allowed)] * 8
-    assert state.space.await_count == 8
+    assert state.space.await_args_list == [call(10)] * 12
     assert state.files.await_count == 88
     assert state.versions.get_permission_snapshots.await_count == 88
     assert state.peak_io <= 8
@@ -179,7 +185,8 @@ async def test_postfilter_rechecks_permission_changes_after_prefilter(batch_visi
     assert state.versions.get_permission_snapshots.await_count == 12
 
 
-async def test_invalid_missing_and_cross_space_targets_stay_invisible(batch_visibility):
+@pytest.mark.parametrize("business_read", [False, True])
+async def test_invalid_missing_and_cross_space_targets_stay_invisible(batch_visibility, business_read):
     state = batch_visibility
     for index in list(state.rows):
         if index > 10:
@@ -192,7 +199,7 @@ async def test_invalid_missing_and_cross_space_targets_stay_invisible(batch_visi
     state.modes[8] = "INVALID"
     state.rows[9].file_level_path = "9"
 
-    result = await state.service().post_filter_visible_files(10, range(1, 12))
+    result = await state.service().post_filter_visible_files(10, range(1, 12), business_read=business_read)
 
     assert result == {1, 10}
 
@@ -206,9 +213,39 @@ async def test_empty_inputs_do_not_initialize_permissions(batch_visibility, pref
         assert (await service.build_index_prefilter(10, None)).is_empty
     else:
         assert await service.post_filter_visible_files(10, []) == set()
-    state.space.assert_not_awaited()
+    assert state.space.await_args_list == ([call(10)] if prefilter else [])
     state.files.assert_not_awaited()
     state.adapter.assert_not_awaited()
+
+
+async def test_detail_business_read_admits_admin_without_changing_retrieval_visibility(batch_visibility):
+    state = batch_visibility
+    actor = PermissionActor(user_id=7, current_tenant_id=1, tenant_admin_tenant_ids=frozenset({1}))
+    token = set_current_permission_actor(actor)
+    state.allowed.clear()
+    try:
+        service = state.service()
+        assert await service.post_filter_visible_files(10, [1, 2], business_read=True) == {1, 2}
+        assert await service.post_filter_visible_files(10, [1, 2]) == set()
+    finally:
+        reset_current_permission_actor(token)
+
+
+@pytest.mark.parametrize("admin_tenant,data_scope", [(99, DATA_SCOPE_ALL), (1, DATA_SCOPE_PERSONAL)])
+async def test_detail_business_read_does_not_expand_foreign_or_narrowed_admin(
+    batch_visibility, admin_tenant, data_scope
+):
+    state = batch_visibility
+    state.allowed.clear()
+    token = set_current_permission_actor(
+        PermissionActor(
+            user_id=7, current_tenant_id=1, tenant_admin_tenant_ids=frozenset({admin_tenant}), data_scope=data_scope
+        )
+    )
+    try:
+        assert await state.service().post_filter_visible_files(10, [1, 2], business_read=True) == set()
+    finally:
+        reset_current_permission_actor(token)
 
 
 async def test_missing_space_has_no_visible_files(batch_visibility):

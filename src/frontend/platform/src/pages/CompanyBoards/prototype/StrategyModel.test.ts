@@ -22,7 +22,7 @@ it("limits the construction ledger to online employees with a first release", ()
     ],
     departments: [],
     runtime: { usage: [] },
-  } as BoardOverview;
+  } as unknown as BoardOverview;
 
   const { workers, onlineWorkers } = strategyRows(data);
   expect(onlineWorkers.map((row) => row.asset_key)).toEqual(["flow:online", "app:dify"]);

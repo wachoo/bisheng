@@ -99,9 +99,7 @@ async def test_upload_starts_unpublished_and_duplicate_conflicts(packages):
 
 
 async def test_macos_intel_and_apple_silicon_are_distinct_builds(packages):
-    intel = await packages.upload(
-        **upload_kwargs(platform="macos", file_name="G-WORK-Desktop-3.1.0-x64.dmg")
-    )
+    intel = await packages.upload(**upload_kwargs(platform="macos", file_name="G-WORK-Desktop-3.1.0-x64.dmg"))
     silicon = await packages.upload(
         **upload_kwargs(platform="macos", arch="arm64", file_name="G-WORK-Desktop-3.1.0-arm64.dmg")
     )
@@ -144,9 +142,7 @@ async def test_download_requires_publication(packages):
 
 
 def test_validate_upload_normalizes_values():
-    platform, arch, version, name = validate_upload(
-        " Windows ", "", " 3.1.0 ", " G-WORK-Desktop-3.1.0.EXE ", 1
-    )
+    platform, arch, version, name = validate_upload(" Windows ", "", " 3.1.0 ", " G-WORK-Desktop-3.1.0.EXE ", 1)
     assert (platform, arch, version, name) == ("windows", "x64", "3.1.0", "G-WORK-Desktop-3.1.0.EXE")
 
     assert validate_upload(" macOS ", " ARM64 ", "3.1.0", "a.dmg", 1)[1] == "arm64"

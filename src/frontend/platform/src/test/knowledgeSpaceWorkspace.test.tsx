@@ -146,6 +146,19 @@ it("opens deep folder links while preserving the independent QA and management t
   expect(screen.getByRole("region", { name: "sidebar.personal" })).toBeVisible();
 });
 
+it.each(["/filelib?view=admin", "/filelib?view=spaces", "/filelib?view=admin&section=status"])(
+  "opens the management directory directly from %s",
+  async (entry) => {
+    mount(entry);
+    expect(await screen.findByTestId("files")).toHaveTextContent('"view":"admin"');
+    expect(screen.getByRole("tab", { name: "f118.manage_spaces" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(screen.queryByRole("radio", { name: "companyBoards:spaces.statusTitle" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/filelib/7?view=admin");
+    expect(mock.get.mock.calls.some(([url]) => url.endsWith("/department/status"))).toBe(false);
+  },
+);
+
 it("rejects invalid directory links without loading their file content", async () => {
   mount("/filelib/7?parent_id=9&parent_id=10");
   expect(screen.getByText("f118.scope_unavailable")).toBeVisible();

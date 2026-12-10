@@ -1,27 +1,22 @@
 import { Button, Tabs } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
-import { useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { userContext } from "@/contexts/userContext";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useKnowledgePageScope } from "@/hooks/useKnowledgePageScope";
 import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
-import { canManageWorkbenchConfig } from "@/pages/ModelPage/manage/permissions";
 import { KnowledgeScopeUnavailable } from "./components/KnowledgeScopeUnavailable";
-import DepartmentSpaces from "./DepartmentSpaces";
 import KnowledgeQa from "./KnowledgeQa";
 import { KnowledgeSpaceWorkspace } from "./KnowledgeSpaceWorkspace";
 
 const pageWindow = window as Window & { LibPage?: { type: string } };
 
 export default function KnowledgePage() {
-  const { user } = useContext(userContext);
-  const { t } = useTranslation(["knowledge", "companyBoards"]);
+  const { t } = useTranslation("knowledge");
   const { id } = useParams();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { scopes, isLoading, canManage, retry } = useKnowledgePageScope();
-  const canManageDepartmentSpaces = canManageWorkbenchConfig(user);
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(
     null,
   );
@@ -40,14 +35,17 @@ export default function KnowledgePage() {
   const activeKey =
     requested === "admin" && canManage
       ? "admin"
-      : requested === "spaces" && canManageDepartmentSpaces
-        ? "spaces"
-        : requested === "qa" && id === undefined
-          ? "qa"
-          : "file";
+      : requested === "qa" && id === undefined
+        ? "qa"
+        : "file";
   useEffect(() => {
     delete pageWindow.LibPage;
   }, []);
+  if (canManage && id === undefined && (
+    requested === "spaces" || (requested === "admin" && params.get("section") === "status")
+  )) {
+    return <Navigate to="/filelib?view=admin" replace />;
+  }
   const unavailable = isLoading ? (
     <LoadingState size="page" className="h-full" label={t("f118.loading_space")} />
   ) : (
@@ -103,16 +101,6 @@ export default function KnowledgePage() {
                   label: t("f118.manage_spaces"),
                   icon: <Outlined.Books aria-hidden="true" />,
                   children: adminContent,
-                },
-              ]
-            : []),
-          ...(canManageDepartmentSpaces
-            ? [
-                {
-                  key: "spaces",
-                  label: t("spaces.departmentSpaces", { ns: "companyBoards" }),
-                  icon: <Outlined.Books aria-hidden="true" />,
-                  children: <DepartmentSpaces />,
                 },
               ]
             : []),

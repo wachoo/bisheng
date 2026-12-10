@@ -366,19 +366,8 @@
   "loading": "Loading dashboard data…",
   "denied": "Your account cannot access this dashboard",
   "spaces": {
-    "directoryTitle": "Space directory",
-    "statusTitle": "Space status",
-    "departmentSpaces": "Department knowledge spaces",
-    "all": "All spaces",
-    "manage": "Manage department spaces",
-    "scope": "Scope",
     "name": "Name",
     "department": "Department",
-    "status": "Status",
-    "access": "Access",
-    "display": "Workbench visibility",
-    "hidden": "Hidden",
-    "shown": "Visible",
     "empty": "No records",
     "by": "Assign by",
     "space": "Knowledge space",
@@ -388,18 +377,6 @@
     "category": "Business category",
     "apply": "Apply to {{count}} selected",
     "inherit": "Restore inheritance",
-    "saved": "Updated {{count}} items",
-    "states": {
-      "0": "Unpublished",
-      "1": "Available",
-      "2": "Copying",
-      "3": "Rebuilding",
-      "4": "Failed"
-    },
-    "accessTypes": {
-      "public": "Open",
-      "private": "Private",
-      "approval": "Approval required"
-    }
+    "saved": "Updated {{count}} items"
   }
 }

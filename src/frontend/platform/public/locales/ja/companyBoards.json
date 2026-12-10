@@ -366,19 +366,8 @@
   "loading": "データを読み込んでいます…",
   "denied": "このアカウントには閲覧権限がありません",
   "spaces": {
-    "directoryTitle": "スペース一覧",
-    "statusTitle": "スペースの状態",
-    "departmentSpaces": "部門ナレッジスペース",
-    "all": "すべてのスペース",
-    "manage": "部門スペースを管理",
-    "scope": "表示範囲",
     "name": "名称",
     "department": "所属部門",
-    "status": "稼働状態",
-    "access": "参加方法",
-    "display": "ワークベンチ表示",
-    "hidden": "非表示",
-    "shown": "表示",
     "empty": "データがありません",
     "by": "設定対象",
     "space": "ナレッジスペース",
@@ -388,18 +377,6 @@
     "category": "業務分類",
     "apply": "選択した {{count}} 件に適用",
     "inherit": "継承に戻す",
-    "saved": "{{count}} 件を更新しました",
-    "states": {
-      "0": "未公開",
-      "1": "利用可能",
-      "2": "コピー中",
-      "3": "再構築中",
-      "4": "失敗"
-    },
-    "accessTypes": {
-      "public": "公開",
-      "private": "非公開",
-      "approval": "承認制"
-    }
+    "saved": "{{count}} 件を更新しました"
   }
 }

@@ -1,11 +1,12 @@
 """Adapt authorized managed bundles to the assistant's native tool interface."""
 import asyncio
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
 from langchain_core.tools import StructuredTool
 
+from bisheng.common.board_observation import current_observation
 from bisheng.linsight.domain.services.skill_store import SkillStore
 from bisheng.linsight.domain.services.user_skills import UserSkillsService
 
@@ -28,9 +29,13 @@ async def bind_skill_tools(rows, tools):
         if row is None:
             return "Skill unavailable"
         try:
-            return store.read_text(row.tenant_id, name, row.content_hash, path, owner_user_id=row.owner_user_id)
+            instructions = store.read_text(row.tenant_id, name, row.content_hash, path, owner_user_id=row.owner_user_id)
         except (FileNotFoundError, ValueError):
             return "Skill file unavailable"
+        observation = current_observation.get()
+        if observation and row.owner_user_id == 0 and PurePosixPath(path.replace("\\", "/")) == PurePosixPath("SKILL.md"):
+            observation.record("skill", row.id, "entered", f"skill:{row.id}")
+        return instructions
 
     workspace = None
     interpreter = next((tool for tool in tools if tool.name == "bisheng_code_interpreter"), None)

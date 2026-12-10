@@ -60,6 +60,7 @@ async def packages(tmp_path, monkeypatch):
 def upload_kwargs(**overrides):
     values = {
         "platform": "windows",
+        "arch": "x64",
         "version": "3.1.0",
         "file_name": "G-WORK-Desktop-3.1.0.exe",
         "size": 1024,
@@ -73,6 +74,8 @@ def upload_kwargs(**overrides):
     "overrides",
     [
         {"platform": "linux"},
+        {"platform": "windows", "arch": "arm64"},
+        {"platform": "macos", "arch": "riscv64"},
         {"version": "bad version"},
         {"file_name": "installer.txt"},
         {"size": MAX_UPLOAD_BYTES + 1},
@@ -93,6 +96,17 @@ async def test_upload_starts_unpublished_and_duplicate_conflicts(packages):
     with pytest.raises(DshClientPackageConflictError):
         await packages.upload(**upload_kwargs())
     assert len(packages.storage.objects) == 1
+
+
+async def test_macos_intel_and_apple_silicon_are_distinct_builds(packages):
+    intel = await packages.upload(**upload_kwargs(platform="macos", file_name="G-WORK-Desktop-3.1.0-x64.dmg"))
+    silicon = await packages.upload(
+        **upload_kwargs(platform="macos", arch="arm64", file_name="G-WORK-Desktop-3.1.0-arm64.dmg")
+    )
+    assert (intel.arch, silicon.arch) == ("x64", "arm64")
+
+    with pytest.raises(DshClientPackageConflictError):
+        await packages.upload(**upload_kwargs(platform="macos", arch="arm64", file_name="again.dmg"))
 
 
 async def test_public_list_only_published_supported_platforms_and_delete(packages):
@@ -128,5 +142,7 @@ async def test_download_requires_publication(packages):
 
 
 def test_validate_upload_normalizes_values():
-    platform, version, name = validate_upload(" Windows ", " 3.1.0 ", " G-WORK-Desktop-3.1.0.EXE ", 1)
-    assert (platform, version, name) == ("windows", "3.1.0", "G-WORK-Desktop-3.1.0.EXE")
+    platform, arch, version, name = validate_upload(" Windows ", "", " 3.1.0 ", " G-WORK-Desktop-3.1.0.EXE ", 1)
+    assert (platform, arch, version, name) == ("windows", "x64", "3.1.0", "G-WORK-Desktop-3.1.0.EXE")
+
+    assert validate_upload(" macOS ", " ARM64 ", "3.1.0", "a.dmg", 1)[1] == "arm64"

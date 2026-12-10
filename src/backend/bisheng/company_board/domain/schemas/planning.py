@@ -28,21 +28,18 @@ class Topic(Item):
     delete: bool = False
 
 
-class DateRange(BaseModel):
+class Support(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID | None = None
     start: date
     end: date | None = None
+    department: int = Field(gt=0)
 
     @model_validator(mode="after")
     def date_order(self):
         if self.end and self.end < self.start:
             raise ValueError("结束日期不能早于开始日期")
         return self
-
-
-class Support(DateRange):
-    department: int = Field(gt=0)
 
 
 class PlannedItem(Item):
@@ -61,7 +58,6 @@ class PlannedItem(Item):
 class Scene(PlannedItem):
     kind: Literal["scene"]
     supports: list[Support] = Field(default_factory=list, max_length=100)
-    recognition: list[DateRange] = Field(default_factory=list, max_length=100)
     support_department_ids: list[Annotated[int, Field(gt=0)]] | None = Field(default=None, max_length=100)
     asset_keys: list[Annotated[str, Field(min_length=1, max_length=160)]] | None = None
 

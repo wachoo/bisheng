@@ -21,7 +21,7 @@ export default function EditAssistantDialog({ assetId, logo, viewLogo, name, des
     const [formData, setFormData] = useState({ logo: '', name: '', desc: '' });
 
     useEffect(() => {
-        setFormData({ logo, name, desc, viewLogo })
+        setFormData({ logo, name, desc: desc ?? '', viewLogo })
     }, [logo, name, desc, viewLogo])
     // console.log(formData, name, desc);
 
@@ -82,7 +82,9 @@ export default function EditAssistantDialog({ assetId, logo, viewLogo, name, des
         setSaving(true);
         try {
             await assetContext.current!.persist("assistant", async () => assetId);
-            onSave(formData);
+            const detailsChanged = formData.logo !== logo || formData.viewLogo !== viewLogo ||
+                formData.name !== name || formData.desc !== (desc ?? '');
+            onSave(detailsChanged ? formData : undefined);
         } catch (error) {
             showApiError(error);
         } finally {
@@ -127,10 +129,10 @@ export default function EditAssistantDialog({ assetId, logo, viewLogo, name, des
                 <Textarea id="desc" name="desc" placeholder={t('build.enterDesc')} maxLength={1000} value={formData.desc} onChange={handleChange} textareaClassName={"mt-2"} showCount />
                 {errors.desc && <p className="bisheng-tip mt-1">{errors.desc}</p>}
             </div>
+            <AssetContextFields ref={assetContext} assetKey={"assistant:" + assetId} />
         </div>
-        <AssetContextFields ref={assetContext} assetKey={"assistant:" + assetId} />
         <DialogFooter>
-            <DialogClose>
+            <DialogClose asChild>
                 <Button variant="outlined" type="button" color="default">{t('build.cancel')}</Button>
             </DialogClose>
             <Button type="submit" onClick={handleSubmit} disabled={saving || (String((formData.name) ?? '').length > 50) || (String((formData.desc) ?? '').length > 1000)}>{t('build.confirm')}</Button>

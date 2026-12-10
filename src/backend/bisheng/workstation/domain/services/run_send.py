@@ -606,6 +606,7 @@ async def _blocked_response(
     if not negotiated:
         return chat_service._respond_blocked_workbench(conversation, message, model_info, data, auto_reply)
     answer = await chat_service.persist_blocked_workbench_answer(conversation, model_info, auto_reply)
+    await chat_service.observe_blocked_workbench(conversation, message, answer)
     return resp_200(
         data={
             "run_id": None,
@@ -818,7 +819,7 @@ async def _send(
     if task_mode:
         knowledge: Any = data.use_knowledge_base.model_dump(mode="json") if data.use_knowledge_base else []
     else:
-        knowledge = await chat_service._resolve_user_kb_selection(data)
+        knowledge = await chat_service._resolve_user_kb_selection(data, login_user)
     tools = [tool.model_dump() for tool in (data.tools or [])]
 
     svc = await run_services()
@@ -957,6 +958,7 @@ async def _start_direct(
         user_id=conversation.user_id,
         sender=sender,
         storage_partition=storage_partition,
+        question_message_id=question.id,
         # The sources this execution's tools registered (T059).
         citation_items=lambda: direct_run_turn.collected_citations(result.run_id),
         on_persisted=on_persisted,

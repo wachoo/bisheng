@@ -1442,7 +1442,7 @@ class WorkStationService(BaseService):
             space_kb_id_set = {int(x) for x in visibility_filter["space_kb_ids"]}
 
             org_kb_ids = [int(x) for x in visibility_filter["org_kb_ids"]]
-            if org_kb_ids and not login_user.is_admin():
+            if org_kb_ids:
                 permitted_org_ids = await KnowledgePermissionService().filter_knowledge_ids_by_action_async(
                     login_user,
                     org_kb_ids,

@@ -1,3 +1,4 @@
+import { ApiError } from "@bisheng/api-client";
 import {
   cleanup,
   fireEvent,
@@ -21,19 +22,20 @@ const mock = vi.hoisted(() => ({
   models: vi.fn(),
   bootstrap: vi.fn(),
   space: vi.fn(),
+  update: vi.fn(),
+  updateSpace: vi.fn(),
+  request: { get: vi.fn(), put: vi.fn() },
 }));
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-    i18n: { loadNamespaces: vi.fn(), resolvedLanguage: "en" },
-  }),
-}));
+vi.mock("react-i18next", () => {
+  const t = (key: string) => key;
+  return { useTranslation: () => ({ t, i18n: { loadNamespaces: vi.fn(), resolvedLanguage: "en" } }) };
+});
 vi.mock("@/contexts/userContext", async () => ({
   userContext: (await import("react")).createContext({ user: {} }),
 }));
 vi.mock("@/controllers/API", () => ({
   createFileLib: mock.create,
-  updateKnowledge: vi.fn(),
+  updateKnowledge: mock.update,
   readFileLibDatabase: vi.fn(),
   copyLibDatabase: vi.fn(),
   copyQaDatabase: vi.fn(),
@@ -80,7 +82,7 @@ vi.mock("@/controllers/API/finetune", () => ({
   getModelListApi: mock.models,
 }));
 vi.mock("@/controllers/request", () => ({
-  default: {},
+  default: mock.request,
   showApiError: vi.fn(),
 }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => mock.navigate }));
@@ -118,6 +120,8 @@ const api = {
   ...knowledgeSpaceApi,
   getCreationSettings: mock.bootstrap,
   createSpace: mock.space,
+  getSpaceInfo: vi.fn().mockResolvedValue({ id: 23, name: "Library", is_released: false }),
+  updateSpaceBasicInfo: mock.updateSpace,
 };
 afterEach(() => {
   cleanup();
@@ -125,6 +129,17 @@ afterEach(() => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.update.mockReset();
+  mock.request.get.mockReset().mockResolvedValue({
+    year: 2026,
+    default_topic: null,
+    topic: null,
+    revision: 4,
+    topics: [{ id: "procurement", name: "Procurement" }],
+    categories: [{ id: "policies", name: "Purchasing policies" }],
+    knowledge_category_id: null,
+  });
+  mock.request.put.mockReset().mockResolvedValue({ revision: 5 });
   mock.config.mockResolvedValue({ embedding_model_id: 1 });
   mock.create.mockResolvedValue({ id: 1 });
   mock.space.mockResolvedValue({ id: 1, name: "Test space" });
@@ -305,3 +320,162 @@ it("blocks SPACE creation before any read when its execution tenant is unknown",
   expect(mock.bootstrap).not.toHaveBeenCalled();
   expect(mock.space).not.toHaveBeenCalled();
 });
+
+type LibraryKind = "space" | "qa";
+
+function renderLibraryForm(kind: LibraryKind, options: {
+  editing?: boolean;
+  onOpenChange?: () => void;
+  onLoadEnd?: () => void;
+} = {}) {
+  const props = {
+    datalist: [],
+    open: true,
+    mode: options.editing ? "edit" as const : "create" as const,
+    currentLib: options.editing ? { id: 23, name: "Library", model: 99 } : null,
+    onOpenChange: options.onOpenChange ?? vi.fn(),
+    onLoadEnd: options.onLoadEnd ?? vi.fn(),
+  };
+  return render(
+    <userContext.Provider value={{ user: { leaf_tenant_id: 60 } } as never}>
+      {kind === "space"
+        ? <KnowledgeLibraryDialog {...props} scope={scope} api={api} />
+        : <QaLibraryDialog {...props} />}
+    </userContext.Provider>,
+    { wrapper: Wrapper },
+  );
+}
+
+function libraryNameInput(kind: LibraryKind) {
+  return kind === "space"
+    ? screen.getByRole("textbox", { name: "f118.space_name" })
+    : screen.getByPlaceholderText("lib.enterLibraryName");
+}
+
+const libraryCreate = (kind: LibraryKind) => kind === "space" ? mock.space : mock.create;
+const libraryUpdate = (kind: LibraryKind) => kind === "space" ? mock.updateSpace : mock.update;
+const scopeHeader = { headers: { "X-Management-Tenant": "60" } };
+
+async function submitLibrary(buttonName: string | RegExp) {
+  const submit = await screen.findByRole("button", { name: buttonName });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+}
+
+it.each((["space", "qa"] as const))('creates the library when both board fields are forbidden', async kind => {
+  mock.request.get.mockRejectedValue(new ApiError({ status_code: 403 }, { message: 'Forbidden' }))
+  const onOpenChange = vi.fn()
+  renderLibraryForm(kind, { onOpenChange });
+  await waitFor(() => expect(screen.queryByText('assetContext.loading')).not.toBeInTheDocument())
+  expect(mock.request.get).toHaveBeenCalledWith('/api/v1/company-boards/asset-context/options', {
+    silent: true, ...(kind === 'space' && scopeHeader),
+  })
+  expect(screen.queryByRole('combobox', { name: 'assetContext.topic' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('combobox', { name: 'assetContext.category' })).not.toBeInTheDocument()
+  expect(screen.queryByText('assetContext.loadFailed')).not.toBeInTheDocument()
+  fireEvent.change(libraryNameInput(kind), { target: { value: 'Procurement standards' } })
+  await submitLibrary(/^(finishCreate|completeCreation)$/)
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  expect(libraryCreate(kind)).toHaveBeenCalledOnce()
+  expect(mock.request.put).not.toHaveBeenCalled()
+})
+
+it.each((["space", "qa"] as const))('shows the server default without requiring a separate write', async kind => {
+  mock.request.get.mockResolvedValue({
+    year: 2026, default_topic: null, topics: [],
+    categories: [{ id: 'other', name: 'Other' }],
+    default_knowledge_category_id: 'other',
+  })
+  const onOpenChange = vi.fn()
+  renderLibraryForm(kind, { onOpenChange });
+  expect(await screen.findByText('Other')).toBeVisible()
+  fireEvent.change(libraryNameInput(kind), { target: { value: 'Procurement standards' } })
+  await submitLibrary(/^(finishCreate|completeCreation)$/)
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  expect(libraryCreate(kind)).toHaveBeenCalledOnce()
+  expect(mock.request.put).not.toHaveBeenCalled()
+})
+
+function forbiddenResponse() {
+  return new ApiError(null, { message: 'Forbidden', response: { status: 403, data: null } })
+}
+
+it('edits library details when the asset context responds with HTTP 403', async () => {
+  mock.request.get.mockRejectedValue(forbiddenResponse())
+  const onLoadEnd = vi.fn()
+  renderLibraryForm("space", { editing: true, onLoadEnd });
+  await waitFor(() => expect(screen.queryByText('assetContext.loading')).not.toBeInTheDocument())
+  expect(screen.queryByRole('combobox', { name: 'assetContext.topic' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('combobox', { name: 'assetContext.category' })).not.toBeInTheDocument()
+  fireEvent.change(screen.getByDisplayValue('Library'), { target: { value: 'Procurement standards' } })
+  fireEvent.click(screen.getByRole('button', { name: 'confirm' }))
+  await waitFor(() => expect(onLoadEnd).toHaveBeenCalledOnce())
+  expect(libraryUpdate("space")).toHaveBeenCalledOnce()
+  expect(mock.request.put).not.toHaveBeenCalled()
+})
+
+it('finishes creating a library when the selected classification can no longer be written', async () => {
+  mock.request.put.mockRejectedValue(forbiddenResponse())
+  const onOpenChange = vi.fn()
+  renderLibraryForm("space", { onOpenChange });
+  fireEvent.click(await screen.findByRole('combobox', { name: 'assetContext.category' }))
+  fireEvent.click(await screen.findByRole('option', { name: 'Purchasing policies' }))
+  fireEvent.change(libraryNameInput("space"), { target: { value: 'Procurement standards' } })
+  await submitLibrary('finishCreate')
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  expect(libraryCreate("space")).toHaveBeenCalledOnce()
+  expect(mock.request.put).toHaveBeenCalledOnce()
+})
+
+it.each((["space", "qa"] as const))('edits both board fields on an existing library with an unavailable embedding model', async kind => {
+  mock.update.mockRejectedValue(new Error('Embedding model is unavailable'))
+  const onLoadEnd = vi.fn()
+  renderLibraryForm(kind, { editing: true, onLoadEnd });
+  await screen.findByDisplayValue('Library')
+  const topic = await screen.findByRole('combobox', { name: 'assetContext.topic' })
+  expect(topic).toHaveTextContent('assetContext.unassignedTopic')
+  fireEvent.click(topic)
+  fireEvent.click(await screen.findByRole('option', { name: 'Procurement' }))
+  fireEvent.click(screen.getByRole('combobox', { name: 'assetContext.category' }))
+  fireEvent.click(await screen.findByRole('option', { name: 'Purchasing policies' }))
+  fireEvent.click(screen.getByRole('button', { name: 'confirm' }))
+  await waitFor(() => expect(onLoadEnd).toHaveBeenCalledOnce())
+  expect(mock.request.get).toHaveBeenCalledWith('/api/v1/company-boards/asset-context/knowledge%3A23', {
+    silent: true, ...(kind === 'space' && scopeHeader),
+  })
+  expect(mock.request.put).toHaveBeenCalledWith('/api/v1/company-boards/asset-context/knowledge%3A23', {
+    year: 2026, revision: 4, topic: 'procurement', knowledge_category_id: 'policies',
+  }, ...(kind === 'space' ? [scopeHeader] : []))
+  expect(libraryUpdate(kind)).not.toHaveBeenCalled()
+})
+
+it.each((["space", "qa"] as const))('saves a business category while the library topic is unassigned', async kind => {
+  const onLoadEnd = vi.fn()
+  renderLibraryForm(kind, { editing: true, onLoadEnd });
+  await screen.findByDisplayValue('Library')
+  fireEvent.click(await screen.findByRole('combobox', { name: 'assetContext.category' }))
+  fireEvent.click(await screen.findByRole('option', { name: 'Purchasing policies' }))
+  fireEvent.click(screen.getByRole('button', { name: 'confirm' }))
+  await waitFor(() => expect(onLoadEnd).toHaveBeenCalledOnce())
+  expect(mock.request.put).toHaveBeenCalledWith('/api/v1/company-boards/asset-context/knowledge%3A23', {
+    year: 2026, revision: 4, topic: '', knowledge_category_id: 'policies',
+  }, ...(kind === 'space' ? [scopeHeader] : []))
+})
+
+it.each((["space", "qa"] as const))('retries only the category after the library details were saved', async kind => {
+  mock.request.put.mockRejectedValueOnce(new Error('Temporary failure'))
+  const onLoadEnd = vi.fn()
+  renderLibraryForm(kind, { editing: true, onLoadEnd });
+  fireEvent.change(await screen.findByDisplayValue('Library'), { target: { value: 'New library name' } })
+  fireEvent.click(await screen.findByRole('combobox', { name: 'assetContext.category' }))
+  fireEvent.click(await screen.findByRole('option', { name: 'Purchasing policies' }))
+  const save = screen.getByRole('button', { name: 'confirm' })
+  fireEvent.click(save)
+  await screen.findByText('assetContext.editFailed')
+  expect(onLoadEnd).not.toHaveBeenCalled()
+  fireEvent.click(save)
+  await waitFor(() => expect(onLoadEnd).toHaveBeenCalledOnce())
+  expect(libraryUpdate(kind)).toHaveBeenCalledOnce()
+  expect(mock.request.put).toHaveBeenCalledTimes(2)
+  expect(mock.request.get).toHaveBeenCalledOnce()
+})

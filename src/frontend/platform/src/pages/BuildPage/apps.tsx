@@ -18,14 +18,14 @@ import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 import { useSelectLabels } from "@/components/bs-comp/formFields/useSelectLabels";
 
 import { userContext } from "@/contexts/userContext";
-import { changeAssistantStatusApi, deleteAssistantApi } from "@/controllers/API/assistant";
+import { changeAssistantStatusApi, deleteAssistantApi, updateAssistantBasicInfoApi } from "@/controllers/API/assistant";
 import { createAssistantsApi, getAssistantDetailApi, saveAssistanttApi } from "@/controllers/API/assistant";
 import { deleteFlowFromDatabase, getAppsApi, getFlowApi } from "@/controllers/API/flow";
-import type { HostedAppAction, HostedAppActionResult } from "@/controllers/API/hostedApp";
+import { updateHostedAppMetaApi, type HostedAppAction, type HostedAppActionResult } from "@/controllers/API/hostedApp";
 import { REMOTE_DIFY_STATES } from "@/controllers/API/remoteDify";
 import { copyReportTemplate, createWorkflowApi, onlineWorkflow } from "@/controllers/API/workflow";
 import { handleUiRequest } from "@/controllers/request";
-import { AppNumType, AppType } from "@/types/app";
+import { AppNumType, AppNumToType, AppType, AppTypeToNum } from "@/types/app";
 import { locationContext } from "@/contexts/locationContext";
 import { HostedAppCard } from "./HostedAppCard";
 import { RemoteDifyCard } from "./RemoteDifyCard";
@@ -150,12 +150,6 @@ function LabelFilterSelect({ options, value, onChange }: LabelFilterSelectProps)
         value={value || null}
         onChange={(v) => { if (v != null) onChange(v) }}
     />
-}
-
-const TypeNames = {
-    5: AppType.ASSISTANT,
-    10: AppType.FLOW,
-    35: AppType.HOSTED_APP
 }
 
 /**
@@ -339,7 +333,7 @@ export default function Apps() {
     const handleHostedAppChanged = (kind: HostedAppActionKind, result: HostedAppActionResult | null) => {
         if (kind !== 'delete' && result?.app_id && result.state) {
             refreshData(
-                (row) => String(row.id) === String(result.app_id),
+                (row) => row.flow_type === AppNumType.HOSTED_APP && String(row.id) === String(result.app_id),
                 { status: result.state === 'online' ? 2 : 1, app_state: result.state } as Partial<FlowType>,
             )
         }
@@ -452,7 +446,7 @@ export default function Apps() {
                         {
                             visibleApps.map((item) => isRemoteDify(item) ? (
                                 <RemoteDifyCard
-                                    key={item.id}
+                                    key={item.flow_type + ":" + item.id}
                                     item={item}
                                     canEdit={hasRemoteAction(item, 'edit')}
                                     canPublish={hasRemoteAction(item, 'publish')}
@@ -461,7 +455,7 @@ export default function Apps() {
                                     onPermission={hasRemoteAction(item, 'manage_permission') ? handleOpenPermission : undefined}
                                     onChanged={(state) => {
                                         if (state) refreshData(
-                                            (row) => String(row.id) === String(item.id),
+                                            (row) => row.flow_type === AppNumType.REMOTE_DIFY && String(row.id) === String(item.id),
                                             { status: state === 'online' ? 2 : 1, app_state: state } as Partial<FlowType>,
                                         )
                                         reload()
@@ -470,10 +464,11 @@ export default function Apps() {
                                 />
                             ) : item.flow_type === AppNumType.HOSTED_APP ? (
                                 <HostedAppCard
-                                    key={item.id}
+                                    key={item.flow_type + ':' + item.id}
                                     item={item}
                                     currentUser={user}
                                     isAdmin={user.role === 'admin'}
+                                    onEditDetails={(app) => createAppModalRef.current?.edit(AppType.HOSTED_APP, app)}
                                     onPermission={handleOpenPermission}
                                     onChanged={handleHostedAppChanged}
                                     actions={appActions.actions(item)}
@@ -492,11 +487,11 @@ export default function Apps() {
                                 />
                             ) : (
                                 <CardComponent<FlowType>
-                                    key={item.id}
+                                    key={item.flow_type + ':' + item.id}
                                     data={item}
                                     id={item.id}
                                     logo={<AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />}
-                                    type={TypeNames[item.flow_type]}
+                                    type={AppNumToType[item.flow_type]}
                                     edit={canEdit(item)}
                                     // edit={item.write}
                                     title={item.name}
@@ -517,7 +512,9 @@ export default function Apps() {
                                     onAddTemp={canManageTemplates ? toggleTempModal : undefined}
                                     onCheckedChange={handleCheckedChange}
                                     onDelete={canDelete(item) ? handleDelete : undefined}
-                                    onSetting={handleUiRequest(handleSetting)}
+                                    onEditDetails={canEdit(item)
+                                        ? () => createAppModalRef.current?.edit(AppNumToType[item.flow_type], item)
+                                        : undefined}
                                     onMenuOpen={(row) => { void appActions.load(row); }}
                                     menuLoading={appActions.loading(item)}
                                     menuError={appActions.error(item)}
@@ -569,12 +566,26 @@ export default function Apps() {
                 holds the "manage your applications" caption. */}
         </div>
         {/* create flow&assistant */}
-        <CreateApp ref={createAppModalRef} />
+        <CreateApp ref={createAppModalRef} onSave={async ({ name, description, logo, viewUrl }, id, type) => {
+            const changedLogo = logo === undefined ? {} : { logo };
+            if (type === AppType.ASSISTANT) {
+                await updateAssistantBasicInfoApi(id, { name, desc: description, ...changedLogo });
+            } else if (type === AppType.HOSTED_APP) {
+                await updateHostedAppMetaApi(id, { name, description, ...changedLogo });
+            } else {
+                await onlineWorkflow({ id, name, description, ...changedLogo });
+            }
+            refreshData((item: AppListRow) => String(item.id) === id && item.flow_type === AppTypeToNum[type], {
+                name,
+                description,
+                ...(viewUrl && { logo: viewUrl }),
+            });
+        }} />
         {remoteTarget && (
             <RemoteDifyDialog
                 key={remoteTarget.appId ?? 'new'}
                 appId={remoteTarget.appId}
-                canPublish={appRows.some((row) => String(row.id) === remoteTarget.appId && hasRemoteAction(row, 'publish'))}
+                canPublish={appRows.some((row) => isRemoteDify(row) && String(row.id) === remoteTarget.appId && hasRemoteAction(row, 'publish'))}
                 onClose={() => setRemoteTarget(null)}
                 onChange={reload}
             />

@@ -25,8 +25,12 @@ class LedgerTest(unittest.IsolatedAsyncioTestCase):
             await connection.run_sync(BoardSupplement.__table__.create)
             await connection.run_sync(Department.__table__.create)
         async with AsyncSession(self.engine) as db:
-            db.add_all([Department(id=1, dept_id="company", tenant_id=1, name="葛洲坝供应链公司"),
-                        Department(id=2, dept_id="procurement", parent_id=1, tenant_id=1, name="采购")])
+            db.add_all(
+                [
+                    Department(id=1, dept_id="company", tenant_id=1, name="葛洲坝供应链公司"),
+                    Department(id=2, dept_id="procurement", parent_id=1, tenant_id=1, name="采购"),
+                ]
+            )
             await db.commit()
 
         @asynccontextmanager
@@ -64,6 +68,7 @@ class LedgerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_obsolete_collection_write_is_rejected(self):
         from unittest.mock import AsyncMock
+
         from bisheng.company_board.domain.services import boards
 
         entry = LedgerInput(kind="collection", name="旧入口", year=2026, parent_id="topic")
@@ -74,7 +79,12 @@ class LedgerTest(unittest.IsolatedAsyncioTestCase):
     async def test_tenant_year_parent_and_strategic_totals(self):
         topic = await save_ledger(1, 7, LedgerInput(kind="topic", year=2026, name="采购"))
         scene = LedgerInput(
-            kind="scene", year=2026, name="比价", parent_id=topic["id"], department_id=2, effective_date=date(2026, 9, 1)
+            kind="scene",
+            year=2026,
+            name="比价",
+            parent_id=topic["id"],
+            department_id=2,
+            effective_date=date(2026, 9, 1),
         )
         with self.assertRaises(BoardLedgerInvalidError):
             await save_ledger(2, 8, scene)
@@ -96,6 +106,7 @@ class LedgerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(september["scene_launched"], 1)
         self.assertEqual(september["employee_built"], 0)
         self.assertIsNone(september["employee_target"])
+        self.assertNotIn("knowledge_target", september)
         self.assertEqual(september["knowledge_planned"], 5)
         self.assertEqual(september["knowledge_verified"], 3)
         self.assertEqual(strategic_totals(rows, 2026, date(2026, 10, 31))["employee_built"], 1)

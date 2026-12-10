@@ -1,8 +1,12 @@
+import { rangeDays } from "../drilldownRange";
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { StateView } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
+import { useSearchParams } from "react-router-dom";
+import { ActivityRanking } from "./ActivityRanking";
 import "./leaderViews.css";
-import Directory from "./ActivityDirectory";
+import Directory, { TOTAL_ASSET_DIRECTORY } from "./ActivityDirectory";
 import { isExecutionApplicable, type AssetKind, type BoardOverview } from "@/controllers/API/companyBoards";
 import type { TrendPeriod } from "@/controllers/API/activityTrends";
 import {
@@ -14,6 +18,8 @@ import {
   monthlyReleases,
   sceneAssets,
   pct,
+  useBoardOverview,
+  useDetailTrends,
   useBoardTrends,
 } from "./ActivityData";
 import { Chart, Link, Metric, Options, Panel, Table, TrendNotice, useText } from "./ActivityWidgets";
@@ -50,6 +56,10 @@ function Tabs({
   );
 }
 function released(data: BoardOverview) {
+  if (data.detail_range) {
+    const ids = new Set(data.ledger.filter(r => r.kind === "release").map(r => r.asset_key));
+    return data.assets.filter(a => a.published_in_range ?? ids.has(a.id));
+  }
   const keys = new Set(
     monthlyReleases(data)
       .filter((r) => r.asset_key)
@@ -64,6 +74,9 @@ function released(data: BoardOverview) {
 function source(data: BoardOverview) {
   return data.cutoff.slice(0, 7) === data.catalog_as_of.slice(0, 7) ? data.assets : null;
 }
+function publishedDirectory(data: BoardOverview) {
+  return source(data) ?? data.assets.filter((a) => a.published_at && a.published_at <= data.cutoff);
+}
 function departmentCounts(data: BoardOverview, point?: TrendPeriod) {
   const fresh = released(data);
   return data.departments.map((d) => {
@@ -72,215 +85,69 @@ function departmentCounts(data: BoardOverview, point?: TrendPeriod) {
     return { ...d, newly, uses: kinds.map((k) => m.uses(k)), tokens: m.tokens };
   });
 }
-function HealthHelp() {
-  const t = useText();
-  return (
-    <details className="wr-help">
-      <summary title={t("健康程度口径")} aria-label={t("查看健康程度口径")}>
-        <Outlined.Info aria-hidden />
-      </summary>
-      <div>
-        {t("按所选月份的执行成功率分级。")}
-        <br />
-        {t("绿 · 正常 ≥ 98%")}
-        <br />
-        {t("黄 · 关注 95% 至不足 98%")}
-        <br />
-        {t("红 · 异常低于 95%")}
-        <br />
-        {t("灰 · 暂无执行或未接入监测")}
-      </div>
-    </details>
-  );
+function tokenScale(value: number | null) {
+  if (value !== null && value >= 1e8) return { value: value / 1e8, unit: "亿 Token" };
+  if (value !== null && value >= 1e6) return { value: value / 1e6, unit: "百万 Token" };
+  return { value, unit: "Token" };
 }
-function WorkerTable({
-  view,
-  point,
-  full = false,
-}: {
-  view: PrototypeViewProps;
-  point?: TrendPeriod;
-  full?: boolean;
+
+function MonthlyComparison({ current, previous, unit }: {
+  current: number | null;
+  previous: number | null;
+  unit?: string;
 }) {
   const t = useText();
-  const { data, open, period, changePeriod } = view;
-  const [sort, setSort] = useState("uses"),
-    [dir, setDir] = useState(-1),
-    [search, setSearch] = useState(""),
-    [page, setPage] = useState(1);
-  const departments = new Map(data.departments.map((d) => [d.id, d.name]));
-  const entries = data.assets
-    .filter((a) => a.kind === "employee" && isExecutionApplicable(a))
-    .map((a) => {
-      const m = aggregation(point, a.id);
-      const attempts = (m.success || 0) + (m.failed || 0);
-      const rate = attempts ? (m.success || 0) / attempts : null;
-      return { a, m, uses: m.uses("employee"), rate, dept: (a.department_id != null ? departments.get(a.department_id) : undefined) || "—" };
-    });
-  const value = (r: (typeof entries)[number]) =>
-    sort === "uses" ? r.uses : sort === "approvalRate" ? r.m.rating : r.rate;
-  const compare = (a: (typeof entries)[number], b: (typeof entries)[number]) => {
-    const v = value(a),
-      w = value(b);
-    return v === null ? (w === null ? 0 : 1) : w === null ? -1 : (v - w) * dir;
-  };
-  entries.sort((a, b) => compare(a, b) || (b.uses ?? -1) - (a.uses ?? -1) || a.a.id.localeCompare(b.a.id));
-  let rank = 0;
-  const matches = entries
-    .map((r, i) => {
-      if (!i || compare(r, entries[i - 1])) rank = i + 1;
-      return { ...r, rank };
-    })
-    .filter((r) => (r.a.name + " " + r.dept).toLowerCase().includes(search.trim().toLowerCase()));
-  const pages = Math.max(1, Math.ceil(matches.length / 12)),
-    p = Math.min(page, pages);
-  const list = full ? matches.slice((p - 1) * 12, p * 12) : matches;
-  const result = (
-    <div
-      className={"wr-table-scroll " + (full ? "wr-full" : "wr-mini")}
-      tabIndex={0}
-      aria-label={t("数字员工排行")}
-    >
-      <table className="wr-table">
-        <thead>
-          <tr>
-            <th className="wr-rankno">{t("排名")}</th>
-            <th className="wr-name">{t("数字员工")}</th>
-            {full && <th className="wr-dept">{t("归属部门")}</th>}
-            {[
-              ["uses", "使用次数"],
-              ["approvalRate", "好评率"],
-              ["health", "健康程度"],
-            ].map(([k, label]) => (
-              <th
-                scope="col"
-                className={"wr-sortcol wr-" + k}
-                aria-sort={sort === k ? (dir > 0 ? "ascending" : "descending") : "none"}
-                key={k}
-              >
-                <button
-                  className="wr-sort"
-                  data-worker-sort={k}
-                  onClick={() => {
-                    setDir(sort === k ? -dir : -1);
-                    setSort(k);
-                    setPage(1);
-                  }}
-                >
-                  {t(label)}
-                  <span aria-hidden>{sort === k ? (dir > 0 ? "↑" : "↓") : "↕"}</span>
-                </button>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((r) => (
-            <tr key={r.a.id}>
-              <td className="wr-num">{r.rank}</td>
-              <td className="wr-name">
-                <Link to={"asset:" + r.a.id} open={open} title={r.a.name} />
-              </td>
-              {full && <td className="wr-dept">{r.dept}</td>}
-              <td className="wr-num">{fmt(r.uses)}</td>
-              <td className="wr-num">{pct(r.m.rating)}</td>
-              <td className="wr-health">
-                <span
-                  className={
-                    "wr-status wr-" + ({ 正常: "ok", 关注: "watch", 异常: "error" }[r.m.health] || "idle")
-                  }
-                  title={pct(r.rate)}
-                >
-                  <i />
-                  {t(r.m.health)}
-                </span>
-              </td>
-            </tr>
-          ))}
-          {!list.length && (
-            <tr>
-              <td className="al-empty" colSpan={full ? 6 : 5}>
-                <StateView size="inline" title={t("没有匹配的数字员工")} />
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-  const legend = (
-    <span className="wr-legend">
-      <small>
-        {matches.length} {t("名")}
-      </small>
-      <HealthHelp />
-      {!full && <Link open={open} to="worker-ranking" title={t("展开详榜")} />}
+  const display = unit === undefined ? tokenScale(previous) : { value: previous, unit };
+  const direction = current === null || previous === null
+    ? null
+    : current > previous ? "up" : current < previous ? "down" : "flat";
+  const description = direction ? t(`monthTrend.${direction}`) : undefined;
+  return (
+    <span className="lv-metric-comparison">
+      <span>{t("previousMonth")} <b>{fmt(display.value)}{previous !== null && " " + t(display.unit)}</b></span>
+      {direction && (
+        <span className="lv-metric-direction" data-direction={direction} role="img" aria-label={description} title={description}>
+          {direction === "up" ? <Outlined.ArrowUp aria-hidden /> : direction === "down" ? <Outlined.ArrowDown aria-hidden /> : <span aria-hidden>—</span>}
+        </span>
+      )}
     </span>
   );
-  return (
-    <>
-      {full && (
-        <div className="al-toolbar wr-filters">
-          <input
-            type="month"
-            className="al-select"
-            aria-label={t("统计月份")}
-            value={period}
-            onChange={(e) => e.target.value && changePeriod(e.target.value)}
-          />
-          <div className="wr-query">
-            <input
-              className="al-search"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              aria-label={t("搜索数字员工或部门")}
-              placeholder={t("搜索数字员工或部门")}
-            />
-          </div>
-        </div>
-      )}
-      <Panel title={t(full ? "数字员工排行" : "数字员工使用详榜")} action={legend}>
-        {result}
-        {full && (
-          <div className="al-paging">
-            <span>
-              {t("共")} {matches.length} {t("条")}
-            </span>
-            <div>
-              <button className="al-button" disabled={p === 1} onClick={() => setPage(p - 1)}>
-                {t("上一页")}
-              </button>
-              <span>
-                {p} / {pages}
-              </span>
-              <button className="al-button" disabled={p === pages} onClick={() => setPage(p + 1)}>
-                {t("下一页")}
-              </button>
-            </div>
-          </div>
-        )}
-      </Panel>
-    </>
-  );
 }
+
 export default function Activity(props: PrototypeViewProps) {
-  const { data, period, open } = props;
+  const { data, open } = props;
   const t = useText(),
     request = useBoardTrends(data, props.board),
     series = request.data,
     month = data.month || 12,
     point = series?.months[month - 1];
+  const previousMonth = month === 1 ? 12 : month - 1;
+  const previousYear = month === 1 ? data.year - 1 : data.year;
+  const priorOverview = useBoardOverview(props.board, previousYear, previousMonth, previousYear >= 2000);
+  const priorYearTrends = useBoardTrends(
+    { year: previousYear, month: previousMonth },
+    props.board,
+    month === 1 && previousYear >= 2000,
+  );
+  const priorPoint = (month === 1 ? priorYearTrends.data : series)?.months[previousMonth - 1];
+  const prior = aggregation(priorPoint);
   const [metric, setMetric] = useState("usage"),
     [kind, setKind] = useState("all"),
     [mode, setMode] = useState("assets");
+  const [params, setParams] = useSearchParams();
+  const rankKind = kinds.find((item) => item === params.get("rank-kind")) ?? "employee";
+  function selectRankKind(nextKind: AssetKind) {
+    const next = new URLSearchParams(params);
+    next.set("rank-kind", nextKind);
+    setParams(next, { replace: true });
+  }
   const tokens = metric === "tokens",
     group = aggregation(point),
     catalog = source(data),
     newly = released(data);
-  const annualTokens = aggregation(series?.year).tokens;
+  const usage = group.uses();
+  const tokenTotal = tokenScale(group.tokens);
+  const previousNew = priorOverview.data ? released(priorOverview.data).length : null;
   const counts = kinds.map((k) => (catalog ? catalog.filter((a) => a.kind === k).length : null)),
     maxCount = Math.max(1, ...counts.map((n) => n || 0));
   const rows = departmentCounts(data, point)
@@ -295,9 +162,6 @@ export default function Activity(props: PrototypeViewProps) {
     })
     .sort((a, b) => (b.total ?? -1) - (a.total ?? -1));
   const max = Math.max(1, ...rows.map((r) => r.total || 0));
-  const departmentNote = rows.length && rows.every(r => r.values.every(n => n === 0))
-    ? { assets: "本月各部门新增均为 0", usage: "本月各部门使用均为 0", tokens: "本月各部门用量均为 0" }[mode]
-    : null;
   const months = Array.from({ length: month }, (_, i) => aggregation(series?.months[i]));
   const link = (id: string, name: string) => <Link open={open} to={id} title={t(name)} />;
   return (
@@ -308,34 +172,34 @@ export default function Activity(props: PrototypeViewProps) {
           name={t("AI 资产总数")}
           value={fmt(catalog?.length)}
           unit={t("项")}
-          note={catalog ? t("截至") + " " + data.cutoff : t("历史发布目录缺采")}
-          to="activity-catalog"
-          detailTitle={t("资产台账 · 发布目录")}
+          note={catalog ? undefined : t("历史发布目录缺采")}
+          to={TOTAL_ASSET_DIRECTORY}
+          detailTitle={t("assetDirectoryTitle")}
           open={open}
         />
         <Metric
           name={t("月度新增资产")}
           value={fmt(newly.length)}
           unit={t("项")}
-          note={t("本月首次正式发布 · 已登记")}
+          note={<MonthlyComparison current={newly.length} previous={previousNew} unit="项" />}
           to="activity-new"
           detailTitle={t("资产台账 · 月度新增")}
           open={open}
         />
         <Metric
           name={t("本月资产使用次数")}
-          value={fmt(group.uses())}
+          value={fmt(usage)}
           unit={t("次")}
-          note={t("截至") + " " + data.cutoff + " · " + t("observedUsageTotal")}
+          note={<MonthlyComparison current={usage} previous={prior.uses()} unit="次" />}
           to="asset-usage"
           detailTitle={t("资产台账 · 使用明细")}
           open={open}
         />
         <Metric
-          name={t("本月 Token 消耗")}
-          value={fmt(group.tokens === null ? null : group.tokens / (group.tokens >= 1e8 ? 1e8 : 1e6))}
-          unit={t((group.tokens ?? 0) >= 1e8 ? "亿 Token" : "百万 Token")}
-          note={t("年度") + " " + fmt(annualTokens === null ? null : annualTokens / 1e8) + " " + t("亿 Token")}
+          name={t("本月 Token 总消耗")}
+          value={fmt(tokenTotal.value)}
+          unit={group.tokens === null ? undefined : t(tokenTotal.unit)}
+          note={<MonthlyComparison current={group.tokens} previous={prior.tokens} />}
           to="tokens"
           detailTitle={t("Token 消耗")}
           open={open}
@@ -363,11 +227,8 @@ export default function Activity(props: PrototypeViewProps) {
               />
             )}
           </div>
-          {!tokens && <p className="al-caption">{t(kind === "skill" ? "skillUsageScope" : "发布目录 · 已观测 Web 运行与逐月调用记录")}</p>}
           <Chart
             selected={month}
-            period={period}
-            cutoff={data.cutoff}
             unit={t(tokens ? "百万 Token" : "次")}
             name={t(tokens ? "月度 Token 消耗" : "月度资产使用次数")}
             values={months.map((m) =>
@@ -400,7 +261,6 @@ export default function Activity(props: PrototypeViewProps) {
             attribute="data-dept-chart"
           />
           <div className="al-chart-legend">
-            <span className="v4-scope-note">{t(departmentNote || (mode === "assets" ? "本月首次正式发布" : "按使用部门"))}</span>
             {mode === "tokens" ? (
               <span>{t("百万 Token")}</span>
             ) : (
@@ -438,13 +298,14 @@ export default function Activity(props: PrototypeViewProps) {
           title={t("AI 资产构成")}
           action={
             <span className="lv-actions">
-              {link("app-ranking", "分类使用明细")}{link("activity-catalog", "资产明细")}
+              {link("app-ranking", "分类使用明细")}{link(TOTAL_ASSET_DIRECTORY, "资产明细")}
             </span>
           }
         >
-          <div className="al-bars-list">
+          <div className="al-bars-list" role="group" aria-label={t("排行资产类型")}>
             {kinds.map((k, i) => (
-              <button key={k} type="button" onClick={() => open("activity-catalog:" + k, t(kindNames[k]))}>
+              <button key={k} type="button" className={"lv-kind-" + k}
+                aria-pressed={k === rankKind} aria-controls="activity-asset-ranking" onClick={() => selectRankKind(k)}>
                 <span>
                   <i className="al-dot" style={{ background: kindColors[k] }} />
                   {t(kindNames[k])}
@@ -457,7 +318,7 @@ export default function Activity(props: PrototypeViewProps) {
             ))}
           </div>
         </Panel>
-        <WorkerTable view={props} point={point} />
+        <ActivityRanking key={rankKind} view={props} point={point} kind={rankKind} assets={publishedDirectory(data)} />
       </div>
     </section>
   );
@@ -484,14 +345,13 @@ export function ActivityDetail(props: PrototypeDetailProps) {
 function Detail(props: PrototypeDetailProps & { route: string; scope: string }) {
   const { data, open, route, scope } = props,
     t = useText(),
-    request = useBoardTrends(data, props.board),
-    series = request.data,
-    month = data.month || 12;
+    request = useDetailTrends(props.board),
+    series = request.data;
+  const { t: boardText } = useTranslation("companyBoards");
   const [kind, setKind] = useState(scope || (route === "app-ranking" ? "employee" : "all")),
     [dept, setDept] = useState("all"),
-    [when, setWhen] = useState("month"),
     [topic, setTopic] = useState("all");
-  const point = when === "90" ? series?.last90 : series?.months[(Number(when) || month) - 1];
+  const point = series?.total;
   const depOptions = [
     ["all", t("全公司")],
     ...data.departments.map((d) => [String(d.id), d.name]),
@@ -512,8 +372,6 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
     const params = new URLSearchParams();
     if (id.startsWith("asset:") && !directory) {
       if (dept !== "all") params.set("department", dept);
-      params.set("window", Number(when) ? "month" : when);
-      if (Number(when)) params.set("month", when);
     }
     return <Link open={open} to={id + (params.size ? "?" + params.toString() : "")} title={name} />;
   };
@@ -521,7 +379,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
     <div className="al-tabs al-register-views" role="group" aria-label={t("资产台账视图")}>
       {[
         ["activity-catalog", "发布目录"],
-        ["activity-new", "月度新增"],
+        ["activity-new", boardText("range.fresh")],
         ["usage-ledger", "使用明细"],
         ["app-ranking", "分类使用榜"],
       ].map(([k, name]) => (
@@ -549,20 +407,20 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
   );
   const filterDept = <Options label={t("使用部门")} value={dept} set={setDept} options={depOptions} />;
   if (request.isError) return <TrendNotice retry={request.refetch} />;
-  if (route === "worker-ranking") return <WorkerTable view={props} point={point} full />;
+  if (route === "worker-ranking") return <ActivityRanking view={props} point={point} full />;
   if (route === "usage-data" || route === "tokens") {
     const tokens = route === "tokens";
     return (
-      <Panel title={t("月度数据")}>
+      <Panel title={boardText("range.records")}>
         <Table
           heads={(tokens
-            ? ["月份", "Token 消耗（百万）"]
-            : ["月份", "资产使用次数", "AI 交互轮次数（全公司）"]
+            ? [boardText("range.period"), "Token 消耗（百万）"]
+            : [boardText("range.period"), "资产使用次数", "AI 交互轮次数（全公司）"]
           ).map(t)}
-          rows={Array.from({ length: month }, (_, i) => {
-            const m = aggregation(series?.months[i]);
+          rows={(series?.buckets ?? []).map(bucket => {
+            const m = aggregation(bucket);
             return [
-              i + 1 + " " + t("月"),
+              bucket.key,
               ...(tokens
                 ? [fmt(m.tokens === null ? null : m.tokens / 1e6)]
                 : [
@@ -589,7 +447,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
         <Table
           heads={[
             "部门",
-            "本月新增资产",
+            boardText("range.fresh"),
             "员工执行",
             "知识库检索",
             "Skill 使用",
@@ -613,8 +471,9 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
       <Directory
         props={props}
         point={point}
+        days={rangeDays(props.range, data.cutoff, series?.buckets[0]?.start_date)}
         fresh={released(data)}
-        published={source(data) || data.assets.filter((a) => a.published_at && a.published_at <= data.cutoff)}
+        published={publishedDirectory(data)}
         nav={nav}
       />
     );
@@ -645,16 +504,6 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
         <Panel title={t("完整排行")}>
           <div className="al-toolbar al-operations-filters">
             {filterKind}
-            <Options
-              label={t("周期")}
-              value={when}
-              set={setWhen}
-              options={[
-                ["month", t("当前月份")],
-                ["90", t("近 90 天")],
-                ...Array.from({ length: month }, (_, i) => [String(i + 1), i + 1 + " " + t("月")]),
-              ]}
-            />
             {filterDept}
             <Options
               label={t("所属专题")}
@@ -665,7 +514,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
             {link("worker-ranking", t("数字员工详榜"))}
           </div>
           <Table
-            heads={["排名", "资产名称", "所属专题", "使用次数", ...(kind === "employee" ? ["好评率"] : [])].map(t)}
+            heads={["排名", "资产名称", "所属专题", "使用次数", "好评率"].map(t)}
             rows={measured.map((r, i) => {
               if (!i || r.uses !== measured[i - 1].uses) rank = i + 1;
               return [
@@ -673,7 +522,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
                 link("asset:" + r.a.id, r.a.name),
                 r.topics,
                 fmt(r.uses),
-                ...(kind === "employee" ? [pct(r.m.rating)] : []),
+                pct(r.m.rating),
               ];
             })}
           />

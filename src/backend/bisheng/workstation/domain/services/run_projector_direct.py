@@ -112,6 +112,7 @@ class DirectRunProjector:
         on_persisted: Callable[[ChatMessage], Awaitable[None]] | None = None,
         object_store: Callable[[], Awaitable[Any]] | None = None,
         on_parked: Callable[[dict], Awaitable[None]] | None = None,
+        question_message_id: int | None = None,
         clock_ms: Callable[[], int] = _now_ms,
     ):
         self.run_id = run_id
@@ -126,6 +127,7 @@ class DirectRunProjector:
         self._on_persisted = on_persisted
         self._object_store = object_store
         self._on_parked = on_parked
+        self._question_message_id = question_message_id
         self._clock_ms = clock_ms
 
         self.events: list[dict[str, Any]] = []
@@ -557,3 +559,46 @@ class DirectRunProjector:
         )
         if self._on_persisted is not None:
             await self._on_persisted(saved)
+        status = "cancelled" if stopped else "failed" if error or self._content_safety else "success"
+        try:
+            await self._record_board_answer(saved, files, status)
+        except Exception:
+            logger.exception("Could not update the board for saved workstation answer {}", saved.id)
+
+    async def _record_board_answer(self, saved: ChatMessage, files: list[dict], status: str) -> None:
+        from bisheng.common.services.config_service import settings
+        from bisheng.company_board.domain.services.deliveries import record_session_deliveries
+        from bisheng.company_board.domain.services.workbench_observation import daily_receipt, personal_workbench, run_key
+        from bisheng.core.context.tenant import get_current_tenant_id
+        from bisheng.workstation.domain.services.workbench_deliveries import (
+            copied_workbench_deliveries,
+            daily_chat_deliveries,
+        )
+
+        workbench = await personal_workbench(get_current_tenant_id(), self.user_id, self.conversation_id)
+        if workbench is None:
+            return
+        subject, conversation = workbench
+        await daily_receipt(
+            subject, conversation, saved.id, self._question_message_id, status, None, direct_run_id=self.run_id
+        )
+        if self._content_safety or (not self._files and not self.events):
+            return
+        storage = settings.get_minio_conf()
+        outputs = daily_chat_deliveries(
+            {"msg": self.final_msg, "events": self.events},
+            tmp_bucket=storage.tmp_bucket,
+            storage_hosts=(storage.sharepoint, storage.endpoint),
+        )
+        outputs.extend(copied_workbench_deliveries(files, self._files, storage.public_bucket or "bisheng", outputs))
+        if outputs:
+            await record_session_deliveries(
+                source="workbench",
+                tenant_id=subject.tenant_id,
+                user_id=subject.subject_id,
+                asset_id="workbench",
+                run_id=run_key(subject.tenant_id, "direct", self.run_id),
+                message_id=saved.id,
+                files=outputs,
+                exact_workbench_run=True,
+            )

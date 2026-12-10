@@ -26,7 +26,9 @@ import hashlib
 import posixpath
 import threading
 from collections.abc import Awaitable, Callable
+from time import time_ns
 from typing import Any
+from urllib.parse import urlsplit
 
 from loguru import logger
 
@@ -90,10 +92,18 @@ class FileEventRelay:
     Must be created on the event loop of the run.
     """
 
-    def __init__(self, emit: Callable[[dict], Awaitable[None]], *, run_id: str | None, workspace_prefix: str):
+    def __init__(
+        self,
+        emit: Callable[[dict], Awaitable[None]],
+        *,
+        run_id: str | None,
+        workspace_prefix: str,
+        record_production: bool = False,
+    ):
         self._emit_event = emit
         self.run_id = run_id
         self.workspace_prefix = (workspace_prefix or "").strip("/")
+        self._record_production = record_production
         self._loop = asyncio.get_running_loop()
         self._lock = threading.Lock()
         self._pending: list[Any] = []
@@ -125,13 +135,18 @@ class FileEventRelay:
         with self._lock:
             self._pending.append(future)
 
-    def synced(self, rel_path: str, size: int | None = None) -> None:
+    def synced(self, rel_path: str, size: int | None = None, publication_url: str | None = None) -> None:
         """The code interpreter mirrored ``rel_path`` into the workspace."""
         if is_deliverable_path(rel_path):
-            self(file_event_data(self.workspace_prefix, rel_path, size, SOURCE_CODE))
+            data = file_event_data(self.workspace_prefix, rel_path, size, SOURCE_CODE)
+            if publication_url:
+                data["publication_key"] = hashlib.sha256(urlsplit(publication_url).path.encode()).hexdigest()
+            self(data)
 
     async def _announce(self, data: dict[str, Any]) -> None:
         try:
+            if self._record_production and data.get("source") in {SOURCE_WRITE, SOURCE_EDIT, SOURCE_CODE}:
+                data.setdefault("produced_at_ms", time_ns() // 1_000_000)
             await self._emit_event(run_events.make_event(run_events.FILE, data, run_id=self.run_id))
             self.announced[data["path"]] = data
         except Exception:

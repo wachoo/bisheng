@@ -60,7 +60,6 @@ from bisheng.core.storage.chat_attachment import promote_chat_attachments
 from bisheng.database.models.flow import FlowType
 from bisheng.database.models.message import ChatMessage, ChatMessageDao
 from bisheng.database.models.session import MessageSession, MessageSessionDao, SensitiveStatus
-from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
 from bisheng.llm.domain import LLMService
 from bisheng.memory.domain.services.activity import MemoryActivity
 from bisheng.tool.domain.models.gpts_tools import GptsToolsDao
@@ -1012,7 +1011,7 @@ async def _build_knowledge_search_tool(
     )
 
 
-async def _resolve_user_kb_selection(data: APIChatCompletion) -> list[dict]:
+async def _resolve_user_kb_selection(data: APIChatCompletion, login_user: UserPayload) -> list[dict]:
     """Translate APIChatCompletion.use_knowledge_base into KB metadata dicts.
 
     Returns [] if the user hasn't picked any KB. Used both for building the
@@ -1024,23 +1023,14 @@ async def _resolve_user_kb_selection(data: APIChatCompletion) -> list[dict]:
     ukb = data.use_knowledge_base
     if not ukb:
         return []
+    from bisheng.knowledge.domain.services.knowledge_file_visibility_service import KnowledgeFileVisibilityService
     from bisheng.knowledge.domain.services.knowledge_space_tag_filter_service import KnowledgeSpaceTagFilterService
+    from bisheng.knowledge.domain.services.selected_knowledge import selected_knowledge
 
+    space_id_set = set(ukb.knowledge_space_ids or [])
+    kbs = await selected_knowledge(login_user, ukb.organization_knowledge_ids, space_id_set)
     await KnowledgeSpaceTagFilterService().validate_selection(ukb.knowledge_space_tag_filters)
-    org_ids = list(ukb.organization_knowledge_ids or [])
-    space_ids = list(ukb.knowledge_space_ids or [])
-    ids = org_ids + space_ids
-    if not ids:
-        return []
-    # Preserve the bucket each ID came from so `queryChunksFromDB` can route
-    # space-type KBs past the auth check (they're personal) while org-type
-    # still enforce permissions.
-    space_id_set = set(space_ids)
-    try:
-        kbs = await KnowledgeDao.aget_list_by_ids(ids)
-    except Exception as exc:
-        logger.warning(f"Failed to load Knowledge rows for {ids}: {exc}")
-        return []
+    visibility = KnowledgeFileVisibilityService(request=None, login_user=login_user)
 
     # Best-effort aggregation of file-level tags per KB. A KB with many files
     # can have a large tag set; we cap the total tags advertised per KB at 50
@@ -1061,6 +1051,8 @@ async def _resolve_user_kb_selection(data: APIChatCompletion) -> list[dict]:
             except Exception:
                 files = []
             file_ids = [str(f.id) for f in files] if files else []
+            if file_ids and kb.id in space_id_set:
+                file_ids = [str(ident) for ident in await visibility.post_filter_visible_files(kb.id, file_ids)]
             if not file_ids:
                 tags_by_kb[kb.id] = []
                 continue
@@ -1313,11 +1305,21 @@ async def persist_blocked_workbench_answer(conversation, model_info, auto_reply:
     return resp
 
 
+async def observe_blocked_workbench(conversation, message, answer):
+    from bisheng.company_board.domain.services.workbench_observation import daily_receipt
+
+    tenant = getattr(conversation, "tenant_id", None)
+    if tenant and conversation.user_id:
+        subject = SessionSubject.natural_person(tenant_id=tenant, user_id=conversation.user_id)
+        await daily_receipt(subject, conversation, answer.id, message.id, "failed", None)
+
+
 def _respond_blocked_workbench(conversation, message, model_info, data: APIChatCompletion, auto_reply: str):
     """Short SSE: user row already persisted; write auto-reply and close the turn."""
 
     async def event_stream():
         resp = await persist_blocked_workbench_answer(conversation, model_info, auto_reply)
+        await observe_blocked_workbench(conversation, message, resp)
         for chunk in iter_blocked_sse(
             conversation_id=conversation.chat_id,
             user_message_id=message.id,

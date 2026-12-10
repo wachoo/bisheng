@@ -9,7 +9,8 @@ from bisheng.company_board.domain.repositories.scene_usage import employee_servi
 
 
 def feedback_rate(r, key):
-    return 1 - r[key + "_negative"] / r[key] if r[key] and r[key + "_linked"] == r[key] else None
+    evaluable = r[key] - r.get(key + "_shared", 0)
+    return 1 - r[key + "_negative"] / evaluable if evaluable and r[key + "_linked"] == evaluable else None
 
 
 def scene_relationships(entries, reused, first_edits, managed, cutoff):
@@ -56,7 +57,7 @@ def reconcile_scenes(entries, mappings, assets, events, year_start, month_start,
     topics = {r.id: r.name for r in entries if r.kind == "topic"}
     scenes = {r.id: r for r in entries if r.kind == "scene" and r.effective_date and r.effective_date <= cutoff}
     totals = {}
-    for day, asset, status, count, timed, seconds, linked, negative in events:
+    for day, asset, status, count, timed, seconds, linked, negative, *shared in events:
         day = date.fromisoformat(day) if isinstance(day, str) else day
         if isinstance(day, datetime):
             day = day.date()
@@ -82,6 +83,8 @@ def reconcile_scenes(entries, mappings, assets, events, year_start, month_start,
                 record[window] += count
                 record[window + "_linked"] += linked
                 record[window + "_negative"] += negative
+                if shared:
+                    record[window + "_shared"] += shared[0]
     result = []
     for sid, r in totals.items():
         scene = scenes[sid]
@@ -102,6 +105,7 @@ def reconcile_scenes(entries, mappings, assets, events, year_start, month_start,
                 "month_hours": r["month_seconds"] / 3600 if r["month_timed"] else None,
                 "month_timed_seconds": r["month_seconds"],
                 "month_linked": r["month_linked"],
+                "month_evaluable": r["month"] - r["month_shared"],
                 "month_negative": r["month_negative"],
                 "positive_rate": feedback_rate(r, "last90"),
                 "month_positive_rate": feedback_rate(r, "month"),
@@ -139,7 +143,7 @@ async def annual_service(tenant, year, end, entries, scene_assets, catalog):
         employees.pop(asset_id)
     # Stored employee events currently originate only from the assistant entry point.
     assistant_ids = [key.removeprefix("assistant:") for key in employees if key.startswith("assistant:")]
-    start = datetime.combine(year, time.min) - timedelta(hours=8)
+    start = datetime.combine(year, time.min) - timedelta(hours=8) if year else None
     counts = await employee_service_counts(tenant, start, end - timedelta(hours=8), assistant_ids)
     uses = users = 0
     for asset, times, people in counts:
@@ -151,12 +155,19 @@ async def annual_service(tenant, year, end, entries, scene_assets, catalog):
     return {"uses": uses, "users": users, "employees": ordered}
 
 
-async def read_scene_report(tenant, month_start, end, managed, catalog, monthly_only=False):
+async def read_scene_report(tenant, month_start, end, managed, catalog, monthly_only=False, *, detail_window=None):
     cutoff = (end - timedelta(microseconds=1)).date()
     year = date(month_start.year, 1, 1)
     trailing = cutoff - timedelta(days=89)
     start = month_start if monthly_only else datetime.combine(min(year, trailing), time.min)
-    entries, events = await scene_inputs(tenant, start - timedelta(hours=8), end - timedelta(hours=8))
+    start_utc = start - timedelta(hours=8)
+    if detail_window is not None:
+        start_utc = detail_window.utc_start
+        first_day = detail_window.start.date() if detail_window.start else date.min
+        year = trailing = first_day
+    else:
+        first_day = month_start.date()
+    entries, events = await scene_inputs(tenant, start_utc, end - timedelta(hours=8))
     links = await legacy_scene_links(tenant, cutoff)
     first_edits = await first_binding_dates(tenant, cutoff)
     if any(key.startswith("toolset:") for key in first_edits):
@@ -164,12 +175,12 @@ async def read_scene_report(tenant, month_start, end, managed, catalog, monthly_
             {a["id"]: first_edits[a["context_key"]] for a in catalog if a.get("context_key") in first_edits}
         )
     mappings, assets = scene_relationships(entries, links, first_edits, managed, cutoff)
-    rows = reconcile_scenes(entries, mappings, assets, events, year, month_start.date(), trailing, cutoff)
+    rows = reconcile_scenes(entries, mappings, assets, events, year, first_day, trailing, cutoff)
     if rows:
         departments = await load_board_departments(tenant)
         for row in rows:
             row["department_id"] = departments.resolve(row["department_id"])
-    current_links = {r.id: sorted(assets[r.id]) for r in entries if r.kind == "scene" and r.year <= year.year}
+    current_links = {r.id: sorted(assets[r.id]) for r in entries if r.kind == "scene" and r.year <= cutoff.year}
     if monthly_only:
         fields = {
             "id",
@@ -180,9 +191,11 @@ async def read_scene_report(tenant, month_start, end, managed, catalog, monthly_
             "asset_ids",
             "month",
             "month_linked",
+            "month_evaluable",
             "month_negative",
             "month_positive_rate",
             "month_hours",
         }
         return [{k: v for k, v in row.items() if k in fields} for row in rows], None, current_links
-    return rows, await annual_service(tenant, year, end, entries, current_links, catalog), current_links
+    service_start = None if detail_window is not None and detail_window.start is None else year
+    return rows, await annual_service(tenant, service_start, end, entries, current_links, catalog), current_links

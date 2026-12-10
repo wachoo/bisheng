@@ -194,6 +194,7 @@ def _make_department(*, dept_id: int = 10, name: str = "财务部"):
     return SimpleNamespace(
         id=dept_id,
         dept_id=f"BS@{dept_id}",
+        tenant_id=1,
         name=name,
         status="active",
     )
@@ -440,75 +441,40 @@ async def test_grant_department_members_viewer_writes_exact_department_tuple():
 
 
 @pytest.mark.asyncio
-async def test_get_all_department_spaces_returns_decorated_spaces():
-    DepartmentKnowledgeSpaceService = _load_service_class()
-    department = _make_department()
-    space = Knowledge(
-        id=101,
-        user_id=1,
-        name="财务部的知识空间",
-        type=KnowledgeTypeEnum.SPACE.value,
-        description="desc",
-        model="embedding-1",
-        state=KnowledgeState.PUBLISHED.value,
-        is_released=True,
-        auth_type=AuthTypeEnum.APPROVAL,
-    )
-
+@pytest.mark.parametrize("include_hidden,expected_ids", [(False, [101]), (True, [101, 102])])
+async def test_legacy_department_admin_list_preserves_space_metadata(include_hidden, expected_ids):
+    service = _load_service_class()
+    bindings = [_make_binding(101, 10), _make_binding(102, 11, is_hidden=True)]
+    by_id = {101: _make_space(101, "Finance"), 102: _make_space(102, "Sales")}
     with (
+        patch(f"{_SERVICE_MODULE}.DepartmentKnowledgeSpaceDao.aget_all", AsyncMock(return_value=bindings)),
         patch(
-            "bisheng.knowledge.domain.services.department_knowledge_space_service.DepartmentKnowledgeSpaceDao.aget_all",
-            new_callable=AsyncMock,
-            return_value=[
-                SimpleNamespace(
-                    space_id=101,
-                    department_id=10,
-                    approval_enabled=False,
-                    sensitive_check_enabled=True,
-                    is_hidden=False,
-                )
-            ],
+            f"{_SERVICE_MODULE}.KnowledgeDao.async_get_spaces_by_ids",
+            AsyncMock(side_effect=lambda ids, order_by: [by_id[space_id] for space_id in ids]),
+        ) as load,
+        patch(
+            "bisheng.knowledge.domain.services.knowledge_space_service.DepartmentKnowledgeSpaceDao.aget_by_space_ids",
+            AsyncMock(return_value=bindings),
         ),
         patch(
-            "bisheng.knowledge.domain.models.knowledge.KnowledgeDao.async_get_spaces_by_ids",
-            new_callable=AsyncMock,
-            return_value=[space],
+            "bisheng.knowledge.domain.services.knowledge_space_service.DepartmentDao.aget_by_ids",
+            AsyncMock(return_value=[SimpleNamespace(id=10, name="Finance"), SimpleNamespace(id=11, name="Sales")]),
         ),
         patch(
-            f"{_SERVICE_MODULE}.KnowledgeSpaceService._populate_root_file_counts",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "bisheng.knowledge.domain.services.department_knowledge_space_service.DepartmentDao.aget_by_ids",
-            new_callable=AsyncMock,
-            return_value=[department],
-        ),
-        patch(
-            "bisheng.knowledge.domain.models.department_knowledge_space.DepartmentKnowledgeSpaceDao.aget_by_space_ids",
-            new_callable=AsyncMock,
-            return_value=[
-                SimpleNamespace(
-                    space_id=101,
-                    department_id=10,
-                    approval_enabled=False,
-                    sensitive_check_enabled=True,
-                    is_hidden=False,
-                )
-            ],
+            "bisheng.knowledge.domain.services.knowledge_space_service.KnowledgeFileDao.async_count_root_files_batch",
+            AsyncMock(return_value={101: 8}),
         ),
     ):
-        result = await DepartmentKnowledgeSpaceService.get_all_department_spaces(
-            request=SimpleNamespace(),
-            login_user=_make_login_user(),
-            order_by="name",
+        rows = await service.get_all_department_spaces(
+            request=SimpleNamespace(), login_user=_make_login_user(), order_by="name", include_hidden=include_hidden,
         )
-
-    assert len(result) == 1
-    assert result[0].space_kind == "department"
-    assert result[0].department_id == 10
-    assert result[0].department_name == "财务部"
-    assert result[0].approval_enabled is False
-    assert result[0].sensitive_check_enabled is True
+    load.assert_awaited_once_with(expected_ids, order_by="name")
+    assert [row.id for row in rows] == expected_ids
+    assert rows[0].auth_type == AuthTypeEnum.APPROVAL
+    assert rows[0].state == KnowledgeState.PUBLISHED.value
+    assert rows[0].department_name == "Finance"
+    assert rows[0].file_num == 8
+    assert "files" not in rows[0].model_dump()
 
 
 @pytest.mark.asyncio
@@ -625,97 +591,6 @@ def _make_space(space_id, name):
 
 
 @pytest.mark.asyncio
-async def test_get_all_department_spaces_excludes_hidden_by_default():
-    """The "已创建知识空间" management list must drop hidden bindings."""
-    DepartmentKnowledgeSpaceService = _load_service_class()
-    bindings = [_make_binding(101, 10), _make_binding(202, 20, is_hidden=True)]
-
-    with (
-        patch(
-            f"{_SERVICE_MODULE}.DepartmentKnowledgeSpaceDao.aget_all",
-            new_callable=AsyncMock,
-            return_value=bindings,
-        ),
-        patch(
-            "bisheng.knowledge.domain.models.knowledge.KnowledgeDao.async_get_spaces_by_ids",
-            new_callable=AsyncMock,
-            return_value=[_make_space(101, "可见部门的知识空间")],
-        ) as mock_spaces,
-        patch(
-            f"{_SERVICE_MODULE}.KnowledgeSpaceService._populate_root_file_counts",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            f"{_SERVICE_MODULE}.DepartmentDao.aget_by_ids",
-            new_callable=AsyncMock,
-            return_value=[_make_department(dept_id=10)],
-        ),
-        patch(
-            "bisheng.knowledge.domain.models.department_knowledge_space.DepartmentKnowledgeSpaceDao.aget_by_space_ids",
-            new_callable=AsyncMock,
-            return_value=[_make_binding(101, 10)],
-        ),
-    ):
-        result = await DepartmentKnowledgeSpaceService.get_all_department_spaces(
-            request=SimpleNamespace(),
-            login_user=_make_login_user(),
-            order_by="name",
-        )
-
-    # Only the visible binding's space id reaches the space lookup.
-    assert mock_spaces.await_args.args[0] == [101]
-    assert [space.id for space in result] == [101]
-    assert result[0].is_hidden is False
-
-
-@pytest.mark.asyncio
-async def test_get_all_department_spaces_include_hidden_returns_all_with_flag():
-    """The management dialog needs hidden bindings so they can be restored."""
-    DepartmentKnowledgeSpaceService = _load_service_class()
-    bindings = [_make_binding(101, 10), _make_binding(202, 20, is_hidden=True)]
-
-    with (
-        patch(
-            f"{_SERVICE_MODULE}.DepartmentKnowledgeSpaceDao.aget_all",
-            new_callable=AsyncMock,
-            return_value=bindings,
-        ),
-        patch(
-            "bisheng.knowledge.domain.models.knowledge.KnowledgeDao.async_get_spaces_by_ids",
-            new_callable=AsyncMock,
-            return_value=[
-                _make_space(101, "可见部门的知识空间"),
-                _make_space(202, "隐藏部门的知识空间"),
-            ],
-        ) as mock_spaces,
-        patch(
-            f"{_SERVICE_MODULE}.KnowledgeSpaceService._populate_root_file_counts",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            f"{_SERVICE_MODULE}.DepartmentDao.aget_by_ids",
-            new_callable=AsyncMock,
-            return_value=[_make_department(dept_id=10), _make_department(dept_id=20, name="法务部")],
-        ),
-        patch(
-            "bisheng.knowledge.domain.models.department_knowledge_space.DepartmentKnowledgeSpaceDao.aget_by_space_ids",
-            new_callable=AsyncMock,
-            return_value=bindings,
-        ),
-    ):
-        result = await DepartmentKnowledgeSpaceService.get_all_department_spaces(
-            request=SimpleNamespace(),
-            login_user=_make_login_user(),
-            order_by="name",
-            include_hidden=True,
-        )
-
-    assert sorted(mock_spaces.await_args.args[0]) == [101, 202]
-    hidden_flags = {space.id: space.is_hidden for space in result}
-    assert hidden_flags == {101: False, 202: True}
-
-
-@pytest.mark.asyncio
 async def test_set_spaces_hidden_updates_flag_for_super_admin():
     DepartmentKnowledgeSpaceService = _load_service_class()
     req = DepartmentKnowledgeSpaceVisibilityReq(department_ids=[10, 20], is_hidden=True)
@@ -731,7 +606,7 @@ async def test_set_spaces_hidden_updates_flag_for_super_admin():
         )
 
     assert changed == 2
-    mock_set.assert_awaited_once_with([10, 20], True)
+    mock_set.assert_awaited_once_with([10, 20], True, tenant_id=1)
 
 
 @pytest.mark.asyncio

@@ -7,6 +7,7 @@ import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 import { userContext } from "@/contexts/userContext";
 import {
     type ClientPackageAdmin,
+    type ClientPackageArch,
     type ClientPackagePlatform,
     deleteClientPackage,
     getAdminClientPackages,
@@ -19,6 +20,15 @@ const PLATFORM_OPTIONS = [
     { value: "windows", label: "Windows" },
     { value: "macos", label: "macOS" },
 ];
+
+// Only the builds that actually ship: macOS has Intel and Apple Silicon, Windows only x64.
+const ARCH_OPTIONS: Record<ClientPackagePlatform, { value: ClientPackageArch; label: string }[]> = {
+    windows: [{ value: "x64", label: "dsh.clientDownloadPage.archX64" }],
+    macos: [
+        { value: "x64", label: "dsh.clientDownloadPage.archX64" },
+        { value: "arm64", label: "dsh.clientDownloadPage.archArm64" },
+    ],
+};
 
 const ACCEPTED_FILES: Record<ClientPackagePlatform, string> = {
     windows: ".exe,.msi,.zip",
@@ -40,6 +50,7 @@ export function ClientDownloadAdmin() {
     const [rows, setRows] = useState<ClientPackageAdmin[] | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
     const [platform, setPlatform] = useState<ClientPackagePlatform>("windows");
+    const [arch, setArch] = useState<ClientPackageArch>("x64");
     const [version, setVersion] = useState("");
     const [file, setFile] = useState<File | null>(null);
     const [busy, setBusy] = useState(false);
@@ -64,7 +75,7 @@ export function ClientDownloadAdmin() {
         if (!file || !version.trim() || busy) return;
         setBusy(true);
         try {
-            await uploadClientPackage({ platform, version: version.trim(), file });
+            await uploadClientPackage({ platform, arch, version: version.trim(), file });
             setVersion("");
             setFile(null);
             if (fileInput.current) fileInput.current.value = "";
@@ -120,9 +131,26 @@ export function ClientDownloadAdmin() {
                         onChange={(value) => {
                             if (value === "windows" || value === "macos") {
                                 setPlatform(value);
+                                setArch("x64");
                                 setFile(null);
                                 if (fileInput.current) fileInput.current.value = "";
                             }
+                        }}
+                    />
+                </label>
+                <label className="flex flex-col gap-1">
+                    <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.arch")}</span>
+                    <Select
+                        {...selectLabels}
+                        aria-label={t("dsh.clientDownloadForm.arch")}
+                        className="w-48"
+                        value={arch}
+                        options={ARCH_OPTIONS[platform].map((option) => ({
+                            value: option.value,
+                            label: t(option.label),
+                        }))}
+                        onChange={(value) => {
+                            if (value === "x64" || value === "arm64") setArch(value);
                         }}
                     />
                 </label>
@@ -186,6 +214,7 @@ export function ClientDownloadAdmin() {
                             <tr className="text-caption text-text-3">
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.file")}</th>
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.platform")}</th>
+                                <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.arch")}</th>
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.version")}</th>
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.size")}</th>
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.status")}</th>
@@ -197,6 +226,13 @@ export function ClientDownloadAdmin() {
                                 <tr key={row.id} className="border-t border-border-base text-text-1">
                                     <td className="max-w-80 truncate py-2 pr-4">{row.file_name}</td>
                                     <td className="py-2 pr-4">{row.platform === "windows" ? "Windows" : "macOS"}</td>
+                                    <td className="py-2 pr-4">
+                                        {t(
+                                            row.arch === "arm64"
+                                                ? "dsh.clientDownloadPage.archArm64"
+                                                : "dsh.clientDownloadPage.archX64",
+                                        )}
+                                    </td>
                                     <td className="py-2 pr-4">{row.version}</td>
                                     <td className="py-2 pr-4">{formatSize(row.size)}</td>
                                     <td className="py-2 pr-4">

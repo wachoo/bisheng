@@ -282,7 +282,9 @@ const EditTool = forwardRef((props: any, ref) => {
                     <SheetTitle>{delShow ? t('edit') : t('create')}{t('tools.createCustomTool')}</SheetTitle>
                 </SheetHeader>
                 <div className="mt-4 overflow-y-auto h-screen pb-40">
-                    <AssetContextFields ref={assetContext} assetKey={delShow ? "toolset:" + fromDataRef.current.id : undefined} />
+                    <div className="mb-4 px-6">
+                        <AssetContextFields ref={assetContext} assetKey={delShow ? "toolset:" + fromDataRef.current.id : undefined} />
+                    </div>
                     {/* name */}
                     <label htmlFor="open" className="px-6">{t('tools.name')}</label>
                     <div className="px-6 mb-4" >

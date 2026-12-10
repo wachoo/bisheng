@@ -1,3 +1,4 @@
+import type { DrilldownRange } from "../drilldownRange";
 import type { SupplementalRow } from "@/controllers/API/companyRegisters";
 import type {
   BoardAccess,
@@ -12,10 +13,11 @@ export interface PrototypeViewProps {
   access: BoardAccess;
   period: string;
   changePeriod: (period: string) => void;
-  open: (target: string, title: string) => void;
+  open: (target: string, title: string, range?: DrilldownRange) => void;
 }
 
 export interface PrototypeDetailProps extends PrototypeViewProps {
+  range: string;
   target: string;
   title: string;
 }

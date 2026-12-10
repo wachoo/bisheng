@@ -557,6 +557,7 @@ async def _persist_from_snapshot(
 ) -> Any | None:
     """Write the answer row of a direct run nobody else will write. At most one row per run."""
     from bisheng.core.context.tenant import current_tenant_id, get_current_tenant_id, set_current_tenant_id
+    from bisheng.linsight.domain.services.run_event_stream import RunEventStream
     from bisheng.workstation.domain.services.run_projector_direct import DirectRunProjector
 
     info = await direct_run_info(redis, conversation_id)
@@ -585,6 +586,12 @@ async def _persist_from_snapshot(
         await seed_parked_answer(
             projector, conversation_id, run_id, text, await parked_answer_raw(redis, conversation_id, run_id)
         )
+        try:
+            snapshot = await RunEventStream(redis).snapshot(conversation_id)
+            if snapshot and snapshot.get("run_id") == run_id:
+                projector.seed_files(snapshot.get("files"))
+        except Exception:
+            logger.exception("Could not recover attached files for workstation run {}", run_id)
         await projector.on_event(terminal_event)
         return projector.answer_row
     finally:

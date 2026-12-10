@@ -7,10 +7,10 @@ const [year, month] = period.split("-").map(Number);
 const previous = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
 const percent = (n, d) => d ? (100 * n / d).toFixed(1) + "%" : "—";
 
-async function report(page, endpoint, board, selected = period) {
+async function report(page, endpoint, board, selected = period, detailRange) {
   const [year, month] = selected.split("-").map(Number);
   const response = await page.request.get(base + "/api/v1/company-boards/" + endpoint, {
-    params: { year, month, board },
+    params: detailRange ? { board, detail_range: detailRange } : { year, month, board },
   });
   assert.equal(response.status(), 200, endpoint);
   const body = await response.json();
@@ -20,10 +20,13 @@ async function report(page, endpoint, board, selected = period) {
 
 async function verifyCloud(page) {
   const overview = await report(page, "overview", "lead");
-  const trends = await report(page, "trends", "lead");
-  const counts = new Map();
-  for (const row of trends.months[month - 1].rows.filter(r => r.kind === "employee"))
-    counts.set(row.asset_id, (counts.get(row.asset_id) || 0) + row.successful);
+  const response = await page.request.get(base + "/api/v1/company-boards/employee-usage", {
+    params: { scope: "all" },
+  });
+  assert.equal(response.status(), 200, "employee-usage");
+  const cumulative = await response.json();
+  assert.equal(cumulative.status_code, 200, "employee-usage");
+  const counts = new Map(cumulative.data.map(row => [row.asset_id, row.successful]));
   await page.goto(base + "/leadboard?view=impact&period=" + period);
   const buttons = page.locator("[data-bubble-topic]");
   const dots = page.locator(".al-bubble");
@@ -105,8 +108,12 @@ async function verifyHistory(page) {
   await page.locator('.al-stat[data-detail="tokens"] [data-unavailable]').waitFor();
   await catalog.click();
   const detail = page.locator("#al-detail:visible");
-  await detail.getByText("历史目录仅展示已登记首发日期且当前仍在目录内的资产。").waitFor();
-  const eligible = o.assets.filter(a => a.published_at && a.published_at <= o.cutoff);
+  await detail.locator("[data-range-picker]").click();
+  await page.getByRole("radio", { name: "按月", exact: true }).click();
+  await page.getByLabel("按月", { exact: true }).fill(previous);
+  await page.getByRole("button", { name: "应用", exact: true }).click();
+  await detail.getByText("历史目录展示当前仍在目录内的资产，缺少首发日期时按创建日期筛选。").waitFor();
+  const eligible = (await report(page, "overview", "lead", previous, "month:" + previous)).assets;
   for (const kind of ["employee", "knowledge", "skill", "tool"]) {
     const count = await detail.locator('.va-kpi').filter({has: page.locator('[data-detail="activity-catalog:' + kind + '"]')}).locator("b").textContent();
     assert.equal(parseInt(count, 10), eligible.filter(a => a.kind === kind).length);
@@ -115,9 +122,10 @@ async function verifyHistory(page) {
 }
 
 async function verifyAssetDetails(page) {
-  const overview = await report(page, "overview", "lead");
-  const trend = await report(page, "trends", "lead");
-  const periodRows = trend.months[month - 1].rows;
+  const detailRange = "month:" + period;
+  const overview = await report(page, "overview", "lead", period, detailRange);
+  const trend = await report(page, "trends", "lead", period, detailRange);
+  const periodRows = trend.total.rows;
   const kbUses = new Map();
   for (const row of periodRows.filter(r => r.kind === "knowledge"))
     kbUses.set(row.asset_id, (kbUses.get(row.asset_id) || 0) + row.successful);
@@ -133,7 +141,7 @@ async function verifyAssetDetails(page) {
   let observed = 0;
   for (const asset of overview.assets) {
     try {
-      const query = new URLSearchParams({period, detail: "asset:" + asset.id});
+      const query = new URLSearchParams({period, detailRange, detail: "asset:" + asset.id});
       const fetched = page.waitForResponse(response => {
         const url = new URL(response.url());
         return url.pathname.endsWith("/company-boards/asset-activity") && url.searchParams.get("asset") === asset.id;
@@ -161,7 +169,7 @@ async function verifyAssetDetails(page) {
       const expected = [];
       if (employee) {
         const sum = field => rows.reduce((n, r) => n + r[field], 0);
-        const rating = sum("linked") === success ? rate(success - sum("negative"), success) : "—";
+        const rating = rate(sum("eligible_replies") - sum("rated_negative"), sum("eligible_replies"));
         expected.push(display(known ? attempts : null), display(sum("timed") ? sum("active_seconds") / 3600 : null),
           rating, rate(success, attempts));
       } else {

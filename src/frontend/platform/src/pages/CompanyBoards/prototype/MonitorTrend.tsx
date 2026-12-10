@@ -8,22 +8,25 @@ import { fmt } from "./MonitorParts";
 export function MonitorTrend({
   snapshot,
   period,
+  ranged = false,
   cutoff,
   open,
 }: {
   snapshot: MonitorSnapshot;
   period: string;
+  ranged?: boolean;
   cutoff: string;
   open: PrototypeViewProps["open"];
 }) {
   const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
-  const n = Number(cutoff.slice(-2));
+  const { t: boardText } = useTranslation("companyBoards", { keyPrefix: "range" });
   const map = new Map(snapshot.days.map((row) => [row.day, row]));
-  const dates = Array.from({ length: n }, (_, i) => ({
+  const dates = ranged ? snapshot.days.map(row => ({ ...row, date: String(row.day) })) : Array.from({ length: Number(cutoff.slice(-2)) }, (_, i) => ({
     date: period + "-" + String(i + 1).padStart(2, "0"),
     success: map.get(i + 1)?.success || 0,
     failed: map.get(i + 1)?.failed || 0,
   }));
+  const n = dates.length;
   const success = dates.reduce((n, d) => n + d.success, 0),
     fail = dates.reduce((n, d) => n + d.failed, 0);
   const eligible = snapshot.assets.filter(isExecutionApplicable);
@@ -52,9 +55,7 @@ export function MonitorTrend({
           viewBox={"0 0 " + width + " 100"}
           preserveAspectRatio="none"
           role="img"
-          aria-label={
-            observed ? "逐日" + label + "次数，纵轴从 0 到 " + ceiling + " 次" : "逐日" + label + "次数未采集"
-          }
+          aria-label={boardText("trend") + " · " + label}
         >
           <path className="omt-guide" d={`M0 3H${width}M0 50H${width}M0 97H${width}`} />
           {observed > 0 && (
@@ -84,11 +85,8 @@ export function MonitorTrend({
     <section className="om-panel om-trend">
       <header className="omt-header">
         <div>
-          <h2>每日运行趋势</h2>
-          <p>
-            {period}-01 至 {cutoff}
-            {observed > 0 && missing > 0 && " · " + fmt(missing) + " 项未监测"}
-          </p>
+          <h2>{ranged ? boardText("trend") : t("dailyTrend")}</h2>
+          {observed > 0 && missing > 0 && <p>{fmt(missing)} 项未监测</p>}
         </div>
         <div className="omt-legend" aria-label="期间合计">
           <span>
@@ -101,13 +99,13 @@ export function MonitorTrend({
           </span>
         </div>
       </header>
-      {observed > 0 ? <div className="omt-chart">
+      {observed > 0 && n > 0 ? <div className="omt-chart">
         {plot("success", "成功")}
         {plot("failed", "失败")}
         <div className="omt-dates" style={{ gridTemplateColumns: `repeat(${n},minmax(0,1fr))` }}>
           {Array.from(new Set(Array.from({ length: 5 }, (_, i) => Math.round((i * (n - 1)) / 4)))).map((i) => (
             <span key={i} style={{ gridColumn: i + 1 }}>
-              {i + 1}日
+              {ranged ? dates[i].date : dates[i].date.slice(8)}
             </span>
           ))}
         </div>
@@ -120,7 +118,7 @@ export function MonitorTrend({
             </button></>} />
       )}
       <details className="omt-data">
-        <summary>查看逐日次数</summary>
+        <summary>{boardText("viewCounts")}</summary>
         <table>
           <thead>
             <tr>

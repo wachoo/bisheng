@@ -1,4 +1,4 @@
-import { Button, Tabs } from "@bisheng/ui";
+import { Button, Segmented, Tabs } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -6,13 +6,16 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useKnowledgePageScope } from "@/hooks/useKnowledgePageScope";
 import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
 import { KnowledgeScopeUnavailable } from "./components/KnowledgeScopeUnavailable";
+import DepartmentSpaces from "./DepartmentSpaces";
 import KnowledgeQa from "./KnowledgeQa";
 import { KnowledgeSpaceWorkspace } from "./KnowledgeSpaceWorkspace";
 
 const pageWindow = window as Window & { LibPage?: { type: string } };
+const adminPath = "/filelib?view=admin";
+const statusPath = adminPath + "&section=status";
 
 export default function KnowledgePage() {
-  const { t } = useTranslation("knowledge");
+  const { t } = useTranslation(["knowledge", "companyBoards"]);
   const { id } = useParams();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -32,12 +35,19 @@ export default function KnowledgePage() {
       : views.length === 1
         ? views[0]
         : "file";
+  const legacyStatus = requested === "spaces" && id === undefined;
+  const showStatus = legacyStatus || (
+    requested === "admin" && id === undefined && params.get("section") === "status"
+  );
   const activeKey =
-    requested === "admin" && canManage
+    (requested === "admin" || legacyStatus) && canManage
       ? "admin"
       : requested === "qa" && id === undefined
         ? "qa"
         : "file";
+  useEffect(() => {
+    if (legacyStatus && canManage) navigate(statusPath, { replace: true });
+  }, [legacyStatus, canManage, navigate]);
   useEffect(() => {
     delete pageWindow.LibPage;
   }, []);
@@ -59,12 +69,30 @@ export default function KnowledgePage() {
   ) : unavailable;
   const admin = scopes?.admin;
   const adminContent = canManage && admin ? (
-    <KnowledgeSpaceWorkspace
-      key={JSON.stringify(admin)}
-      scope={admin}
-      routeId={id}
-      active={activeKey === "admin"}
-    />
+    <div className="flex h-full min-h-0 flex-col">
+      <Segmented
+        aria-label={t("f118.manage_spaces")}
+        className="mx-2 my-2 shrink-0 self-start"
+        value={showStatus ? "status" : "spaces"}
+        options={[
+          { value: "spaces", label: t("companyBoards:spaces.directoryTitle") },
+          { value: "status", label: t("companyBoards:spaces.statusTitle") },
+        ]}
+        onChange={(value) => navigate(value === "status" ? statusPath : adminPath)}
+      />
+      <div className="min-h-0 flex-1 overflow-auto">
+        {showStatus ? (
+          <DepartmentSpaces scope={admin} />
+        ) : (
+          <KnowledgeSpaceWorkspace
+            key={JSON.stringify(admin)}
+            scope={admin}
+            routeId={id}
+            active={activeKey === "admin"}
+          />
+        )}
+      </div>
+    </div>
   ) : unavailable;
   return (
     <div className="relative h-full w-full px-2 pt-4">

@@ -57,8 +57,8 @@ vi.mock("@/pages/BuildPage/useHostedAppActions", () => ({
   useHostedAppActions: () => hostedActions,
 }))
 
-/** The four entries `CardComponent` can render, in render order. */
 const MENU_LABELS = {
+  editBasicInfo: "editBasicInfo",
   managePermission: "system.managePermission",
   createTemplate: "skills.createTemplate",
   copy: "copy",
@@ -138,7 +138,7 @@ describe("⚙️ menu — workflow and assistant keep all four entries (AC-16)",
   })
 })
 
-describe("⚙️ menu — hosted application keeps two entries (AC-16 / F054 AC-53)", () => {
+describe("hosted application menu follows allowed actions (AC-16 / F054 AC-53)", () => {
   const baseItem = {
     id: "app-1",
     name: "Alpha",
@@ -146,6 +146,7 @@ describe("⚙️ menu — hosted application keeps two entries (AC-16 / F054 AC-
     user_name: "owner",
     user_id: 1,
     flow_type: 35,
+    allowed_actions: ["edit", "manage_permission", "delete"] as const,
   }
 
   function renderHosted({ item, ...overrides }: Record<string, unknown> = {}) {
@@ -155,19 +156,21 @@ describe("⚙️ menu — hosted application keeps two entries (AC-16 / F054 AC-
         isAdmin
         actions={["edit", "delete", "publish", "unpublish", "manage_permission"]}
         onLoadActions={vi.fn().mockResolvedValue({ actions: [], hasError: false })}
+        onEditDetails={vi.fn()}
         onPermission={vi.fn()}
         onChanged={vi.fn()}
         {...overrides}
-        item={{ ...baseItem, ...(item as object) }}
+        item={{ ...baseItem, allowed_actions: [...baseItem.allowed_actions], ...(item as object) }}
       />,
     )
   }
 
-  it("offers manage-permission and delete, and nothing else", async () => {
+  it("offers editing, permission management and deletion for an authorized editor", async () => {
     renderHosted({ item: { app_state: "stopped", status: 1 } })
     await openMenu()
 
     expect(menuItemTexts()).toEqual([
+      MENU_LABELS.editBasicInfo,
       MENU_LABELS.managePermission,
       MENU_LABELS.delete,
     ])
@@ -198,6 +201,7 @@ describe("⚙️ menu — hosted application keeps two entries (AC-16 / F054 AC-
     // Disabled, not missing: "you cannot delete a running application" has to
     // read as a rule, and an absent entry reads as a missing feature.
     expect(menuItemTexts()).toEqual([
+      MENU_LABELS.editBasicInfo,
       MENU_LABELS.managePermission,
       MENU_LABELS.delete,
     ])

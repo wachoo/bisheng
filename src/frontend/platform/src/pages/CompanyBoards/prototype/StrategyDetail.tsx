@@ -139,7 +139,7 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
   const { t: activityText } = useTranslation("activityCharts");
   const [, route, arg] = target.split(":");
   const trend = useBoardTrends(data, board).data?.months.find((m) => m.month === data.month);
-  const { topics, scenes, published, workers, depRanks, workerRanks } =
+  const { topics, scenes, published, onlineWorkers, depRanks, workerRanks } =
     strategyRows(data);
   const [q, search] = useState("");
   const [topic, pickTopic] = useState("all");
@@ -474,7 +474,7 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
     );
   }
   if (route === "annual" || route === "month") {
-    const subset = workers.filter(
+    const subset = onlineWorkers.filter(
       (r) =>
         (route === "annual" || Number(r.effective_date?.slice(5, 7)) === Number(arg)) &&
         (department === "all" || String(r.department_id) === department) &&

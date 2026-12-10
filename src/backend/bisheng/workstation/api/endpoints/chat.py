@@ -2,6 +2,8 @@ import asyncio
 from typing import Union
 
 from fastapi import APIRouter, Body, Header, Request
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 
 from bisheng.api.v1.schemas import resp_200
 from bisheng.common.errcode.http_error import UnAuthorizedError
@@ -113,6 +115,16 @@ async def chat_completions(
     # F005: the workbench adds the tools an admin auto-enabled; the open API does not.
     from bisheng.workstation.domain.services.workstation_service import WorkStationService
 
+    try:
+        knowledge = await WorkStationService.anormalize_legacy_knowledge_selection(data.use_knowledge_base)
+    except ValidationError as exc:
+        errors = [
+            {**error, "loc": ("body", "use_knowledge_base", *error["loc"])}
+            for error in exc.errors(include_url=False)
+        ]
+        raise RequestValidationError(errors) from exc
+    if knowledge is not data.use_knowledge_base:
+        data = data.model_copy(update={"use_knowledge_base": knowledge})
     data = await WorkStationService.awith_auto_enabled_tools(data, login_user)
     return await stream_chat_completion(request, data, login_user, memory_register=memory_register)
 

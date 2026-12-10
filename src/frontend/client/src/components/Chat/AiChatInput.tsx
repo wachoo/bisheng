@@ -732,7 +732,6 @@ const AiChatInput = memo(
                             {!isLingsi && onSelectedOrgKbsChange && (
                                 <ChatResourceMenu
                                     shortcuts={!compactActions}
-                                    config={bsConfig}
                                     onReturnEditorFocus={() => editorActions.current?.focusAtSelection()}
                                     availableTools={agentMode ? bsConfig.tools : undefined}
                                     showTools={!!showToolPicker && agentMode}

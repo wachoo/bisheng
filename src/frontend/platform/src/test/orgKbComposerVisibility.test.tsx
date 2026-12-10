@@ -20,6 +20,8 @@ it('adds a knowledge base shown in the composer by default', () => {
   const onChange = vi.fn();
   render(<OrgKbConfig orgKbs={[]} onChange={onChange} />);
 
+  expect(screen.getByRole('heading', { name: 'bench.selectedKnowledgeSpaces' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'bench.availableKnowledgeSpaces' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('checkbox'));
 
   expect(onChange).toHaveBeenCalledWith([

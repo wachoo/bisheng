@@ -12,7 +12,12 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 
 jest.mock("react-activation", () => ({ useActivate: jest.fn() }));
 
-let mockBsConfig: { models?: { id: number; visual: boolean }[]; enable_etl4lm?: boolean } = {};
+let mockBsConfig: {
+  models?: { id: number; visual: boolean }[];
+  enable_etl4lm?: boolean;
+  knowledgeBase?: { enabled: boolean };
+  orgKbs?: Array<{ id: number; name: string }>;
+} = {};
 let mockKnowledgeBlocked = false;
 let mockKnowledgeVerifying = false;
 const mockToast = jest.fn();
@@ -364,6 +369,39 @@ describe("conversation knowledge isolation", () => {
   const k2 = [{ id: "202", name: "K2", type: "space" }];
   const scope = () => lastPayload().use_knowledge_base;
 
+  it('sends a restored legacy selection as a space with automatic defaults disabled', async () => {
+    mockBsConfig.knowledgeBase = { enabled: false };
+    mockBsConfig.orgKbs = [{ id: 999, name: 'Configured' }];
+    localStorage.setItem('bs-conversation:test-user:knowledge:c1', JSON.stringify([
+      { id: '101', name: 'Legacy selection', type: 'org' },
+      { ...k1[0], tag: { id: 7, name: 'Reports' } }, ...k2,
+    ]));
+    const chat = renderChat('c1');
+    await waitFor(() => expect(chat.result.current.isLoading).toBe(false));
+    await act(async () => { await chat.result.current.sendMessage('search C1'); });
+    expect(scope()).toMatchObject({
+      knowledge_space_ids: [101, 202], organization_knowledge_ids: [], knowledge_space_tag_filters: { '101': 7 },
+    });
+    chat.rerender({ cid: 'new' });
+    expect(chat.result.current.selectedOrgKbs).toEqual([]);
+  });
+
+  it('keeps over-limit stored scopes editable and sends after the user removes a space', async () => {
+    const stored = Array.from({ length: 51 }, (_, index) => ({
+      id: String(index + 1), name: `Knowledge ${index + 1}`, type: index % 2 ? 'org' : 'space',
+    }));
+    localStorage.setItem('bs-conversation:test-user:knowledge:c1', JSON.stringify(stored));
+    const chat = renderChat('c1');
+    await waitFor(() => expect(chat.result.current.isLoading).toBe(false));
+    await act(async () => { expect(await chat.result.current.sendMessage('Search')).toBe(false); });
+    expect(mockToast).toHaveBeenCalledWith({ message: 'dshChat.knowledgeLimit', status: 'warning' });
+    expect(mockSendRunMessage).not.toHaveBeenCalled();
+    expect(chat.result.current.selectedOrgKbs).toHaveLength(51);
+    act(() => chat.result.current.setSelectedOrgKbs((current) => current.slice(0, 50)));
+    await act(async () => { await chat.result.current.sendMessage('Search'); });
+    expect(scope().knowledge_space_ids).toHaveLength(50);
+  });
+
   it("restores C1 and C2 independently and sends their saved scopes after reopening", async () => {
     const chat = renderChat("c1");
     await waitFor(() => expect(chat.result.current.isLoading).toBe(false));
@@ -521,6 +559,7 @@ describe("knowledge-space asks across cached conversations", () => {
 });
 
 test("a mobile host draft is what the turn sends, not the closed-over selection", async () => {
+  mockBsConfig.knowledgeBase = { enabled: false };
   const { result } = renderChat("new");
   await act(async () => {
     expect(await result.current.sendMessage("hello from the phone", [{ filepath: "a", name: "a.txt" }], {
@@ -535,6 +574,8 @@ test("a mobile host draft is what the turn sends, not the closed-over selection"
         knowledge: [
           { id: "3", name: "", type: "org" },
           { id: "8", name: "", type: "space" },
+          { id: "03", name: "", type: "space" },
+          { id: "invalid", name: "", type: "org" },
         ],
         skills: [{ name: "brief", display_name: "brief", id: 6 }],
       },
@@ -548,8 +589,8 @@ test("a mobile host draft is what the turn sends, not the closed-over selection"
     skill_ids: [6],
     tools: [{ id: 4, tool_key: "search", type: "tool" }],
     use_knowledge_base: expect.objectContaining({
-      organization_knowledge_ids: [3],
-      knowledge_space_ids: [8],
+      organization_knowledge_ids: [],
+      knowledge_space_ids: [3, 8],
     }),
   }));
 });

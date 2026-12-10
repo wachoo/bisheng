@@ -1,7 +1,7 @@
 """Minimal WeCom (企业微信) API client for the self-hosted SSO flow (F120).
 
-Only the three calls a login needs: the application ``access_token``,
-``code -> userid`` and the member detail. The org-sync provider
+Handles the application token, member identity, directory details and
+the separately consented phone lookup. The org-sync provider
 (``org_sync/domain/providers/wecom.py``) keeps its own, heavier client — paging
 the whole directory needs rate-limit backoff and a Redlock — and dragging that
 into the login hot path would buy nothing.
@@ -18,11 +18,12 @@ Interface shapes (verify against a real tenant before shipping, see
 - ``GET /cgi-bin/gettoken``
 - ``GET /cgi-bin/auth/getuserinfo?access_token=&code=``
 - ``GET /cgi-bin/user/get?access_token=&userid=``
+- ``POST /cgi-bin/auth/getuserdetail?access_token=`` with a user ticket
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import quote, urlencode
 
 import httpx
@@ -33,6 +34,8 @@ from bisheng.common.errcode.sso_sync import (
     WeComSsoUpstreamError,
 )
 from bisheng.core.cache.redis_manager import get_redis_client
+from bisheng.user.domain.phone import complete_mobile
+from bisheng.utils.private_http_logs import private_http_logs
 
 WECOM_API_BASE = "https://qyapi.weixin.qq.com"
 WECOM_INAPP_AUTHORIZE_URL = "https://open.weixin.qq.com/connect/oauth2/authorize"
@@ -59,6 +62,12 @@ def _errcode(payload: dict) -> int:
 
 
 @dataclass(frozen=True)
+class WeComIdentity:
+    userid: str
+    user_ticket: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
 class WeComMember:
     """The subset of a WeCom member a login needs."""
 
@@ -78,14 +87,14 @@ def build_authorize_url(
     redirect_uri: str,
     state: str,
 ) -> str:
-    """Return the WeCom authorization URL for ``mode`` (``silent``/``qr``)."""
-    if mode == "silent":
+    """Only the separate in-app consent step requests sensitive information."""
+    if mode in ("silent", "private"):
         query = urlencode(
             {
                 "appid": corpid,
                 "redirect_uri": redirect_uri,
                 "response_type": "code",
-                "scope": "snsapi_base",
+                "scope": "snsapi_privateinfo" if mode == "private" else "snsapi_base",
                 "state": state,
                 "agentid": agent_id,
             },
@@ -175,14 +184,15 @@ class WeComOAuthClient:
             if cached:
                 return cached, True
         try:
-            resp = await http.get(
-                f"{WECOM_API_BASE}/cgi-bin/gettoken",
-                params={"corpid": self._corpid, "corpsecret": self._corpsecret},
-            )
+            with private_http_logs():
+                resp = await http.get(
+                    f"{WECOM_API_BASE}/cgi-bin/gettoken",
+                    params={"corpid": self._corpid, "corpsecret": self._corpsecret},
+                )
             data = resp.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("wecom sso: gettoken transport failure: {!r}", exc)
-            raise WeComSsoUpstreamError(detail="gettoken transport failure") from exc
+        except (httpx.HTTPError, ValueError):
+            logger.warning("wecom sso: gettoken transport or decoding failure")
+            raise WeComSsoUpstreamError(detail="gettoken transport failure") from None
         errcode = int(data.get("errcode", 0) or 0)
         if errcode != 0:
             logger.warning(
@@ -207,22 +217,27 @@ class WeComOAuthClient:
         """Return ``(payload, token_came_from_cache)``."""
         token, from_cache = await self._access_token(http, refresh=refresh_token)
         try:
-            resp = await http.get(
-                f"{WECOM_API_BASE}/cgi-bin/auth/getuserinfo",
-                params={"access_token": token, "code": code},
-            )
+            with private_http_logs():
+                resp = await http.get(
+                    f"{WECOM_API_BASE}/cgi-bin/auth/getuserinfo",
+                    params={"access_token": token, "code": code},
+                )
             return resp.json(), from_cache
-        except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("wecom sso: getuserinfo transport failure: {!r}", exc)
-            raise WeComSsoUpstreamError(detail="getuserinfo transport failure") from exc
+        except (httpx.HTTPError, ValueError):
+            logger.warning("wecom sso: getuserinfo transport or decoding failure")
+            raise WeComSsoUpstreamError(detail="getuserinfo transport failure") from None
 
     async def exchange_code(self, code: str) -> str:
         """Turn an authorization code into the member's WeCom userid."""
+        return (await self.exchange_identity(code)).userid
+
+    async def exchange_identity(self, code: str) -> WeComIdentity:
+        """Keep the private-scope ticket server-side for the member's consent callback."""
         if not code:
             raise WeComSsoCodeInvalidError()
         async with httpx.AsyncClient(timeout=self._timeout) as http:
             data, from_cache = await self._getuserinfo(http, code)
-            if from_cache and _errcode(data) in _ERRCODE_TOKEN_STALE:
+            if from_cache and isinstance(data, dict) and _errcode(data) in _ERRCODE_TOKEN_STALE:
                 # The shared cache held a token another gettoken call had
                 # rotated. A code stays usable for minutes, so retry once with
                 # a token this process fetched itself.
@@ -232,6 +247,8 @@ class WeComOAuthClient:
                 )
                 await self._forget_token()
                 data, _ = await self._getuserinfo(http, code, refresh_token=True)
+        if not isinstance(data, dict):
+            raise WeComSsoUpstreamError(detail="invalid getuserinfo response")
         errcode = _errcode(data)
         if errcode == _ERRCODE_BAD_CODE:
             raise WeComSsoCodeInvalidError()
@@ -242,8 +259,8 @@ class WeComOAuthClient:
                 data.get("errmsg"),
             )
             raise WeComSsoUpstreamError(detail=f"getuserinfo errcode={errcode}")
-        userid = (data.get("userid") or "").strip()
-        if not userid:
+        userid = data.get("userid")
+        if not isinstance(userid, str) or not userid.strip():
             # WeCom returns only ``openid`` when the member is outside the
             # app's visible range. That is a configuration problem, not a bad
             # code, so it must not be reported as "please scan again" forever.
@@ -252,7 +269,39 @@ class WeComOAuthClient:
                 sorted(data.keys()),
             )
             raise WeComSsoUpstreamError(detail="member not in the app's visible scope")
-        return userid
+        ticket = data.get("user_ticket")
+        return WeComIdentity(userid.strip(), ticket if isinstance(ticket, str) and ticket.strip() else None)
+
+    async def fetch_authorized_phone(self, identity: WeComIdentity) -> str | None:
+        """Accept only a full phone number that WeCom attributes to the same member."""
+        if not identity.user_ticket:
+            return None
+        async with httpx.AsyncClient(timeout=self._timeout) as http:
+            for refresh in (False, True):
+                token, cached = await self._access_token(http, refresh=refresh)
+                try:
+                    with private_http_logs():
+                        response = await http.post(
+                            f"{WECOM_API_BASE}/cgi-bin/auth/getuserdetail",
+                            params={"access_token": token},
+                            json={"user_ticket": identity.user_ticket},
+                        )
+                    response.raise_for_status()
+                    data = response.json()
+                except (httpx.HTTPError, ValueError):
+                    logger.warning("wecom sso: getuserdetail transport or decoding failure")
+                    raise WeComSsoUpstreamError(detail="getuserdetail unavailable") from None
+                if not isinstance(data, dict):
+                    raise WeComSsoUpstreamError(detail="invalid getuserdetail response")
+                errcode = data.get("errcode", 0)
+                if cached and str(errcode) in ("40014", "42001") and not refresh:
+                    await self._forget_token()
+                    continue
+                if errcode not in (0, "0"):
+                    raise WeComSsoUpstreamError(detail="getuserdetail rejected the request")
+                if data.get("userid") != identity.userid:
+                    raise WeComSsoUpstreamError(detail="getuserdetail identity mismatch")
+                return complete_mobile(data.get("mobile"))
 
     async def _get_user(
         self, http: httpx.AsyncClient, userid: str, *, refresh_token: bool = False
@@ -260,13 +309,14 @@ class WeComOAuthClient:
         """Return ``(payload, token_came_from_cache)``."""
         token, from_cache = await self._access_token(http, refresh=refresh_token)
         try:
-            resp = await http.get(
-                f"{WECOM_API_BASE}/cgi-bin/user/get",
-                params={"access_token": token, "userid": userid},
-            )
+            with private_http_logs():
+                resp = await http.get(
+                    f"{WECOM_API_BASE}/cgi-bin/user/get",
+                    params={"access_token": token, "userid": userid},
+                )
             return resp.json(), from_cache
-        except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("wecom sso: user/get transport failure: {!r}", exc)
+        except (httpx.HTTPError, ValueError):
+            logger.warning("wecom sso: user/get transport or decoding failure")
             return {}, from_cache
 
     async def fetch_member(self, userid: str) -> WeComMember | None:
@@ -281,7 +331,7 @@ class WeComOAuthClient:
             if not data:
                 # Transport failure: degrade instead of failing the login.
                 return None
-            if from_cache and _errcode(data) in _ERRCODE_TOKEN_STALE:
+            if from_cache and isinstance(data, dict) and _errcode(data) in _ERRCODE_TOKEN_STALE:
                 # Same shared-cache rotation as exchange_code(). Without the
                 # retry this degrades to a department-less member and silently
                 # parks the user in the guest department.

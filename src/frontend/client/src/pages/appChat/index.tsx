@@ -19,7 +19,7 @@ import {
   runningState,
   tabsState,
 } from "./store/atoms";
-import { showApiError } from "~/api/request";
+import { managementStreamUrl, showApiError } from "~/api/request";
 import { Button } from "@bisheng/ui";
 
 const API_VERSION = "v1";
@@ -118,12 +118,12 @@ export default function AppChat({
     setChatId(cid!); // Switch the active conversation.
 
     const numericType = Number(type);
-    const ensureUseAppPermission = async (objectType: "workflow" | "assistant") => {
+    const ensureAppVisibility = async (objectType: "workflow" | "assistant") => {
       if (shareToken || isGuestMode) return true;
       const permission = await checkResourceAction({
         resource_type: objectType,
         resource_id: fid!,
-        action: "use",
+        action: "visible",
       });
       if (permission?.allowed) return true;
       showToast?.({
@@ -134,8 +134,8 @@ export default function AppChat({
       return false;
     };
 
-    if (numericType === FLOW_TYPES.WORK_FLOW && !(await ensureUseAppPermission("workflow"))) return;
-    if (numericType === FLOW_TYPES.ASSISTANT && !(await ensureUseAppPermission("assistant"))) return;
+    if (numericType === FLOW_TYPES.WORK_FLOW && !(await ensureAppVisibility("workflow"))) return;
+    if (numericType === FLOW_TYPES.ASSISTANT && !(await ensureAppVisibility("assistant"))) return;
 
     if (currentData) {
       // Do not reload a cached conversation.
@@ -283,7 +283,7 @@ const useBuild = () => {
     let finished = false;
     let buildEnd = false;
     const apiUrl = `${__APP_ENV__.BASE_URL}/api/v1/build/stream/${flowId}?chat_id=${chatId}`;
-    const eventSource = new EventSource(apiUrl);
+    const eventSource = new EventSource(managementStreamUrl(apiUrl));
 
     eventSource.onmessage = (event) => {
       // If the event is parseable, return

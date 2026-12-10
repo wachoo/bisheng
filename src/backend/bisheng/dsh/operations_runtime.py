@@ -54,6 +54,10 @@ class OperationsAuthentication:
         if type(tenant_id) is not int or tenant_id < 1 or not credential or len(credential) > 16384:
             raise PermissionError("A valid administrator credential and selected tenant are required")
         subject = self.decode(credential)
+        if "platform_session" in subject:
+            from bisheng.user.platform_auth_runtime import platform_auth_service
+
+            await platform_auth_service().inspect(credential)
         user_id = subject.get("user_id")
         version = subject.get("token_version", 0)
         if type(user_id) is not int or user_id < 1 or type(version) is not int:
@@ -196,10 +200,7 @@ class OperationsRuntime:
 def _production_config():
     from bisheng.common.services.config_service import settings
 
-    config = settings.dsh
-    if not config.enabled:
-        raise RuntimeError("DSH is disabled")
-    return settings, config
+    return settings, settings.dsh
 
 
 _worker_runtime: OperationsRuntime | None = None
@@ -265,11 +266,16 @@ def _register_cli_permission_contexts(settings):
         get_department_projection_scope,
         register_department_projection_runtime_context,
     )
+    from bisheng.llm.application.model_provider_projection import get_model_provider_projection_scope
     from bisheng.permission.application.process_runtime import register_f048_permission_runtime_context
 
     async def initialize(client):
         return await initialize_f048_worker_runtime(
-            client, external_scopes={"department": get_department_projection_scope()}
+            client,
+            external_scopes={
+                "department": get_department_projection_scope(),
+                "llm_model_deletion": get_model_provider_projection_scope(),
+            },
         )
 
     register_f048_permission_runtime_context(initialize)

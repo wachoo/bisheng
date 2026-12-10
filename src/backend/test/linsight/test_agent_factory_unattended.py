@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from bisheng.linsight.domain.services import agent_factory
+from bisheng.linsight.domain.services.base_prompt import LINSIGHT_BASE_PROMPT_ZH
 from bisheng.linsight.domain.services.unattended_run import caller_instructions, is_unattended_run
 
 FLAG_SETS = [
@@ -33,7 +34,7 @@ def _meta(**kwargs):
 
 
 @pytest.mark.parametrize("flags", FLAG_SETS)
-def test_workbench_prompt_keeps_the_clarify_step(flags):
+def test_planning_prompt_keeps_the_clarify_step(flags):
     prompt = agent_factory._build_linsight_system_prompt(flags.pop("has_knowledge_base", False), **flags)
     assert "ask_user" in prompt
     assert agent_factory._CLARIFY_STEP_START in prompt
@@ -106,4 +107,5 @@ async def test_bound_tools_and_prompt_move_together(factory_env, api_meta, expec
     assert ("ask_user" in names) is expect_ask_user
     assert ("ask_user" in factory_env["system_prompt"]) is expect_ask_user
     if not expect_ask_user:
-        assert factory_env["system_prompt"].rstrip().endswith("IN")
+        # Caller instructions close BiSheng's own prompt; only the base prompt follows.
+        assert factory_env["system_prompt"].endswith(f"IN\n\n{LINSIGHT_BASE_PROMPT_ZH}")

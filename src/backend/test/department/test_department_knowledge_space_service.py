@@ -174,6 +174,13 @@ def _load_service_class():
     return module.DepartmentKnowledgeSpaceService
 
 
+@pytest.mark.parametrize("department_name", ["研" * 50, "a" * 50, "😀" * 50])
+def test_default_space_name_keeps_suffix_within_fifty_characters(department_name):
+    service_cls = _load_service_class()
+
+    assert service_cls._build_default_name(department_name) == department_name[:45] + "的知识空间"
+
+
 def _make_login_user(*, is_admin: bool = True):
     return SimpleNamespace(
         user_id=1,
@@ -434,15 +441,40 @@ async def test_grant_department_members_viewer_writes_exact_department_tuple():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("hidden", [False, True])
-async def test_legacy_department_admin_list_uses_status_projection(hidden):
+@pytest.mark.parametrize("include_hidden,expected_ids", [(False, [101]), (True, [101, 102])])
+async def test_legacy_department_admin_list_preserves_space_metadata(include_hidden, expected_ids):
     service = _load_service_class()
-    with patch(f"{_SERVICE_MODULE}.space_status", new_callable=AsyncMock, return_value=[{"id": 101}]) as status:
+    bindings = [_make_binding(101, 10), _make_binding(102, 11, is_hidden=True)]
+    by_id = {101: _make_space(101, "Finance"), 102: _make_space(102, "Sales")}
+    with (
+        patch(f"{_SERVICE_MODULE}.DepartmentKnowledgeSpaceDao.aget_all", AsyncMock(return_value=bindings)),
+        patch(
+            f"{_SERVICE_MODULE}.KnowledgeDao.async_get_spaces_by_ids",
+            AsyncMock(side_effect=lambda ids, order_by: [by_id[space_id] for space_id in ids]),
+        ) as load,
+        patch(
+            "bisheng.knowledge.domain.services.knowledge_space_service.DepartmentKnowledgeSpaceDao.aget_by_space_ids",
+            AsyncMock(return_value=bindings),
+        ),
+        patch(
+            "bisheng.knowledge.domain.services.knowledge_space_service.DepartmentDao.aget_by_ids",
+            AsyncMock(return_value=[SimpleNamespace(id=10, name="Finance"), SimpleNamespace(id=11, name="Sales")]),
+        ),
+        patch(
+            "bisheng.knowledge.domain.services.knowledge_space_service.KnowledgeFileDao.async_count_root_files_batch",
+            AsyncMock(return_value={101: 8}),
+        ),
+    ):
         rows = await service.get_all_department_spaces(
-            request=SimpleNamespace(), login_user=_make_login_user(), order_by="name", include_hidden=hidden,
+            request=SimpleNamespace(), login_user=_make_login_user(), order_by="name", include_hidden=include_hidden,
         )
-    assert rows == [{"id": 101}]
-    status.assert_awaited_once_with(1, department_only=True, include_hidden=hidden, order_by="name")
+    load.assert_awaited_once_with(expected_ids, order_by="name")
+    assert [row.id for row in rows] == expected_ids
+    assert rows[0].auth_type == AuthTypeEnum.APPROVAL
+    assert rows[0].state == KnowledgeState.PUBLISHED.value
+    assert rows[0].department_name == "Finance"
+    assert rows[0].file_num == 8
+    assert "files" not in rows[0].model_dump()
 
 
 @pytest.mark.asyncio

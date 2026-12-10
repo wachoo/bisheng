@@ -49,6 +49,8 @@
   },
   "monitorView": {
     "dailyTrend": "日別実行推移",
+    "externalObservation": "利用統計の対象外",
+    "coverageScope": "監視カバレッジの分母は G-Work の監視対象である稼働中のアセットです。",
     "successDefinition": "成功回数 / 完了した実行回数",
     "noMonitoring": "監視記録はありません",
     "unknownHealth": "健全性を判定するデータがありません",
@@ -364,6 +366,8 @@
   "loading": "データを読み込んでいます…",
   "denied": "このアカウントには閲覧権限がありません",
   "spaces": {
+    "directoryTitle": "スペース一覧",
+    "statusTitle": "スペースの状態",
     "departmentSpaces": "部門ナレッジスペース",
     "all": "すべてのスペース",
     "manage": "部門スペースを管理",
@@ -372,7 +376,7 @@
     "department": "所属部門",
     "status": "稼働状態",
     "access": "参加方法",
-    "display": "一覧表示",
+    "display": "ワークベンチ表示",
     "hidden": "非表示",
     "shown": "表示",
     "empty": "データがありません",

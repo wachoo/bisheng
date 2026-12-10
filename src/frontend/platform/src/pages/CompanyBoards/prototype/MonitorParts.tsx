@@ -226,6 +226,7 @@ export function Filters({
 }
 
 export function HealthHelp() {
+  const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
   return (
     <details className="wr-help op-health-help">
       <summary aria-label="查看三类资产健康判定规则" title="健康判定规则">
@@ -239,6 +240,8 @@ export function HealthHelp() {
         <strong>工具／MCP</strong>按调用失败率分级，超过 5% 为异常，其余为正常。超时和报错计为失败。
         <br />
         已监测但本期无执行记录时显示“暂无执行”。
+        <br />
+        {t("coverageScope")}
       </div>
     </details>
   );

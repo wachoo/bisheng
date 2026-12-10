@@ -17,6 +17,20 @@ from bisheng.tool.domain.const import ToolPresetType
 from bisheng.tool.domain.models.gpts_tools import GptsTools, GptsToolsType
 
 
+EXTERNAL_EXECUTION_OBSERVATION = "external"
+
+
+async def remote_dify_asset_keys(tenant_id: int, asset_keys) -> set[str]:
+    app_ids = [key.removeprefix("app:") for key in asset_keys if key.startswith("app:")]
+    if not app_ids:
+        return set()
+    async with get_async_db_session() as session:
+        query = select(App.id).where(
+            App.tenant_id == tenant_id, App.app_kind == "remote_dify", App.id.in_(app_ids)
+        )
+        return {f"app:{app_id}" for app_id in (await session.exec(query)).all()}
+
+
 def mcp_display_name(metadata, operation):
     if isinstance(metadata, str):
         try:
@@ -54,7 +68,7 @@ def employee_sources(tenant_id):
         (
             "employee",
             "app",
-            select(App.id, App.name, App.description, App.create_time, App.owner_user_id).where(
+            select(App.id, App.name, App.description, App.create_time, App.owner_user_id, App.app_kind).where(
                 App.tenant_id == tenant_id, App.state == APP_STATE_ONLINE
             ),
         ),
@@ -129,6 +143,8 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
                 "created_at": created_at,
                 "department_id": None,
             }
+            if prefix == "app" and extra[0] == "remote_dify":
+                asset["execution_observation"] = EXTERNAL_EXECUTION_OBSERVATION
             if prefix == "tool":
                 asset["context_key"] = f"toolset:{extra[0]}"
                 asset["builtin_tool"] = extra[2] == ToolPresetType.PRESET.value

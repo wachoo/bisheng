@@ -10,7 +10,6 @@ vi.mock("@/contexts/userContext", async () => {
   const {createContext} = await import("react");
   return {userContext: createContext({user:{user_id:1, tenant_id:1, is_child_admin:true}})};
 });
-vi.mock("@/pages/BuildPage/bench/DepartmentKnowledgeSpaceManagerDialog", () => ({DepartmentKnowledgeSpaceManagerDialog: () => null}));
 vi.mock("@/controllers/API/departmentKnowledgeSpace", () => ({
   getSpaceStatus: async (departmentOnly: boolean) => [
     {id:1, name:"Team library", department_id:10, department_name:"Procurement", state:1, auth_type:"approval"},
@@ -29,7 +28,7 @@ vi.mock("@/controllers/API/spaceAttribution", () => ({
 vi.mock("@/controllers/request", () => ({showApiError:vi.fn()}));
 
 it("lets a tenant administrator see space status without file or global management actions", async () => {
-  render(<QueryClientProvider client={new QueryClient()}><DepartmentSpaces /></QueryClientProvider>);
+  render(<QueryClientProvider client={new QueryClient()}><DepartmentSpaces scope={{ identityKey: "user:1", tenantId: 1, managementTenantId: 1, view: "admin" }} /></QueryClientProvider>);
   expect(await screen.findByText("Team library")).toBeTruthy();
   expect(screen.queryByRole("button", {name:"spaces.manage"})).toBeNull();
   fireEvent.change(screen.getByRole("combobox"), {target:{value:"all"}});

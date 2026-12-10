@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Outlined } from "bisheng-icons";
 import { useTranslation } from "react-i18next";
 import "./leaderViews.css";
-import type { BoardAsset } from "@/controllers/API/companyBoards";
+import { isExecutionApplicable, type BoardAsset } from "@/controllers/API/companyBoards";
 import type { MonitorSnapshot } from "@/controllers/API/companyMonitoring";
 import { health } from "./MonitorParts";
 import { aggregation, associatedAssets, fmt, formatLaborEfficiency, pct, personDaysForHours, topicColors, useBoardTrends, useDetailTrends, useTopicMonitoring } from "./ActivityData";
@@ -27,12 +27,12 @@ function topicSummary(props: PrototypeViewProps, id: string, snapshot?: MonitorS
   const ids = associatedAssets(props, id);
   const scoped = props.data.assets.filter((a) => a.kind !== "skill" && ids.has(a.id));
   if (!snapshot) return { count: scoped.length, abnormal: null, unknown: null };
-  const scopedIds = new Set(scoped.map((asset) => asset.id));
+  const scopedIds = new Set(scoped.filter(isExecutionApplicable).map((asset) => asset.id));
   const monitored = snapshot.assets.filter((asset) => asset.monitored && scopedIds.has(asset.id));
   return {
     count: scoped.length,
-    abnormal: scoped.length > 0 && !monitored.length ? null : monitored.filter((a) => health(a) === "异常").length,
-    unknown: scoped.length - monitored.length,
+    abnormal: scopedIds.size > 0 && !monitored.length ? null : monitored.filter((a) => health(a) === "异常").length,
+    unknown: scopedIds.size - monitored.length,
   };
 }
 export default function Impact(props: PrototypeViewProps) {
@@ -344,6 +344,7 @@ export function ImpactDetail(props: PrototypeDetailProps) {
     .filter(
       (a) =>
         a.kind === "employee" &&
+        isExecutionApplicable(a) &&
         (topic === "all" || associatedAssets(props, topic).has(a.id)) &&
         (a.name + dep(a)).toLowerCase().includes(needle.toLowerCase()),
     )

@@ -1,5 +1,5 @@
 import json
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.tools import BaseTool
 from loguru import logger
@@ -10,25 +10,21 @@ from bisheng.citation.domain.services.citation_prompt_helper import (
     cache_citation_registry_items,
     collect_rag_citation_registry_items,
 )
-from bisheng.knowledge.domain.knowledge_rag import KnowledgeRag
-from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, KnowledgeTypeEnum
-from bisheng.permission.domain.services.permission_action_service import PermissionActor
+from bisheng.common.services.failure_context import FailureContextAdapter
 from bisheng.knowledge.domain.services.knowledge_utils import KnowledgeUtils
-from bisheng.llm.domain.share_fallback import (
-    get_model_by_id_with_share_fallback,
-)
+from bisheng.permission.application.identity import reset_current_permission_actor, set_current_permission_actor
+from bisheng.permission.domain.services.permission_action_service import PermissionActor
 
 
 class ToolInput(BaseModel):
     query: str = Field(..., description="需要检索的关键词")
     knowledge_id: str = Field(..., description="知识库或知识空间的id")
     limit: int = Field(default=2, description="返回结果的最大数量")
-    call_reason: str = Field(default="", description="调用该工具的原因，原因中不要使用id来描述知识库")
 
 
 class SearchKnowledgeBase(BaseTool):
     name: str = "search_knowledge_base"
-    description: str = """在知识库或知识空间中进行语义检索。
+    description: str = """在知识库或知识空间中检索(关键词与语义混合检索)。
 
         用法:当你需要从知识库 / 知识空间中检索相关内容时,调用此工具。
         本工具只检索知识库和知识空间;用户上传的文件请直接用 ls / read_file 在工作目录中查看,不要在此检索。
@@ -41,27 +37,34 @@ class SearchKnowledgeBase(BaseTool):
         Returns:
             包含搜索结果(chunk 列表)的字典"""
     args_schema: type[BaseModel] = ToolInput
+    # F028: the artifact keeps the full result for the UI and step history after
+    # ToolResultBudgetMiddleware has offloaded an oversized content.
+    response_format: Literal["content", "content_and_artifact"] = "content_and_artifact"
 
     # C4 permission isolation: the whitelist of knowledge ids the model may
-    # search — the user-visible KB ids plus this session's uploaded file ids,
-    # resolved at agent-assembly time. ``None`` disables gating (back-compat for
-    # callers that don't inject it). The prompt advertises these same ids, but a
-    # model can hallucinate or be coaxed into an arbitrary id; without this gate
-    # that id would reach ``KnowledgeDao.query_by_id`` directly and leak another
-    # tenant's / unauthorised KB content.
+    # search, resolved at agent-assembly time and advertised in the prompt.
     allowed_knowledge_ids: set[str] | None = None
+    # The live task principal can differ from the resource owner's login user.
     knowledge_actor: PermissionActor | None = None
     # F069: per-run citation scope (LinsightCitationScope). Every registered hit is
     # reported so the completion audit can count sources seen in BOTH the main
     # graph and the researcher sub-graph (they share this tool instance). None
     # keeps the pre-F069 behaviour.
     citation_scope: Any | None = None
+    # The user of the task. Retrieval runs the daily-chat path as this user, so
+    # knowledge spaces get the same view_space / view_file checks.
+    login_user: Any | None = None
 
-    def _run(self, query: str, knowledge_id: str | None = None, **kwargs) -> str:
+    def _run(self, query: str, knowledge_id: str | None = None, **kwargs) -> tuple[str, str]:
         """Use the tool."""
-        return "not supported in sync mode, please use async version"
+        text = "not supported in sync mode, please use async version"
+        return text, text
 
-    async def _arun(self, query: str, knowledge_id: str | None = None, **kwargs) -> str:
+    async def _arun(self, query: str, knowledge_id: str | None = None, **kwargs) -> tuple[str, str]:
+        text = await self._search_text(query, knowledge_id, **kwargs)
+        return text, text
+
+    async def _search_text(self, query: str, knowledge_id: str | None = None, **kwargs) -> str:
         limit = kwargs.get("limit", None) or 2
         if not query:
             return '{"状态": "失败", "错误信息": "检索关键词不能为空"}'
@@ -94,28 +97,16 @@ class SearchKnowledgeBase(BaseTool):
         except Exception as e:
             logger.warning(f"search_knowledge_base failed for knowledge_id={knowledge_id!r}: {e}")
             return json.dumps(
-                {"状态": "无结果", "错误信息": f"知识库检索失败或知识库不存在: {e}"},
+                {
+                    "状态": "失败",
+                    "错误信息": FailureContextAdapter.safe_detail(e),
+                    **({"failure_info": info} if (info := FailureContextAdapter.from_error(e)) else {}),
+                },
                 ensure_ascii=False,
             )
 
-    async def base_search(self, vector_client, query: str, k: int, **kwargs) -> str:
-        knowledge_id = kwargs.pop("knowledge_id", None)
-        knowledge_name = kwargs.pop("knowledge_name", "") or ""
-        filter_space = kwargs.pop("filter_space", False)
-        documents = await vector_client.asimilarity_search(query, k=k, **kwargs)
-        if documents and filter_space:
-            from bisheng.knowledge.domain.services.knowledge_file_visibility_service import KnowledgeFileVisibilityService
-            from bisheng.permission.application.identity import set_current_permission_actor, reset_current_permission_actor
-
-            token = set_current_permission_actor(self.knowledge_actor)
-            try:
-                files = KnowledgeFileVisibilityService(request=None, login_user=self.knowledge_actor)
-                ids = [int(doc.metadata["document_id"]) for doc in documents if str(doc.metadata.get("document_id", "")).isdecimal()]
-                allowed = await files.post_filter_retrievable_files(knowledge_id, ids)
-                documents = [doc for doc in documents if str(doc.metadata.get("document_id", "")).isdecimal()
-                             and int(doc.metadata["document_id"]) in allowed]
-            finally:
-                reset_current_permission_actor(token)
+    async def format_documents(self, documents: list, knowledge_id=None, knowledge_name: str = "") -> str:
+        """The tool result for ``documents``: citation-annotated chunks, or a no-result message."""
         if not documents:
             # "没有找到相关的知识内容"
             return '{"状态": "无结果", "错误信息":"没有找到相关的知识内容"}'
@@ -156,31 +147,57 @@ class SearchKnowledgeBase(BaseTool):
             )
 
     async def search_knowledge(self, query: str, knowledge_id: int, limit: int) -> str:
-        knowledge_info = KnowledgeDao.query_by_id(knowledge_id)
-        if not knowledge_info:
-            raise Exception("Knowledgebase does not exist or has been deleted")
-        is_space = knowledge_info.type == KnowledgeTypeEnum.SPACE.value
-        if is_space or self.knowledge_actor is not None:
-            if self.knowledge_actor is None:
-                return '{"状态": "无结果", "错误信息":"无权使用该知识空间"}'
-            from bisheng.knowledge.domain.services.selected_knowledge import selected_knowledge
-            await selected_knowledge(self.knowledge_actor, [] if is_space else [knowledge_id],
-                                     [knowledge_id] if is_space else [], actor=self.knowledge_actor)
-        if not knowledge_info.model:
-            # "Knowledge Base Not ConfiguredembeddingModels"
-            raise Exception("Knowledge Base Not ConfiguredembeddingModels")
-        # The KB embedding may be a Root-shared system default; read via
-        # the share fallback so child tenants can resolve Root-owned rows.
-        embed_info = get_model_by_id_with_share_fallback(int(knowledge_info.model))
-        if not embed_info:
-            # "Configured by the Knowledge BaseembeddingModel does not exist or has been deleted"
-            raise Exception("Configured by the Knowledge BaseembeddingModel does not exist or has been deleted")
-        milvus_client = await KnowledgeRag.init_knowledge_milvus_vectorstore(0, knowledge=knowledge_info)
-        return await self.base_search(
-            milvus_client,
-            query,
-            limit,
-            knowledge_id=knowledge_id,
-            knowledge_name=knowledge_info.name or "",
-            filter_space=is_space,
-        )
+        """Search one knowledge base or space the way daily chat does.
+
+        ES and Milvus results are fused (RRF) and the user's file permissions
+        apply (``WorkStationService.queryChunksFromDB``). The fused rank order
+        is kept, and the first ``limit`` chunks are returned.
+        """
+        if self.login_user is None:
+            raise Exception("search_knowledge_base has no user identity")
+        from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, KnowledgeTypeEnum
+        from bisheng.workstation.domain.schemas.chat import UseKnowledgeBaseParam
+        from bisheng.workstation.domain.services.workstation_service import WorkStationService
+
+        token = set_current_permission_actor(self.knowledge_actor) if self.knowledge_actor is not None else None
+        knowledge = None
+        try:
+            selection = UseKnowledgeBaseParam(organization_knowledge_ids=[knowledge_id])
+            if self.knowledge_actor is not None:
+                from bisheng.knowledge.domain.services.selected_knowledge import selected_knowledge
+
+                knowledge = await KnowledgeDao.aquery_by_id(knowledge_id)
+                if getattr(knowledge, "type", None) == KnowledgeTypeEnum.SPACE.value:
+                    selection = UseKnowledgeBaseParam(knowledge_space_ids=[knowledge_id])
+                await selected_knowledge(
+                    self.login_user,
+                    selection.organization_knowledge_ids,
+                    selection.knowledge_space_ids,
+                    actor=self.knowledge_actor,
+                )
+            _, documents, failures = await WorkStationService.queryChunksFromDB(
+                query,
+                selection,
+                # F028 offloads oversized results to the workspace.
+                None,
+                self.login_user,
+                sort_by_source_and_index=False,
+            )
+        finally:
+            if token is not None:
+                reset_current_permission_actor(token)
+        if not documents and failures:
+            failure = failures[0]
+            return json.dumps(
+                {
+                    "状态": "失败",
+                    "错误信息": failure.get("error") or "知识库检索失败",
+                    **({"failure_info": failure["failure_info"]} if failure.get("failure_info") else {}),
+                },
+                ensure_ascii=False,
+            )
+        documents = list(documents or [])[:limit]
+        if documents and knowledge is None:
+            knowledge = await KnowledgeDao.aquery_by_id(knowledge_id)
+        knowledge_name = getattr(knowledge, "name", "") or ""
+        return await self.format_documents(documents, knowledge_id=knowledge_id, knowledge_name=knowledge_name)

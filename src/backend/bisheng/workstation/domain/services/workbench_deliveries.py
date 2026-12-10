@@ -3,10 +3,12 @@
 import re
 from collections.abc import Collection
 from datetime import UTC, datetime
-from urllib.parse import urlsplit
+from hashlib import sha256
+from urllib.parse import quote, urlsplit
 
 from bisheng.common.utils.delivery_links import visible_delivery_urls
 from bisheng.company_board.domain.services.deliveries import SessionDelivery, delivery_object_path, signed_upload_time
+from bisheng.core.storage.chat_attachment import WORKSPACE_FILE_ID_KEY
 
 _INTERPRETER = "bisheng_code_interpreter"
 _GENERATED_KEY = re.compile(r"[0-9a-f]{32}(?:\.[^/]+)?")
@@ -40,8 +42,7 @@ def _uploaded_links(result: object) -> list[str]:
     return [url for url in urls if isinstance(url, str)] if isinstance(urls, list) else []
 
 
-def _tool_finished_at(event: dict) -> datetime | None:
-    milliseconds = event.get("ended_at")
+def receipt_time(milliseconds) -> datetime | None:
     if type(milliseconds) is not int or milliseconds <= 0:
         return None
     try:
@@ -69,7 +70,7 @@ def daily_chat_deliveries(
             or event.get("error")
         ):
             continue
-        finished_at = _tool_finished_at(event)
+        finished_at = receipt_time(event.get("ended_at"))
         for url in _uploaded_links(event.get("results")):
             path = _storage_path(url, hosts)
             if path and path.startswith(prefix) and _GENERATED_KEY.fullmatch(path[len(prefix) :]):
@@ -81,3 +82,24 @@ def daily_chat_deliveries(
     return [
         SessionDelivery(path, produced_at=produced_at) for path, produced_at in receipts.items() if path in published
     ]
+
+
+def copied_workbench_deliveries(
+    files: list[dict], file_events: dict[str, dict], bucket: str, published: list[SessionDelivery]
+) -> list[SessionDelivery]:
+    """Read only per-answer copies that can be tied to generated workspace files."""
+    published_keys = {sha256(item.object_path.encode()).hexdigest() for item in published}
+    outputs = []
+    for file in files:
+        event = file_events.get(file.get(WORKSPACE_FILE_ID_KEY))
+        object_name = file.get("object_name")
+        if event is not None and object_name and event.get("publication_key") not in published_keys:
+            outputs.append(
+                SessionDelivery(
+                    f"/{bucket}/{quote(object_name)}",
+                    filename=file.get("file_name"),
+                    mime_type=file.get("type"),
+                    produced_at=receipt_time(event.get("produced_at_ms")),
+                )
+            )
+    return outputs

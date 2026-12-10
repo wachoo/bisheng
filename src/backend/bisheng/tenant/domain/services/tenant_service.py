@@ -38,6 +38,7 @@ from bisheng.tenant.domain.schemas.tenant_schema import (
     TenantUserAdd,
     UserTenantItem,
 )
+from bisheng.user.application.avatar import read_visible_user_avatar_urls
 
 logger = logging.getLogger(__name__)
 
@@ -79,8 +80,66 @@ def _safe_tenant_dump(tenant: Tenant) -> dict:
     return tenant.model_dump(include=_TENANT_RESPONSE_FIELDS)
 
 
+async def aaudit_tenant_action(
+    login_user,
+    action: TenantAuditAction,
+    *,
+    tenant_id: int,
+    object_name: str | None,
+    target_type: str = "tenant",
+    target_id: str | None = None,
+    metadata: dict | None = None,
+) -> None:
+    """Write one v2 audit row after a successful tenant operation; a write failure only logs."""
+    try:
+        await AuditLogDao.ainsert_v2(
+            tenant_id=tenant_id,
+            operator_id=int(getattr(login_user, "user_id", 0) or 0),
+            operator_tenant_id=ROOT_TENANT_ID,
+            action=action.value,
+            target_type=target_type,
+            target_id=target_id or str(tenant_id),
+            metadata=metadata,
+            operator_name=getattr(login_user, "user_name", None),
+            object_name=object_name,
+        )
+    except Exception as exc:
+        logger.warning("audit log failed for %s tenant_id=%s: %s", action.value, tenant_id, exc)
+
+
+async def aaudit_tenant_admin_change(login_user, action: TenantAuditAction, tenant_id: int, user_id: int) -> None:
+    """Audit a Child Admin grant/revoke; the object is the affected user."""
+    from bisheng.user.domain.models.user import UserDao
+
+    user = tenant = None
+    try:
+        user = await UserDao.aget_user(user_id)
+        with bypass_tenant_filter():
+            tenant = await TenantDao.aget_by_id(tenant_id)
+    except Exception as exc:
+        # The grant/revoke already succeeded; still write the row, only without display names.
+        logger.warning("audit name lookup failed for %s user_id=%s: %s", action.value, user_id, exc)
+    await aaudit_tenant_action(
+        login_user,
+        action,
+        tenant_id=tenant_id,
+        object_name=user.user_name if user else None,
+        target_type="user",
+        target_id=str(user_id),
+        metadata={"tenant_id": tenant_id, "tenant_name": tenant.tenant_name if tenant else None},
+    )
+
+
 class TenantService:
     """Stateless service for tenant lifecycle management."""
+
+    _creation_factory = None
+
+    @classmethod
+    def configure_creation(cls, factory):
+        if not callable(factory):
+            raise TypeError("tenant creation application factory required")
+        cls._creation_factory = staticmethod(factory)
 
     # ── Tenant CRUD ────────────────────────────────────────────
 
@@ -105,24 +164,9 @@ class TenantService:
                 quota_config=data.quota_config,
                 create_user=login_user.user_id,
             )
-            with bypass_tenant_filter():
-                tenant = await TenantDao.acreate_tenant(tenant)
-
-            # Step 2: Create root department
-            from bisheng.department.domain.services.department_service import DepartmentService
-
-            await DepartmentService.acreate_root_department(
-                tenant_id=tenant.id,
-                name=data.tenant_name,
-            )
-
-            # Step 3: Create UserTenant for each admin
-            for uid in data.admin_user_ids:
-                await UserTenantDao.aadd_user_to_tenant(
-                    user_id=uid,
-                    tenant_id=tenant.id,
-                    is_default=0,
-                )
+            if cls._creation_factory is None:
+                raise TenantCreationFailedError()
+            tenant = await cls._creation_factory(tenant=tenant, admin_user_ids=tuple(data.admin_user_ids))
 
             # Step 4: apply tenant permissions after DB commit.
             await cls._apply_tenant_permissions(
@@ -196,9 +240,12 @@ class TenantService:
         # matches the dialog list source exactly. v2.5.0 ``aadd_users``
         # residue rows in UserTenant no longer surface as phantom members.
         tenant_ids = [t.id for t in tenants]
-        user_counts, usage_map = await asyncio.gather(
+        from bisheng.tenant.domain.services.tenant_admin_service import TenantAdminService
+
+        user_counts, usage_map, admin_map = await asyncio.gather(
             UserDepartmentDao.acount_users_by_tenant_subtree_batch(tenant_ids),
             QuotaService.get_storage_used_gb_batch(tenant_ids),
+            TenantAdminService.list_tenant_admin_users(tenant_ids),
         )
 
         # Strip the ``#archived#<ts>`` suffix injected by ``unmount_child`` so
@@ -222,6 +269,7 @@ class TenantService:
                     storage_used_gb=round(usage_map.get(t.id, 0.0), 2),
                     storage_quota_gb=_get_storage_quota(t),
                     create_time=t.create_time,
+                    admin_users=admin_map.get(t.id),
                 )
             )
         return {"data": [item.model_dump() for item in items], "total": total}
@@ -278,6 +326,13 @@ class TenantService:
         tenant = await TenantDao.aupdate_tenant(tenant_id, **fields)
         if not tenant:
             raise TenantNotFoundError()
+        await aaudit_tenant_action(
+            login_user,
+            TenantAuditAction.UPDATE,
+            tenant_id=tenant_id,
+            object_name=tenant.tenant_name,
+            metadata={"fields": sorted(fields)},
+        )
         return _safe_tenant_dump(tenant)
 
     @classmethod
@@ -306,6 +361,7 @@ class TenantService:
         if prior.status == "archived" and data.status != "archived":
             raise TenantArchivedNotResumableError()
         became_disabled = prior.status != "disabled" and data.status == "disabled"
+        became_enabled = prior.status == "disabled" and data.status == "active"
 
         tenant = await TenantDao.aupdate_tenant(tenant_id, status=data.status)
         if not tenant:
@@ -318,10 +374,17 @@ class TenantService:
         else:
             await redis_client.adelete(key)
 
+        # F005: disabling a Child keeps its model shares, so enabling it again
+        # restores them as they were; nothing is re-shared here.
+
         if became_disabled:
             await cls._revoke_active_jwts_for_tenant(
                 tenant_id,
                 operator_id=getattr(login_user, "user_id", 0),
+            )
+        if became_enabled:
+            await aaudit_tenant_action(
+                login_user, TenantAuditAction.ENABLE, tenant_id=tenant_id, object_name=tenant.tenant_name
             )
 
         return _safe_tenant_dump(tenant)
@@ -411,6 +474,9 @@ class TenantService:
 
         # Delete tenant record
         await TenantDao.adelete_tenant(tenant_id)
+        await aaudit_tenant_action(
+            login_user, TenantAuditAction.DELETE, tenant_id=tenant_id, object_name=tenant.tenant_name
+        )
 
     # ── Quota ──────────────────────────────────────────────────
 
@@ -445,9 +511,19 @@ class TenantService:
 
         QuotaService.validate_quota_config(data.quota_config)
 
+        with bypass_tenant_filter():
+            prior = await TenantDao.aget_by_id(tenant_id)
+        old_quota = prior.quota_config if prior else None
         tenant = await TenantDao.aupdate_tenant(tenant_id, quota_config=data.quota_config)
         if not tenant:
             raise TenantNotFoundError()
+        await aaudit_tenant_action(
+            login_user,
+            TenantAuditAction.QUOTA_UPDATE,
+            tenant_id=tenant_id,
+            object_name=tenant.tenant_name,
+            metadata={"old_quota": old_quota, "new_quota": data.quota_config},
+        )
         return _safe_tenant_dump(tenant)
 
     # F016 AC-06: tenant quota tree (global super admin only).
@@ -634,6 +710,7 @@ class TenantService:
         ``TenantResolver`` so v2.5.0 ``aadd_users`` residue rows do not
         surface as phantom members. Return shape unchanged.
         """
+
         from fastapi import HTTPException
 
         from bisheng.common.subject_search import normalize_keyword
@@ -649,7 +726,13 @@ class TenantService:
             page_size=page_size,
             keyword=keyword,
         )
-        return {"data": users, "total": total}
+        avatars = await read_visible_user_avatar_urls(
+            (tenant_id, user["user_id"]) for user in users if user.get("avatar")
+        )
+        return {
+            "data": [{**user, "avatar": avatars.get((tenant_id, user["user_id"]))} for user in users],
+            "total": total,
+        }
 
     # ── User-facing: tenant selection & switching ──────────────
 
@@ -663,6 +746,17 @@ class TenantService:
     @classmethod
     async def aswitch_tenant(cls, user_id: int, tenant_id: int, db_user, auth_jwt) -> str:
         """Switch user to a different tenant. Returns new access token."""
+        from bisheng.user.domain.services.platform_identity import is_platform_token
+
+        candidate = auth_jwt.request_access_token()
+        if is_platform_token(candidate):
+            from bisheng.user.platform_auth_runtime import get_platform_auth
+
+            service = get_platform_auth(auth_jwt.req)
+            metadata = await service.inspect(candidate)
+            if metadata["user"]["id"] != user_id or metadata["tenant"]["id"] != tenant_id:
+                raise TenantSwitchForbiddenError()
+            return candidate  # Home identity is immutable within a platform session.
         # Validate membership
         ut = await UserTenantDao.aget_user_tenant(user_id, tenant_id)
         if not ut or ut.status != "active":
@@ -796,7 +890,7 @@ class TenantService:
 
         Sequential per-user permission checks (the pre-fix shape)
         hung the edit-tenant dialog on Root: each check went through the
-        full permission pipeline (~2.5–3s) and 100 UserTenant rows pushed
+        full permission pipeline (~2.5-3s) and 100 UserTenant rows pushed
         the response past the 120s frontend timeout. batch_check folds
         them into one permission round-trip while preserving the semantic — the
         authorization model still resolves super_admin → admin, so Root
@@ -809,7 +903,7 @@ class TenantService:
             [u["user_id"] for u in users],
             tenant_id,
         )
-        return [u for u, ok in zip(users, flags) if ok]
+        return [u for u, ok in zip(users, flags, strict=False) if ok]
 
     @classmethod
     async def _is_tenant_admin(cls, user_id: int, tenant_id: int) -> bool:

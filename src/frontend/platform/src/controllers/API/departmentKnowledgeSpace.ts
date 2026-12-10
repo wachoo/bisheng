@@ -12,8 +12,11 @@ export interface DepartmentKnowledgeSpaceSummary {
 }
 
 export type SpaceStatus = DepartmentKnowledgeSpaceSummary & { state: number };
-export function getSpaceStatus(departmentOnly: boolean): Promise<SpaceStatus[]> {
-  return axios.get("/api/v1/knowledge/space/department/status", { params: { department_only: departmentOnly } });
+export function getSpaceStatus(departmentOnly: boolean, tenantId: number): Promise<SpaceStatus[]> {
+  return axios.get("/api/v1/knowledge/space/department/status", {
+    params: { department_only: departmentOnly },
+    headers: { "X-Management-Tenant": String(tenantId) },
+  });
 }
 
 export async function getDepartmentKnowledgeSpacesApi(params?: {

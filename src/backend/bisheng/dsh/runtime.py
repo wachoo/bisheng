@@ -9,6 +9,7 @@ from loguru import logger
 
 from bisheng.common.errcode.dsh import DshQuotaUnavailableError
 from bisheng.dsh.domain.repositories.usage import DshUsageRepository
+from bisheng.dsh.domain.schemas.unified_policy import UNLIMITED_TOKEN_LIMIT
 from bisheng.dsh.domain.services.model import DshModelService
 from bisheng.dsh.domain.services.usage import DshUsageService
 from bisheng.dsh.infrastructure.quota_redis import QuotaRedis
@@ -16,14 +17,64 @@ from bisheng.dsh.infrastructure.quota_topology import QuotaTopology, create_quot
 
 
 async def read_policy(user_id: int):
+    from bisheng.llm.domain.services.llm import LLMService
+
+    online_model_ids = await LLMService.get_dsh_model_ids()
+
     def read():
         from bisheng.core.database import get_sync_db_session
 
         with get_sync_db_session() as session:
             from bisheng.dsh.domain.repositories.unified_policy import UnifiedPolicyRepository
 
-            policy = UnifiedPolicyRepository(session).effective(user_id)
+            policy = UnifiedPolicyRepository(session).effective(user_id, model_ids=online_model_ids)
             return policy.model_copy(deep=True) if policy else None
+
+    return await asyncio.to_thread(read)
+
+
+async def read_model_pricing(model_id: int) -> dict | None:
+    """F016: price config of an already-authorized model, read without any cache."""
+    from bisheng.llm.domain.services.llm import LLMService
+
+    return await LLMService.read_model_pricing(model_id)
+
+
+async def read_ledger_policy(user_id: int):
+    """Accounting metadata for a separately authorized administrator call."""
+
+    def read():
+        from bisheng.core.database import get_sync_db_session
+        from bisheng.dsh.domain.repositories.unified_policy import UnifiedPolicyRepository
+
+        with get_sync_db_session() as session:
+            return UnifiedPolicyRepository(session).ledger_policy(user_id)
+
+    return await asyncio.to_thread(read)
+
+
+async def read_personal_credit_policy(user_id: int):
+    """Read a verified person's home allowance without widening the application's model catalog."""
+
+    def read():
+        from bisheng.core.database import get_sync_db_session
+        from bisheng.dsh.domain.repositories.unified_policy import UnifiedPolicyRepository
+
+        with get_sync_db_session() as session:
+            return UnifiedPolicyRepository(session).effective(user_id)
+
+    return await asyncio.to_thread(read)
+
+
+async def read_credit_setting():
+    """F016: current tenant's credit settings; defaults when the tenant has none."""
+
+    def read():
+        from bisheng.core.database import get_sync_db_session
+        from bisheng.dsh.domain.repositories.credit_setting import DshCreditSettingRepository
+
+        with get_sync_db_session() as session:
+            return DshCreditSettingRepository(session).effective()
 
     return await asyncio.to_thread(read)
 
@@ -79,7 +130,13 @@ class ModelRuntime:
 
         with principal_scope(principal):
             month = datetime.now(UTC).astimezone(ZoneInfo(self.settings.billing_timezone)).strftime("%Y-%m")
-            await self.prepare_month(principal, month)
+            try:
+                await self.prepare_month(principal, month)
+            except DshQuotaUnavailableError:
+                policy = await self.model.policy_reader(int(principal.user_id))
+                if policy is None or policy.monthly_token_limit != UNLIMITED_TOKEN_LIMIT:
+                    raise
+                logger.warning("DSH prepare_month degraded for unlimited user {}", principal.user_id)
             return await self.model.complete(
                 principal,
                 request,
@@ -126,6 +183,7 @@ async def get_model_runtime(runtime) -> ModelRuntime:
     def build(model, server, principal, request):
         return LLMService.build_dsh_llm(model, server, user_id=int(principal.user_id), streaming=request.stream)
 
+    from bisheng.dsh.domain.services.pricing import read_hint_context
     from bisheng.dsh.infrastructure.model_capabilities import desktop_model_capabilities
 
     capabilities = desktop_model_capabilities
@@ -134,8 +192,16 @@ async def get_model_runtime(runtime) -> ModelRuntime:
     from bisheng.dsh.domain.services.model_display import read_display_names
 
     audit = ModelAuditRuntime(config, redis)
+
+    async def read_visible_models(user_id: int) -> list[int]:
+        from bisheng.dsh.domain.services.model_catalog import visible_workbench_models
+
+        entries = await visible_workbench_models(user_id)
+        return [int(item["id"]) for item in entries]
+
     model = DshModelService(
         policy_reader=read_policy,
+        visible_models_reader=read_visible_models,
         model_loader=LLMService.get_dsh_model_snapshot,
         llm_builder=build,
         capabilities_for=capabilities,
@@ -144,6 +210,8 @@ async def get_model_runtime(runtime) -> ModelRuntime:
         billing_timezone=config.billing_timezone,
         audit_factory=audit.capture,
         display_names_reader=read_display_names,
+        credit_setting_reader=read_credit_setting,
+        hint_context_reader=read_hint_context,
     )
     result = ModelRuntime(model, usage, quota, config, audit=audit)
     runtime.models = result

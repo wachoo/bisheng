@@ -50,7 +50,7 @@ const initialValue = {
   setExtraNavigation: () => { },
   extraComponent: <></>,
   setExtraComponent: () => { },
-  appConfig: { libAccepts: [] },
+  appConfig: { libAccepts: [], versionManagementEnabled: false },
   reloadConfig: () => { }
 };
 
@@ -67,6 +67,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const [appConfig, setAppConfig] = useState<any>({
     libAccepts: [],
     noFace: true,
+    versionManagementEnabled: false,
   })
 
   const loadConfig = () => {
@@ -99,13 +100,15 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           // and the `apps/*` guide copy. Deployment-level, not a tenant
           // preference — it only changes when config.yaml changes.
           appRuntimeEnabled: !!res.app_runtime_enabled,
+          remoteDifyEnabled: !!res.remote_dify_enabled,
           // F053: personal access tokens (user-side) and the service-account /
           // personal-token management tabs on the system page.
           personalTokenEnabled: !!res.personal_token_enabled,
           openApiManagementEnabled: !!res.open_api_management_enabled,
           // Off unless an operator turned it on: the builder marks the node as
           // disabled rather than letting the author discover it at run time.
-          codeNodeEnabled: !!res.workflow?.code_node_enabled
+          codeNodeEnabled: !!res.workflow?.code_node_enabled,
+          versionManagementEnabled: res.knowledges?.version_management?.enabled === true,
         }));
 
         // backend version
@@ -116,7 +119,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         );
 
         // Then get workstation config separately
-        return getWorkstationConfigApi()
+        return getWorkstationConfigApi("navigation")
           .then(bench => {
             // Only update the benchMenu property
             setAppConfig(prev => ({

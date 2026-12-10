@@ -1,5 +1,20 @@
 import axios from "../request";
 
+export interface ApprovalApproverCandidate {
+  user_id: number;
+  user_name: string;
+  external_id?: string | null;
+  exclusive?: boolean;
+}
+
+export function getExceptionApproverCandidatesApi(
+  exceptionId: number, keyword: string, page: number, signal?: AbortSignal,
+): Promise<{ data: ApprovalApproverCandidate[]; total: number }> {
+  return axios.get(`/api/v1/approval/admin/exceptions/${exceptionId}/approver-candidates`, {
+    params: { keyword, page, limit: 50 }, signal,
+  });
+}
+
 export interface ApprovalScenarioPreset {
   scenario_code: string;
   scenario_name: string;
@@ -59,6 +74,7 @@ export interface ApprovalExceptionItem {
   business_name?: string | null;
   scenario_name?: string | null;
   scenario_code?: string | null;
+  release_target?: string;
   applicant_user_name?: string | null;
 }
 
@@ -72,6 +88,8 @@ export interface AppCurrentVisibility {
 
 export interface ApprovalInstanceDetail {
   scenario_code?: string;
+  release_target?: string;
+  remote_dify_review?: { submitted_url: string; previous_url?: string | null };
   current_visibility?: AppCurrentVisibility;
   instance_id?: number;
   status?: string;

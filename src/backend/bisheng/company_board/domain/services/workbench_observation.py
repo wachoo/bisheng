@@ -39,7 +39,7 @@ def owns_personal_workbench(subject, conversation):
     )
 
 
-async def daily_receipt(subject, conversation, message_id, question_id, status, clock):
+async def daily_receipt(subject, conversation, message_id, question_id, status, clock, *, direct_run_id=None):
     if not message_id or not owns_personal_workbench(subject, conversation):
         return
     tenant, user = subject.tenant_id, subject.subject_id
@@ -49,6 +49,10 @@ async def daily_receipt(subject, conversation, message_id, question_id, status, 
         with tenant_execution_scope(tenant):
             department = await workbench_department(tenant, user)
             key = run_key(tenant, "daily", message_id)
+            started_at = clock.started_at if clock else None
+            if direct_run_id:
+                key = run_key(tenant, "direct", direct_run_id)
+                seconds, started_at = await task_active_time(tenant, key)
             asset = workbench_asset_id(department)
             events = [
                 BoardRuntimeEvent(
@@ -64,17 +68,66 @@ async def daily_receipt(subject, conversation, message_id, question_id, status, 
                     input_message_id=question_id,
                     terminal_message_id=message_id,
                     active_seconds=seconds,
-                    started_at=clock.started_at if clock else None,
+                    started_at=started_at,
                     occurred_at=occurred,
                 )
             ]
             if clock:
                 events.extend(model_receipts(clock, key, tenant, user, department))
             await insert_events(events)
-    except (SQLAlchemyError, ValueError):
+    except Exception:
         # The saved answer and its independent delivery projection also work when
         # the optional board database context cannot initialize its connection.
         logger.exception("Could not record workstation turn {}", message_id)
+
+
+async def personal_workbench(tenant, user, conversation_id):
+    if not tenant or not user:
+        return None
+    subject = SessionSubject.natural_person(tenant_id=tenant, user_id=user)
+    try:
+        with tenant_execution_scope(tenant):
+            conversation = await MessageSessionDao.async_get_one(conversation_id)
+    except Exception:
+        logger.exception("Could not verify workstation ownership for {}", conversation_id)
+        return None
+    if (
+        conversation
+        and conversation.flow_type == FlowType.WORKSTATION.value
+        and owns_personal_workbench(subject, conversation)
+    ):
+        return subject, conversation
+    return None
+
+
+async def direct_segment(clock, subject, run_id):
+    tenant, user = subject.tenant_id, subject.subject_id
+    key = run_key(tenant, "direct", run_id)
+    seconds = clock.finish()
+    try:
+        with tenant_execution_scope(tenant):
+            department = await workbench_department(tenant, user)
+            await insert_events(
+                [
+                    BoardRuntimeEvent(
+                        id=clock.id,
+                        tenant_id=tenant,
+                        run_id=key,
+                        user_id=user,
+                        department_id=department,
+                        asset_id=workbench_asset_id(department),
+                        kind="workbench-segment",
+                        status="ended",
+                        output_source="workbench",
+                        occurred_at=datetime.now(UTC).replace(tzinfo=None),
+                        started_at=clock.started_at,
+                        active_seconds=seconds,
+                    ),
+                    *model_receipts(clock, key, tenant, user, department),
+                ]
+            )
+    except Exception:
+        logger.exception("Could not record direct workstation timing for {}", run_id)
 
 
 def model_receipts(clock, run_id, tenant, user, department):

@@ -28,6 +28,7 @@ export type AppConfig = {
      * can decide what to say before anyone logs in.
      */
     app_runtime_enabled?: boolean;
+    remote_dify_enabled?: boolean;
     /** F053: personal access tokens (deployment level; the tenant policy sits on top). */
     personal_token_enabled?: boolean;
     /**
@@ -36,4 +37,10 @@ export type AppConfig = {
      * `open_platform_enabled`, which only gates the three dev-toolkit scopes.
      */
     open_api_management_enabled?: boolean;
+    knowledges?: {
+        version_management?: {
+            enabled?: boolean;
+            simhash_similarity_threshold?: number;
+        };
+    };
 };

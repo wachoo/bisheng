@@ -49,6 +49,8 @@
   },
   "monitorView": {
     "dailyTrend": "Daily run trend",
+    "externalObservation": "Usage reporting unavailable",
+    "coverageScope": "Monitoring coverage is based on online assets eligible for G-Work monitoring.",
     "successDefinition": "Successful runs / completed runs",
     "noMonitoring": "No monitoring records",
     "unknownHealth": "Insufficient data to assess health",
@@ -364,6 +366,8 @@
   "loading": "Loading dashboard data…",
   "denied": "Your account cannot access this dashboard",
   "spaces": {
+    "directoryTitle": "Space directory",
+    "statusTitle": "Space status",
     "departmentSpaces": "Department knowledge spaces",
     "all": "All spaces",
     "manage": "Manage department spaces",
@@ -372,7 +376,7 @@
     "department": "Department",
     "status": "Status",
     "access": "Access",
-    "display": "List visibility",
+    "display": "Workbench visibility",
     "hidden": "Hidden",
     "shown": "Visible",
     "empty": "No records",

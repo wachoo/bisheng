@@ -13,8 +13,6 @@ from starlette.responses import JSONResponse
 from bisheng.common.errcode.admin_scope import AdminScopeUnavailableError
 from bisheng.common.errcode.base import BaseErrorCode
 from bisheng.common.errcode.open_api import ServiceAccountManagementScopeChangedError
-from bisheng.common.services.config_service import settings
-from bisheng.core.cache.redis_manager import get_redis_client
 from bisheng.core.context.tenant import (
     management_tenant_scope,
     set_admin_scope_tenant_id,
@@ -27,9 +25,9 @@ from bisheng.utils.http_middleware import (
     _extract_http_access_token,
 )
 
-_ASSET_CONTEXT = "/api/v1/company-boards/asset-context"
-
 MANAGEMENT_API_PREFIXES: tuple[str, ...] = (
+    "/api/v1/dsh/usage-analytics",
+    "/api/v1/telemetry/dashboard",
     "/api/v1/skill/template",
     "/api/v1/llm",
     "/api/v1/workstation",
@@ -51,7 +49,7 @@ MANAGEMENT_API_PREFIXES: tuple[str, ...] = (
     "/api/v1/flows",
     "/api/v1/assistant",
     "/api/v1/apps",
-    _ASSET_CONTEXT,
+    "/api/v1/remote-dify-apps",
     "/api/v1/approval/admin",
     "/api/v1/audit",
     "/api/v1/app-runtime-audit",
@@ -60,11 +58,21 @@ MANAGEMENT_API_PREFIXES: tuple[str, ...] = (
     "/api/v1/user-groups",
     "/api/v1/tag",
     "/api/v1/evaluation",
+    "/api/v1/guest-link",
 )
 
 
 # Explicit mutating management routes only: shared reads and calls need no new header.
 _EXPECTED_SCOPE_WRITES = (
+    (frozenset({"POST"}), r"/api/v1/remote-dify-apps"),
+    (frozenset({"PATCH"}), r"/api/v1/remote-dify-apps/[^/]+"),
+    (frozenset({"POST"}), r"/api/v1/remote-dify-apps/[^/]+/(?:publish|withdraw|stop|resume)"),
+    (frozenset({"PATCH"}), r"/api/v1/guest-link/(?:workflow|assistant)/[^/]+"),
+    (frozenset({"POST"}), r"/api/v1/knowledge/space/[^/]+/uploads(?:/[^/]+/previews)?"),
+    (
+        frozenset({"PUT", "DELETE"}),
+        r"/api/v1/knowledge/space/[^/]+/uploads/[^/]+/previews/[^/]+/chunks/[0-9]+",
+    ),
     (frozenset({"POST", "DELETE"}), r"/api/v1/skill/template/(?:create|[0-9]+)"),
     (frozenset({"PATCH", "DELETE"}), r"/api/v1/apps/[^/]+"),
     (frozenset({"POST"}), r"/api/v1/apps/[^/]+/actions/[^/]+"),
@@ -82,10 +90,17 @@ _EXPECTED_SCOPE_WRITES = (
     (frozenset({"PUT", "DELETE"}), r"/api/v1/workflow/versions/[^/]+"),
     (frozenset({"DELETE"}), r"/api/v1/flows/[^/]+"),
     (frozenset({"POST", "PUT"}), r"/api/v1/assistant"),
-    (frozenset({"PUT"}), _ASSET_CONTEXT + r"/[^/]+"),
     (frozenset({"POST"}), r"/api/v1/assistant/(?:delete|status|flow|tool)"),
     # Bare /knowledge/upload only stages a temporary file for shared chat/workflow callers.
     (frozenset({"POST"}), r"/api/v1/knowledge/(?:create|copy|qa/copy|upload/[^/]+|tags|file/tags(?:/batch)?)"),
+    # F118 advanced browser commands pin the selected tenant. Ordinary space
+    # file writes and machine-credential v2 calls retain their existing gate.
+    (frozenset({"POST"}), r"/api/v1/knowledge/space/[^/]+/copy/(?:precheck|confirm)"),
+    (frozenset({"PUT"}), r"/api/v1/knowledge/space/[^/]+/processing-settings"),
+    (
+        frozenset({"POST"}),
+        r"/api/v1/knowledge/space/[^/]+/processing-jobs(?:/precheck|/[^/]+/retry)?",
+    ),
 )
 
 
@@ -135,16 +150,18 @@ class AdminScopeMiddleware(BaseHTTPMiddleware):
         writing = requires_expected_management_tenant(request.method, path)
         scope = None
         try:
-            is_super = await _check_is_global_super(user_id)
-            scope = await resolve_management_scope(user_id, is_super=is_super, for_write=writing)
+            request.state.require_current_super = True
+            is_super = await _check_is_global_super(user_id, force_refresh=True)
+            scope = await resolve_management_scope(
+                user_id,
+                is_super=is_super,
+                for_write=writing,
+                requested_tenant=request.headers.get("X-Management-Tenant"),
+            )
+            if writing:
+                require_expected_management_tenant(request.headers.get("X-Management-Tenant"), scope)
             old_header = request.headers.get("X-Service-Account-Tenant")
             new_header = request.headers.get("X-Management-Tenant")
-            # Older same-tenant asset editors did not send a tenant snapshot.
-            legacy_own_asset_write = (
-                path.startswith(_ASSET_CONTEXT + "/") and scope.source == "own" and new_header is None
-            )
-            if writing and not legacy_own_asset_write:
-                require_expected_management_tenant(new_header, scope)
             if path.startswith("/api/v1/service-accounts") and new_header is not None:
                 if (old_header is not None and new_header != old_header) or new_header != str(scope.tenant_id):
                     raise ServiceAccountManagementScopeChangedError()
@@ -158,11 +175,4 @@ class AdminScopeMiddleware(BaseHTTPMiddleware):
             response = await call_next(request)
         response.headers["X-Management-Tenant"] = str(scope.tenant_id)
         response.headers["X-Management-Tenant-Source"] = scope.source
-        if scope.source == "selected":
-            try:
-                redis = await get_redis_client()
-                await redis.aexpire_key(f"admin_scope:{user_id}", settings.multi_tenant.admin_scope_ttl_seconds)
-            except Exception:
-                # Refresh is optional; the next request revalidates an expired selection.
-                logger.opt(exception=True).warning("Management scope TTL refresh failed")
         return response

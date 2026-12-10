@@ -7,7 +7,7 @@ import { useSearchParams } from "react-router-dom";
 import { ActivityRanking } from "./ActivityRanking";
 import "./leaderViews.css";
 import Directory, { TOTAL_ASSET_DIRECTORY } from "./ActivityDirectory";
-import type { AssetKind, BoardOverview } from "@/controllers/API/companyBoards";
+import { isExecutionApplicable, type AssetKind, type BoardOverview } from "@/controllers/API/companyBoards";
 import type { TrendPeriod } from "@/controllers/API/activityTrends";
 import {
   aggregation,
@@ -477,7 +477,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
         nav={nav}
       />
     );
-  const assets = data.assets;
+  const assets = data.assets.filter(isExecutionApplicable);
   const group = aggregation(point, undefined, dept);
   const rows = assets
     .filter((a) => (kind === "all" || a.kind === kind) && (topic === "all" || releaseOwners.get(a.id)?.has(topic)))

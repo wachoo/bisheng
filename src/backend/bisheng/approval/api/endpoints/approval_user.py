@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
 from bisheng.approval.domain.services.approval_center_service import ApprovalCenterService
@@ -12,7 +14,7 @@ router = APIRouter(prefix="/approval", tags=["approval"])
 
 
 class ApprovalTaskDecisionReq(BaseModel):
-    action: str
+    action: Literal["approve", "reject"]
     comment: str | None = Field(default=None, max_length=2000)
 
 
@@ -50,8 +52,12 @@ async def count_my_pending_tasks(login_user: UserPayload = Depends(UserPayload.g
 
 
 @router.get("/my-tasks/{task_id}")
-async def get_my_task_detail(task_id: int, login_user: UserPayload = Depends(UserPayload.get_login_user)):
+async def get_my_task_detail(
+    task_id: int, response: Response, login_user: UserPayload = Depends(UserPayload.get_login_user)
+):
     data = await ApprovalCenterService.get_task_detail(task_id=task_id, login_user=login_user)
+    if "remote_dify_review" in data:
+        response.headers["Cache-Control"] = "no-store"
     return resp_200(data)
 
 
@@ -85,8 +91,12 @@ async def list_my_requests(login_user: UserPayload = Depends(UserPayload.get_log
 
 
 @router.get("/instances/{instance_id}")
-async def get_instance_detail(instance_id: int, login_user: UserPayload = Depends(UserPayload.get_login_user)):
+async def get_instance_detail(
+    instance_id: int, response: Response, login_user: UserPayload = Depends(UserPayload.get_login_user)
+):
     data = await ApprovalCenterService.get_instance_detail(instance_id=instance_id, login_user=login_user)
+    if "remote_dify_review" in data:
+        response.headers["Cache-Control"] = "no-store"
     return resp_200(data)
 
 

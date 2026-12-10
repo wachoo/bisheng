@@ -289,7 +289,6 @@ docker/office/bisheng/*.gz
 docker/.env.app
 
 bisheng-sync.sh
-/deploy.sh
 .omx/
 
 # Local installers / stray root files (do not commit)
@@ -354,6 +353,10 @@ docker/nginx/tls/docker-compose.yml.bak*
 docker/nginx/tls/docker-compose.yml.gzb*
 docker/nginx/tls/conf.d/bisheng.conf.bak*
 docker/nginx/tls/conf.d/bisheng.conf.gzb*
+docker/mysql/data.bak*
 
 # Pre-downloaded pandoc tarball for GitHub-blocked builds (runbook §3.2)
 src/backend/pandoc-*.tar.gz
+
+# PPTD engine is vendored as compiled JS (F014, src/backend/pptd_runtime/README.md)
+!src/backend/pptd_runtime/dsh-ppt/lib/

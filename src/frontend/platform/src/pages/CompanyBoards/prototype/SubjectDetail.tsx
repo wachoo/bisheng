@@ -4,6 +4,7 @@ import { Fragment, useContext, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { userContext } from "@/contexts/userContext";
+import { isExecutionApplicable } from "@/controllers/API/companyBoards";
 import {
   getAssetActivity,
   type SubjectRun,
@@ -148,6 +149,7 @@ function Asset(
     asset = data.assets.find((a) => a.id === id);
   const { t } = useTranslation("activityCharts");
   const { active } = useContext(BoardLayerContext);
+  const { t: tMonitor } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
   const [status, setStatus] = useState(""),
     [search, setSearch] = useState(""),
     [page, setPage] = useLayerPage();
@@ -184,10 +186,13 @@ function Asset(
         page,
         props.range,
       ),
-    enabled: !!asset && active,
+    enabled: !!asset && active && isExecutionApplicable(asset),
   });
-  const trends = useDetailTrends(props.board);
+  const trends = useDetailTrends(props.board, !!asset && isExecutionApplicable(asset));
   if (!asset) return <p className="al-empty">当前资产目录中未找到此资产。</p>;
+  if (!isExecutionApplicable(asset)) {
+    return <Panel title={asset.name}><p className="al-empty">{tMonitor("externalObservation")}</p></Panel>;
+  }
   const period = trends.data?.total;
   const m = aggregation(period, id, dep || "all"),
     snap = query.data;

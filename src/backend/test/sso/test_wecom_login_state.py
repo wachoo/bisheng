@@ -24,6 +24,9 @@ class _FakeConnection:
             raise RedisError("redis down")
         return self.store.pop(key, None)
 
+    async def get(self, key):
+        return self.store.get(key)
+
 
 class _FakeClient:
     def __init__(self, conn: _FakeConnection) -> None:
@@ -80,3 +83,14 @@ async def test_unreadable_payload_is_rejected(fake_redis):
     fake_redis.store[mod.STATE_KEY_FMT.format(state="abc")] = "not-json"
     with pytest.raises(WeComSsoStateInvalidError):
         await mod.WeComLoginStateStore.consume("abc")
+
+
+async def test_phone_scope_is_separate_from_login_and_consumed_only_by_callback(fake_redis):
+    state = mod.WeComPhoneState("qr", "https://ui/", "https://api", 3, "staff", 7, "corp", "app")
+    key = await mod.WeComLoginStateStore.put_phone(state, ttl=300)
+    with pytest.raises(WeComSsoStateInvalidError):
+        await mod.WeComLoginStateStore.consume(key)
+    assert await mod.WeComLoginStateStore.read_phone(key, consume=False) == state
+    assert await mod.WeComLoginStateStore.read_phone(key, consume=True) == state
+    with pytest.raises(WeComSsoStateInvalidError):
+        await mod.WeComLoginStateStore.read_phone(key, consume=True)

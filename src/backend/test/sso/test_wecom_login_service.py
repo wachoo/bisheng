@@ -1,6 +1,8 @@
 """F120 — WeCom login orchestration (availability / authorize / callback)."""
 
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -15,7 +17,7 @@ from bisheng.sso_sync.domain.services.wecom_login_service import (
     WeComLoginConfig,
     WeComLoginService,
 )
-from bisheng.sso_sync.domain.services.wecom_login_state import WeComLoginState
+from bisheng.sso_sync.domain.services.wecom_login_state import WeComLoginState, WeComPhoneState
 from bisheng.sso_sync.domain.services.wecom_oauth_client import WeComMember
 
 PUBLIC_ORIGIN = "https://app.example.com"
@@ -52,10 +54,10 @@ class _FakeWeComClient:
         self._member = member
         self._error = error
 
-    async def exchange_code(self, code: str) -> str:
+    async def exchange_identity(self, code: str):
         if self._error is not None:
             raise self._error
-        return self._userid
+        return SimpleNamespace(userid=self._userid, user_ticket=None)
 
     async def fetch_member(self, userid: str):
         return self._member
@@ -192,6 +194,8 @@ async def test_build_payload_without_member_detail(svc):
 @pytest.fixture
 def callback_env(svc, monkeypatch):
     state = SimpleNamespace(return_to=f"{PUBLIC_ORIGIN}/build/apps", executed={})
+    state.account = SimpleNamespace(phone_number="13800000000", external_id="zhangsan", source="wecom", delete=0)
+    monkeypatch.setattr(mod.UserDao, "aget_user", AsyncMock(return_value=state.account))
 
     async def _consume(state_value):
         return WeComLoginState(mode="qr", return_to=state.return_to)
@@ -217,7 +221,9 @@ def callback_env(svc, monkeypatch):
 
 
 async def test_callback_completes_login_through_login_sync(callback_env):
-    return_to, token = await WeComLoginService.callback(code="c1", state="s1", request_ip="10.0.0.1")
+    return_to, token = await WeComLoginService.callback(
+        code="c1", state="s1", request_ip="10.0.0.1", public_origin=PUBLIC_ORIGIN
+    )
 
     assert return_to == f"{PUBLIC_ORIGIN}/build/apps"
     assert token == "jwt-token"
@@ -235,4 +241,75 @@ async def test_callback_surfaces_disabled_account(callback_env, monkeypatch):
     monkeypatch.setattr(mod.LoginSyncService, "execute", classmethod(_execute))
 
     with pytest.raises(WeComSsoUpstreamError):
-        await WeComLoginService.callback(code="c1", state="s1", request_ip="10.0.0.1")
+        await WeComLoginService.callback(code="c1", state="s1", request_ip="10.0.0.1", public_origin=PUBLIC_ORIGIN)
+
+
+@pytest.mark.parametrize("mode", ["silent", "qr"])
+async def test_first_login_starts_phone_consent_only_for_missing_phone(callback_env, monkeypatch, mode):
+    callback_env.account.phone_number = "138****0000"
+    target = "https://spa.example.com/workspace?q=app#chat"
+    monkeypatch.setattr(mod.WeComLoginStateStore, "consume", AsyncMock(return_value=WeComLoginState(mode, target)))
+    save = AsyncMock(return_value="fresh-state")
+    monkeypatch.setattr(mod.WeComLoginStateStore, "put_phone", save)
+    redirect, token = await WeComLoginService.callback(code="c", state="s", request_ip="", public_origin=PUBLIC_ORIGIN)
+    assert token == "jwt-token"
+    binding = save.await_args.args[0]
+    assert (binding.user_id, binding.userid, binding.corpid) == (42, "zhangsan", CONFIG.corpid)
+    parsed = urlparse(redirect)
+    assert parsed.netloc == "spa.example.com" and parsed.path == "/wecom-phone"
+    assert parse_qs(parsed.fragment) == {
+        "flow": ["scan" if mode == "qr" else "consent"],
+        "state": ["fresh-state"],
+        "return_to": ["/workspace?q=app#chat"],
+    }
+
+
+async def test_first_login_can_use_already_issued_private_ticket_without_second_consent(callback_env, monkeypatch):
+    callback_env.account.phone_number = None
+    identity = SimpleNamespace(userid="zhangsan", user_ticket="ticket")
+    client = SimpleNamespace(
+        exchange_identity=AsyncMock(return_value=identity),
+        fetch_member=AsyncMock(return_value=None),
+        fetch_authorized_phone=AsyncMock(return_value="12345"),
+    )
+    _bind_client(monkeypatch, client)
+    write = AsyncMock(return_value="done")
+    monkeypatch.setattr(mod, "bind_verified_phone", write)
+    dest, token = await WeComLoginService.callback(code="c", state="s", request_ip="", public_origin=PUBLIC_ORIGIN)
+    assert dest == callback_env.return_to and token == "jwt-token"
+    assert write.await_args.args[1] == "12345" and write.await_args.args[0].user_id == 42
+
+
+@pytest.mark.parametrize(
+    ("code", "expected_user", "phone", "result"),
+    [
+        ("", "zhangsan", None, "cancelled"),
+        ("authdeny", "zhangsan", None, "cancelled"),
+        ("code", "other", "12345", "mismatch"),
+        ("code", "zhangsan", None, "unavailable"),
+        ("code", "zhangsan", "12345", "done"),
+    ],
+)
+async def test_phone_callback_checks_identity_before_any_write(svc, monkeypatch, code, expected_user, phone, result):
+    binding = WeComPhoneState(
+        "qr", PUBLIC_ORIGIN + "/", PUBLIC_ORIGIN, 42, "zhangsan", 7, CONFIG.corpid, CONFIG.agent_id
+    )
+    read = AsyncMock(return_value=binding)
+    monkeypatch.setattr(mod.WeComLoginStateStore, "read_phone", read)
+    fake = SimpleNamespace(
+        exchange_identity=AsyncMock(return_value=SimpleNamespace(userid=expected_user)),
+        fetch_authorized_phone=AsyncMock(return_value=phone),
+    )
+    _bind_client(monkeypatch, fake)
+    write = AsyncMock(return_value="done")
+    monkeypatch.setattr(mod, "bind_verified_phone", write)
+    dest = await WeComLoginService.phone_callback(code=code, state="s")
+    read.assert_awaited_once_with("s", consume=True)
+    params = parse_qs(urlparse(dest).fragment)
+    assert params["desktop"] == ["1"] and params["flow"] == [result]
+    if result == "done":
+        write.assert_awaited_once_with(binding, phone)
+    else:
+        write.assert_not_awaited()
+    if result in ("mismatch", "cancelled"):
+        fake.fetch_authorized_phone.assert_not_awaited()

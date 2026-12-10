@@ -1,9 +1,9 @@
 import { diagramAssetTargets } from '../config/diagramAssets';
-import { createFrontendProxy, frontendEnvDefinitions, createMinioWarning, loadFrontendEnv, resolveApiTarget } from '../config/vite';
+import { browserObjectProxy } from '../config/browserObjectProxy';
+import { createFrontendProxy, frontendEnvDefinitions, legacyImageProxy, loadFrontendEnv, resolveApiTarget } from '../config/vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import * as http from 'node:http';
 import path from 'path';
 import { visualizer } from "rollup-plugin-visualizer";
 import type { Plugin } from 'vite';
@@ -34,62 +34,21 @@ const APP_BASE_URL = '/workspace';
 /** Sub-path of the admin/platform app, for cross-app links and redirects. */
 const APP_ADMIN_PATH = '/admin';
 
-const minioPathRE = /^\/(?:workspace\/)?(?:bisheng|tmp-dir)(?:\/|$)/;
-
-function minioFileProxyPlugin(minioTarget: string): Plugin {
-  const warnMinio = createMinioWarning('VITE_MINIO_PROXY_TARGET', minioTarget);
+function serveRemoteDifyFrame(): Plugin {
   return {
-    name: 'bisheng:minio-file-proxy',
+    name: 'bisheng:remote-dify-frame',
     apply: 'serve',
+    enforce: 'pre',
     configureServer(server) {
-      console.log(
-        `[bisheng:minio-proxy] dev object proxy -> ${minioTarget} ` +
-        `(host must equal backend sharepoint; 127.0.0.1 ≠ localhost)`,
-      );
-      const minioProxyMiddleware = (req, res, next) => {
-        const requestUrl = req.url || '';
-
-        if (!minioPathRE.test(requestUrl)) {
+      // Serve this static HTML before the app's development HTML rewrite.
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split('?')[0] !== `${APP_BASE_URL}/remote-dify-frame.html`) {
           next();
           return;
         }
-
-        const rewrittenUrl = requestUrl.replace(/^\/workspace(?=\/(?:bisheng|tmp-dir)(?:\/|$))/, '');
-        const targetUrl = new URL(rewrittenUrl, minioTarget);
-        const proxyReq = http.request(
-          {
-            protocol: targetUrl.protocol,
-            hostname: targetUrl.hostname,
-            port: targetUrl.port,
-            method: req.method,
-            path: `${targetUrl.pathname}${targetUrl.search}`,
-            headers: {
-              ...req.headers,
-              host: targetUrl.host,
-            },
-          },
-          (proxyRes) => {
-            if (proxyRes.statusCode === 403) {
-              warnMinio(requestUrl);
-            }
-            res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
-            proxyRes.pipe(res);
-          },
-        );
-
-        proxyReq.on('error', (error) => {
-          if (!res.headersSent) {
-            res.writeHead(502, { 'Content-Type': 'text/plain' });
-          }
-          res.end(`MinIO proxy error: ${error.message}`);
-        });
-
-        req.pipe(proxyReq);
-      };
-
-      server.middlewares.stack.unshift({
-        route: '',
-        handle: minioProxyMiddleware,
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(readFileSync(path.join(__dirname, 'public/remote-dify-frame.html')));
       });
     },
   };
@@ -112,7 +71,7 @@ export default defineConfig(({ command, mode }) => {
     PLATFORM_ORIGIN: platformOrigin,
   };
 
-  // MinIO object proxy for bucket paths (/bisheng/...): these must reach MinIO,
+  // MinIO object proxy for /object/{bucket}/{key}. These must reach MinIO,
   // NOT the backend (7860 only 404s on object keys). Override per environment via
   // VITE_DEV_MINIO_TARGET, whose host MUST match the backend `sharepoint` config —
   // SigV4 presigned URLs sign the Host header, so a mismatch yields 403
@@ -146,33 +105,28 @@ export default defineConfig(({ command, mode }) => {
       // Pin to 4001: fail loudly if the port is taken instead of drifting to 4002+.
       strictPort: true,
       proxy: {
-        '^(/workspace)?/bisheng': {
+        '^(/workspace)?/object/': {
           target: minioTarget,
           changeOrigin: true,
           secure: false,
-          rewrite: (path) => {
-            return path.replace(/^\/workspace/, '');
-          },
+          rewrite: (path) => path.replace(/^\/workspace/, '').replace(/^\/object/, ''),
         },
+        // Refresh cookies are scoped to the canonical auth path, independent of SPA base.
+        '/api/v1/auth': createFrontendProxy(apiTarget, { verbose: proxyLog }),
         '/workspace/api': createFrontendProxy(apiTarget, {
           verbose: proxyLog,
           rewrite: (url) => url.replace(/^\/workspace/, ''),
+          legacyAdminScope: env.VITE_DEV_LEGACY_ADMIN_SCOPE === 'true',
         }),
-        '/workspace/tmp-dir': {
-          target: minioTarget,
-          changeOrigin: true,
-          secure: false,
-          rewrite: (path) => {
-            return path.replace(/^\/workspace/, '');
-          },
-        },
       },
     },
     // Set the directory where environment variables are loaded from and restrict prefixes
     envDir: '../',
     envPrefix: ['VITE_', 'SCRIPT_', 'DOMAIN_', 'ALLOW_'],
     plugins: [
-      minioFileProxyPlugin(minioTarget),
+      serveRemoteDifyFrame(),
+      browserObjectProxy(minioTarget, apiTarget, app_env.BASE_URL),
+      legacyImageProxy(minioTarget, app_env.BASE_URL, env.DEV_LEGACY_IMAGE_BUCKET),
       react(),
       nodePolyfills(),
       VitePWA({
@@ -192,9 +146,10 @@ export default defineConfig(({ command, mode }) => {
             'assets/maskable-icon.png',
             'manifest.webmanifest',
           ],
-          globIgnores: ['images/**/*', '**/*.map', 'index.html'],
+          // The Dify wrapper must receive the gateway's current embedding policy.
+          globIgnores: ['images/**/*', '**/*.map', 'index.html', 'remote-dify-frame.html'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/oauth/],
+          navigateFallbackDenylist: [/^\/oauth/, /^\/workspace\/remote-dify-frame\.html$/],
         },
         includeAssets: [],
         // manifest: {

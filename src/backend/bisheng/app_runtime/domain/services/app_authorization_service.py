@@ -9,6 +9,7 @@ from bisheng.app_runtime.domain.schemas.app_authorization import (
 from bisheng.common.errcode.app_factory import AppNotFoundError
 from bisheng.common.errcode.permission import InvalidCatalogActionError, PermissionDeniedError
 from bisheng.core.context.tenant import get_admin_scope_tenant_id, get_is_management_api
+from bisheng.database.models.app import APP_KIND_HOSTED
 from bisheng.open_api.application.access_context import get_current_open_api_principal
 from bisheng.permission.application.business_authorization import (
     batch_check_business_actions,
@@ -27,10 +28,13 @@ class AppAuthorizationService:
     """Application policy owns validity; F048 alone owns permission decisions."""
 
     @staticmethod
-    async def load_app(app_id: str):
+    async def load_app(app_id: str, *, hosted_only: bool = True):
         from bisheng.app_runtime.domain.repositories.runtime_delivery_repository import RuntimeDeliveryRepository
 
-        return await RuntimeDeliveryRepository().get_application(app_id)
+        app = await RuntimeDeliveryRepository().get_application(app_id)
+        if hosted_only and getattr(app, "app_kind", APP_KIND_HOSTED) != APP_KIND_HOSTED:
+            return None
+        return app
 
     @staticmethod
     async def resolve_actor(identity) -> PermissionActor:
@@ -70,7 +74,10 @@ class AppAuthorizationService:
 
     @classmethod
     async def authorize_app(cls, identity, app_id: str, operation: AppOperation | str, *, resume: bool = False):
-        app = await cls.load_app(app_id)
+        if operation == AppOperation.AUDIT_READ:
+            app = await cls.load_app(app_id, hosted_only=False)
+        else:
+            app = await cls.load_app(app_id)
         if app is not None and app.id != app_id:
             raise AppNotFoundError()
         return await cls.authorize_loaded_app(identity, app, operation, resume=resume)

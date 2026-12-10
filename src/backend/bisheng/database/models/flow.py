@@ -24,6 +24,7 @@ from sqlalchemy import (
 from sqlmodel import Field, col, select, update
 
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum, BaseTelemetryTypeEnum
+from bisheng.common.errcode.http_error import NotFoundError
 from bisheng.common.models.base import SQLModelSerializable
 from bisheng.common.schemas.telemetry.event_data_schema import NewApplicationEventData
 from bisheng.common.services import telemetry_service
@@ -56,6 +57,7 @@ class FlowType(Enum):
     # the row lives in ``app``, not in ``flow`` (design D8). 35 is the next free
     # value; 5/10/15/20/25/30 are taken.
     HOSTED_APP = 35
+    REMOTE_DIFY = 40
 
 
 class AppEnum(Enum):
@@ -115,6 +117,10 @@ class FlowBase(SQLModelSerializable):
 
 
 class Flow(FlowBase, table=True):
+    creation_state: str = Field(
+        default="READY", sa_column=Column(String(16), nullable=False, server_default=text("'READY'"))
+    )
+    is_delete: int = Field(default=0, sa_column=Column(Integer, nullable=False, server_default=text("0")))
     id: str = Field(default_factory=generate_uuid, primary_key=True, unique=True)
     data: dict | None = Field(default=None, sa_column=Column(JsonType))
 
@@ -167,6 +173,14 @@ class FlowUpdate(SQLModelSerializable):
     guide_word: str | None = None
 
 
+def assert_workflow_ready(row):
+    from bisheng.common.errcode.flow import WorkflowCreationPendingError
+
+    if row is not None and row.flow_type == FlowType.WORKFLOW.value and row.creation_state != "READY":
+        raise WorkflowCreationPendingError(resource_id=row.id)
+    return row
+
+
 class FlowDao(FlowBase):
     @classmethod
     def create_flow(cls, flow_info: Flow, flow_type: int | None) -> Flow:
@@ -183,6 +197,7 @@ class FlowDao(FlowBase):
                 create_time=datetime.now(),
                 user_id=flow_info.user_id,
                 flow_type=flow_type,
+                tenant_id=flow_info.tenant_id,
             )
             session.add(flow_version)
             session.commit()
@@ -212,8 +227,17 @@ class FlowDao(FlowBase):
         from bisheng.database.models.flow_version import FlowVersion
 
         with get_sync_db_session() as session:
-            session.delete(flow_info)
-            # Delete the corresponding version information
+            current = session.exec(
+                select(Flow).where(Flow.id == flow_info.id, Flow.is_delete == 0).with_for_update()
+            ).first()
+            if current is None:
+                raise NotFoundError()
+            if current.flow_type == FlowType.WORKFLOW.value:
+                current.is_delete = 1
+                session.add(current)
+            else:
+                session.delete(current)
+            # Keep definitions and mark versions in the same transaction.
             update_statement = update(FlowVersion).where(FlowVersion.flow_id == flow_info.id).values(is_delete=1)
             session.exec(update_statement)
             session.commit()
@@ -222,20 +246,25 @@ class FlowDao(FlowBase):
     @classmethod
     def get_flow_by_id(cls, flow_id: str) -> Flow | None:
         with get_sync_db_session() as session:
-            statement = select(Flow).where(Flow.id == flow_id)
-            return session.exec(statement).first()
+            statement = select(Flow).where(Flow.is_delete == 0).where(Flow.id == flow_id)
+            return assert_workflow_ready(session.exec(statement).first())
 
     @classmethod
     async def aget_flow_by_id(cls, flow_id: str) -> Flow | None:
         async with get_async_db_session() as session:
-            statement = select(Flow).where(Flow.id == flow_id)
+            statement = select(Flow).where(Flow.is_delete == 0).where(Flow.id == flow_id)
             result = await session.exec(statement)
-            return result.first()
+            return assert_workflow_ready(result.first())
 
     @classmethod
     def get_flow_by_idstr(cls, flow_id: str) -> Flow | None:
         with get_sync_db_session() as session:
-            statement = select(Flow).where(Flow.id == flow_id)
+            statement = (
+                select(Flow)
+                .where(Flow.is_delete == 0)
+                .where(or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+                .where(Flow.id == flow_id)
+            )
             return session.exec(statement).first()
 
     @classmethod
@@ -243,7 +272,12 @@ class FlowDao(FlowBase):
         if not flow_ids:
             return []
         with get_sync_db_session() as session:
-            statement = select(Flow).where(Flow.id.in_(flow_ids))
+            statement = (
+                select(Flow)
+                .where(Flow.is_delete == 0)
+                .where(or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+                .where(Flow.id.in_(flow_ids))
+            )
             return session.exec(statement).all()
 
     @classmethod
@@ -251,40 +285,65 @@ class FlowDao(FlowBase):
         if not flow_ids:
             return []
         async with get_async_db_session() as session:
-            statement = select(Flow).where(col(Flow.id).in_(flow_ids))
+            statement = (
+                select(Flow)
+                .where(Flow.is_delete == 0)
+                .where(or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+                .where(col(Flow.id).in_(flow_ids))
+            )
             result = await session.exec(statement)
             return result.all()
 
     @classmethod
     def get_flow_by_user(cls, user_id: int) -> list[Flow]:
         with get_sync_db_session() as session:
-            statement = select(Flow).where(Flow.user_id == user_id)
+            statement = (
+                select(Flow)
+                .where(Flow.is_delete == 0)
+                .where(or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+                .where(Flow.user_id == user_id)
+            )
             return session.exec(statement).all()
 
     @classmethod
     def get_flow_by_name(cls, user_id: int, name: str) -> Flow | None:
         with get_sync_db_session() as session:
-            statement = select(Flow).where(Flow.user_id == user_id, Flow.name == name)
+            statement = (
+                select(Flow)
+                .where(Flow.is_delete == 0)
+                .where(or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+                .where(Flow.user_id == user_id, Flow.name == name)
+            )
             return session.exec(statement).first()
 
     @classmethod
     def get_flow_list_by_name(cls, name: str) -> list[Flow]:
         with get_sync_db_session() as session:
-            statement = select(Flow).where(Flow.name.like(f"%{name}%"))
+            statement = (
+                select(Flow)
+                .where(Flow.is_delete == 0)
+                .where(or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+                .where(Flow.name.like(f"%{name}%"))
+            )
             return session.exec(statement).all()
 
     @classmethod
     def get_flow_by_access(
         cls, role_id: int, name: str, page_size: int, page_num: int
     ) -> list[tuple[Flow, RoleAccess]]:
-        statment = select(Flow, RoleAccess).join(
-            RoleAccess,
-            and_(
-                RoleAccess.role_id == role_id,
-                RoleAccess.type == AccessType.WORKFLOW.value,
-                RoleAccess.third_id == Flow.id,
-            ),
-            isouter=True,
+        statment = (
+            select(Flow, RoleAccess)
+            .where(Flow.is_delete == 0)
+            .where(or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+            .join(
+                RoleAccess,
+                and_(
+                    RoleAccess.role_id == role_id,
+                    RoleAccess.type == AccessType.WORKFLOW.value,
+                    RoleAccess.third_id == Flow.id,
+                ),
+                isouter=True,
+            )
         )
         statment = statment.where(Flow.flow_type == FlowType.WORKFLOW.value)
 
@@ -304,7 +363,11 @@ class FlowDao(FlowBase):
     @classmethod
     def get_count_by_filters(cls, filters) -> int:
         with get_sync_db_session() as session:
-            count_statement = session.query(func.count(Flow.id))
+            count_statement = (
+                session.query(func.count(Flow.id))
+                .where(Flow.is_delete == 0)
+                .where(or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+            )
             return session.exec(count_statement.where(*filters)).scalar()
 
     @classmethod
@@ -332,7 +395,7 @@ class FlowDao(FlowBase):
                 Flow.description,
                 Flow.guide_word,
                 Flow.flow_type,
-            )
+            ).where(Flow.is_delete == 0, or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
             if extra_ids and isinstance(extra_ids, list):
                 statement = statement.where(or_(Flow.id.in_(extra_ids), Flow.user_id == user_id))
             elif not extra_ids:
@@ -363,7 +426,11 @@ class FlowDao(FlowBase):
         flow_type: int | None = None,
     ) -> int:
         with get_sync_db_session() as session:
-            count_statement = session.query(func.count(Flow.id))
+            count_statement = (
+                session.query(func.count(Flow.id))
+                .where(Flow.is_delete == 0)
+                .where(or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+            )
             if extra_ids and isinstance(extra_ids, list):
                 count_statement = count_statement.filter(or_(Flow.id.in_(extra_ids), Flow.user_id == user_id))
             elif not extra_ids:
@@ -401,8 +468,12 @@ class FlowDao(FlowBase):
             Flow.update_time,
             Flow.description,
             Flow.guide_word,
+        ).where(Flow.is_delete == 0, or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+        count_statement = select(func.count(Flow.id)).where(
+            Flow.is_delete == 0,
+            Flow.flow_type == flow_type,
+            or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"),
         )
-        count_statement = select(func.count(Flow.id))
         if flow_ids:
             statement = statement.where(Flow.id.in_(flow_ids))
             count_statement = count_statement.where(Flow.id.in_(flow_ids))
@@ -422,18 +493,34 @@ class FlowDao(FlowBase):
     @classmethod
     def update_flow(cls, flow: Flow) -> Flow:
         with get_sync_db_session() as session:
-            session.add(flow)
+            current = session.exec(
+                select(Flow).where(Flow.id == flow.id, Flow.is_delete == 0).with_for_update()
+            ).first()
+            if current is None:
+                raise NotFoundError()
+            values = flow.model_dump(exclude={"id", "tenant_id", "is_delete", "create_time", "update_time"})
+            for key, value in values.items():
+                setattr(current, key, value)
+            session.add(current)
             session.commit()
-            session.refresh(flow)
-        return flow
+            session.refresh(current)
+            return current
 
     @classmethod
     async def aupdate_flow(cls, flow: Flow) -> Flow:
         async with get_async_db_session() as session:
-            session.add(flow)
+            current = (
+                await session.exec(select(Flow).where(Flow.id == flow.id, Flow.is_delete == 0).with_for_update())
+            ).first()
+            if current is None:
+                raise NotFoundError()
+            values = flow.model_dump(exclude={"id", "tenant_id", "is_delete", "create_time", "update_time"})
+            for key, value in values.items():
+                setattr(current, key, value)
+            session.add(current)
             await session.commit()
-            await session.refresh(flow)
-        return flow
+            await session.refresh(current)
+            return current
 
     @classmethod
     def get_all_apps(
@@ -523,7 +610,7 @@ class FlowDao(FlowBase):
     def _app_row_to_dict(one) -> dict:
         """Map one UNION row to the list payload.
 
-        ``app_state`` is attached **only to hosted-application rows**. Workflows
+        ``app_state`` is attached only to registered web applications. Workflows
         and assistants keep the exact payload they had before F054 — a null
         ``app_state`` on every card would be a new field in a response two
         front-ends already parse, for no reader (AC-59).
@@ -539,8 +626,10 @@ class FlowDao(FlowBase):
             "create_time": one[7],
             "update_time": one[8],
         }
-        if one[3] == FlowType.HOSTED_APP.value:
+        if one[3] in (FlowType.HOSTED_APP.value, FlowType.REMOTE_DIFY.value):
             item["app_state"] = one[9]
+        if one[3] == FlowType.REMOTE_DIFY.value:
+            item["app_kind"] = "remote_dify"
         return item
 
     @classmethod
@@ -562,6 +651,8 @@ class FlowDao(FlowBase):
         app_state: str | None = None,
         status_exempt_flow_types: set[int] | None = None,
         app_state_in: set[str] | None = None,
+        enabled_flow_types: set[int] | None = None,
+        remote_app_tenant_id: int | None = None,
     ) -> tuple[list[dict], bool]:
         """List flow-based apps, assistants and hosted applications (F027 cursor-paginated).
 
@@ -591,7 +682,11 @@ class FlowDao(FlowBase):
             ``(data, has_more)`` — the list of app dicts and whether a
             further page exists. The legacy ``(data, total)`` shape is gone.
         """
-        sub_query = cls._build_apps_subquery(app_state_in=app_state_in)
+        sub_query = cls._build_apps_subquery(
+            app_state_in=app_state_in,
+            app_type_ids=app_type_ids,
+            remote_app_tenant_id=remote_app_tenant_id,
+        )
 
         statement = select(
             sub_query.c.id,
@@ -605,6 +700,8 @@ class FlowDao(FlowBase):
             sub_query.c.update_time,
             sub_query.c.app_state,
         )
+        if enabled_flow_types is not None:
+            statement = statement.where(sub_query.c.flow_type.in_(sorted(enabled_flow_types)))
         used_rank = None
         sort_time = None
         if ranking_user_id is not None:
@@ -645,9 +742,6 @@ class FlowDao(FlowBase):
             statement = statement.where(sub_query.c.app_state == app_state)
         if id_list:
             statement = statement.where(sub_query.c.id.in_(id_list))
-        app_type_ids_filter = cls._build_app_type_ids_filter(sub_query, app_type_ids)
-        if app_type_ids_filter is not None:
-            statement = statement.where(app_type_ids_filter)
         if flow_type is not None:
             statement = statement.where(sub_query.c.flow_type == flow_type)
         if user_id is not None:
@@ -728,7 +822,14 @@ class FlowDao(FlowBase):
         return clause
 
     @classmethod
-    def _build_apps_subquery(cls, *, app_state_in: set[str] | None = None):
+    def _build_apps_subquery(
+        cls,
+        *,
+        app_state_in: set[str] | None = None,
+        app_type_ids: dict[int, list[str]] | None = None,
+        include_tenant: bool = False,
+        remote_app_tenant_id: int | None = None,
+    ):
         """Build the workflow+assistant+hosted-app ``UNION ALL`` subquery with tenant isolation.
 
         The ``do_orm_execute`` auto-filter (see ``core/database/tenant_filter.py``)
@@ -743,7 +844,7 @@ class FlowDao(FlowBase):
         no auto-filter behind this to catch it (design K5 ③).
 
         The third leg (F054 design D8) projects the ``app`` table onto the same
-        column set: ``flow_type`` becomes the constant 35, ``user_id`` becomes
+        column set: ``flow_type`` is 35 for hosted and 40 for remote Dify, ``user_id`` becomes
         the owner, and ``status`` is folded to 2 (online) / 1 (everything else)
         so the existing on/off switch and ``status`` filter keep working
         unchanged. The five real application states ride a **tenth column**,
@@ -764,7 +865,7 @@ class FlowDao(FlowBase):
             Flow.create_time,
             Flow.update_time,
             type_coerce(null(), String(16)).label("app_state"),
-        )
+        ).where(Flow.is_delete == 0, or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
         assistant_select = select(
             Assistant.id,
             Assistant.name,
@@ -781,7 +882,7 @@ class FlowDao(FlowBase):
             App.id,
             App.name,
             App.description,
-            FlowType.HOSTED_APP.value,
+            case((App.app_kind == "remote_dify", FlowType.REMOTE_DIFY.value), else_=FlowType.HOSTED_APP.value),
             App.logo,
             App.owner_user_id,
             case((App.state == APP_STATE_ONLINE, FlowStatus.ONLINE.value), else_=FlowStatus.OFFLINE.value),
@@ -796,7 +897,31 @@ class FlowDao(FlowBase):
             # here it also keeps drafts out of the row set entirely, which is
             # why "not visible even to the owner" needs no permission code.
             app_select = app_select.where(col(App.state).in_(sorted(app_state_in)))
+            app_select = app_select.where(or_(App.app_kind != "remote_dify", App.state == APP_STATE_ONLINE))
+        if remote_app_tenant_id is not None:
+            app_select = app_select.where(or_(App.app_kind != "remote_dify", App.tenant_id == remote_app_tenant_id))
 
+        if app_type_ids is not None:
+            # Filter by the owning type *before* UNION materialization/sorting.
+            # An empty mapping is match-nothing, never an unfiltered listing.
+            flow_select = flow_select.where(cls._build_app_type_ids_filter(Flow.__table__, app_type_ids))
+            assistant_select = assistant_select.where(
+                Assistant.id.in_(
+                    [str(value) for value in (app_type_ids.get(FlowType.ASSISTANT.value) or ()) if value is not None]
+                )
+            )
+            app_select = app_select.where(
+                App.id.in_(
+                    [str(value) for value in (app_type_ids.get(FlowType.HOSTED_APP.value) or ()) if value is not None]
+                )
+            )
+
+        if include_tenant:
+            # Only the telemetry export opts in. Existing list consumers keep
+            # their ten-column union and positional app_state contract.
+            flow_select = flow_select.add_columns(Flow.tenant_id.label("tenant_id"))
+            assistant_select = assistant_select.add_columns(Assistant.tenant_id.label("tenant_id"))
+            app_select = app_select.add_columns(App.tenant_id.label("tenant_id"))
         flow_clause = build_tenant_filter_clause(Flow.tenant_id)
         if flow_clause is not None:
             flow_select = flow_select.where(flow_clause)
@@ -851,17 +976,22 @@ class FlowDao(FlowBase):
     @classmethod
     async def get_one_flow_simple(cls, flow_id: str) -> Flow | None:
         """get simple info of one flow by id. not contain data field"""
-        statement = select(
-            Flow.id,
-            Flow.name,
-            Flow.description,
-            Flow.flow_type,
-            Flow.logo,
-            Flow.user_id,
-            Flow.status,
-            Flow.create_time,
-            Flow.update_time,
-        ).where(Flow.id == flow_id)
+        statement = (
+            select(
+                Flow.id,
+                Flow.name,
+                Flow.description,
+                Flow.flow_type,
+                Flow.logo,
+                Flow.user_id,
+                Flow.status,
+                Flow.create_time,
+                Flow.update_time,
+            )
+            .where(Flow.is_delete == 0)
+            .where(or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+            .where(Flow.id == flow_id)
+        )
         async with get_async_db_session() as session:
             result = await session.exec(statement)
             one = result.first()
@@ -884,17 +1014,22 @@ class FlowDao(FlowBase):
     @classmethod
     def get_one_flow_simple_sync(cls, flow_id: str) -> Flow | None:
         """get simple info of one flow by id. not contain data field"""
-        statement = select(
-            Flow.id,
-            Flow.name,
-            Flow.description,
-            Flow.flow_type,
-            Flow.logo,
-            Flow.user_id,
-            Flow.status,
-            Flow.create_time,
-            Flow.update_time,
-        ).where(Flow.id == flow_id)
+        statement = (
+            select(
+                Flow.id,
+                Flow.name,
+                Flow.description,
+                Flow.flow_type,
+                Flow.logo,
+                Flow.user_id,
+                Flow.status,
+                Flow.create_time,
+                Flow.update_time,
+            )
+            .where(Flow.is_delete == 0)
+            .where(or_(Flow.flow_type != FlowType.WORKFLOW.value, Flow.creation_state == "READY"))
+            .where(Flow.id == flow_id)
+        )
         with get_sync_db_session() as session:
             result = session.exec(statement)
             one = result.first()
@@ -928,7 +1063,7 @@ class FlowDao(FlowBase):
         ``convert_flow_type`` already has a total fallback — so a new type
         widens a bucket, it cannot break the sync.
         """
-        sub_query = cls._build_apps_subquery()
+        sub_query = cls._build_apps_subquery(include_tenant=True)
 
         statement = select(
             sub_query.c.id,
@@ -940,8 +1075,10 @@ class FlowDao(FlowBase):
             sub_query.c.status,
             sub_query.c.create_time,
             sub_query.c.update_time,
+            sub_query.c.tenant_id,
         )
         statement = statement.where(and_(sub_query.c.create_time >= start_time, sub_query.c.create_time < end_time))
+        statement = statement.order_by(sub_query.c.create_time, sub_query.c.id)
         if page and page_size:
             statement = statement.offset((page - 1) * page_size).limit(page_size)
         with get_sync_db_session() as session:
@@ -959,6 +1096,7 @@ class FlowDao(FlowBase):
                         "status": one[6],
                         "create_time": one[7],
                         "update_time": one[8],
+                        "tenant_id": one[9],
                     }
                 )
             return data

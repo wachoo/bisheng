@@ -1,6 +1,6 @@
 """Current dual-purpose preview qualifications, independently of browser tenant state."""
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -11,6 +11,7 @@ from bisheng.common.errcode.app_factory import AppNotFoundError
 from bisheng.common.errcode.app_publish import AppPreviewForbiddenError
 from bisheng.common.errcode.permission import PermissionDeniedError
 from bisheng.core.context.tenant import management_tenant_scope, tenant_execution_scope
+from bisheng.database.models.app import APP_KIND_HOSTED
 from bisheng.open_api.application.runtime_authorization import without_open_api_identity
 from bisheng.open_api.application.runtime_credentials import preview_credential_is_live
 from bisheng.permission.application.identity import reset_current_permission_actor, set_current_permission_actor
@@ -44,7 +45,8 @@ class CapabilityAccessContext:
 
 
 async def load_app(app_id):
-    return await PreviewRuntimeRepository.read_application(app_id)
+    app = await PreviewRuntimeRepository.read_application(app_id)
+    return app if app is not None and getattr(app, "app_kind", APP_KIND_HOSTED) == APP_KIND_HOSTED else None
 
 
 async def qualify(app_id, version_id, *, actor, purpose):
@@ -137,4 +139,11 @@ async def validate_binding(row, *, viewer_user_id=None, credential_id=None, allo
 async def qualified_scope(app_id, version_id, *, actor, purpose):
     qualification = await qualify(app_id, version_id, actor=actor, purpose=purpose)
     with tenant_execution_scope(qualification.tenant_id):
-        yield qualification
+        # Registration and reference admission reauthorize the original actor.
+        # A root super administrator still needs the verified child management
+        # view after execution isolation clears the ambient browser scope.
+        scope = (
+            management_tenant_scope(qualification.tenant_id) if qualification.purpose == "management" else nullcontext()
+        )
+        with scope:
+            yield qualification

@@ -1,6 +1,8 @@
+import { workflowReferenceErrorMessage } from '@/controllers/workflowReferenceErrors';
 import { notification } from '@bisheng/ui';
 
 import { getAssistantOptimizeTaskApi } from "@/controllers/API/assistant";
+import { managementStreamUrl } from "@/controllers/request";
 import { useAssistantStore } from "@/store/assistantStore";
 import { t } from "i18next";
 import { useEffect, useRef, useState } from "react";
@@ -13,6 +15,8 @@ interface StreamEndEvent {
 
 // Business errors carry a code: show its localized copy, fall back to the raw message
 export function streamErrorMessage(event: StreamEndEvent): string {
+    const referenceMessage = workflowReferenceErrorMessage({ status_code: event.code, data: event.data });
+    if (referenceMessage) return referenceMessage;
     if (!event.code) return event.message || ''
     return t(`api_errors:${event.code}`, { ...(event.data || {}), defaultValue: event.message })
 }
@@ -48,7 +52,7 @@ export function useInitialPromptStream(enabled: boolean) {
             setStreaming(true)
             setPromptStreaming(true)
             const res = await getAssistantOptimizeTaskApi(String(id), originalPrompt) as unknown as { task_id: string }
-            const source = new EventSource(`${__APP_ENV__.BASE_URL}/api/v1/assistant/auto?task_id=${res.task_id}`)
+            const source = new EventSource(managementStreamUrl(`${__APP_ENV__.BASE_URL}/api/v1/assistant/auto?task_id=${res.task_id}`))
             sourceRef.current = source
             let generated = ''
             const finish = () => {

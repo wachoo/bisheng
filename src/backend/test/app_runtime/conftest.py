@@ -844,7 +844,7 @@ async def build_list_env(tmp_path, monkeypatch):
     # pipeline works.
     seeded_ids: dict[int, list[str]] = {}
 
-    async def _collect_visible_app_ids(cls, actor, flow_type):
+    async def _collect_visible_app_ids_by_type(cls, actor, flow_type):
         del actor
         enabled = cls.enabled_app_types()
         if flow_type is None:
@@ -853,17 +853,18 @@ async def build_list_env(tmp_path, monkeypatch):
             types = [flow_type]
         else:
             types = []
-        ids: list[str] = []
+        ids: dict[int, list[str]] = {}
         for value in types:
+            ids[value] = []
             for resource_id in seeded_ids.get(value, ()):
                 if grant_all["value"] or granted.get(str(resource_id)):
-                    ids.append(str(resource_id))
+                    ids[value].append(str(resource_id))
         return ids
 
     monkeypatch.setattr(
         WorkFlowService,
-        "_collect_visible_app_ids",
-        classmethod(_collect_visible_app_ids),
+        "_collect_visible_app_ids_by_type",
+        classmethod(_collect_visible_app_ids_by_type),
     )
 
     async def _actor(login_user):
@@ -936,7 +937,10 @@ async def build_list_env(tmp_path, monkeypatch):
         seeded_ids.setdefault(5, []).append(str(row.id))
         return row
 
-    def seed_app(*, name="hosted", state="online", owner_user_id=OWNER_USER_ID, tenant_id=ROOT_TENANT_ID, slug=None):
+    def seed_app(
+        *, name="hosted", state="online", owner_user_id=OWNER_USER_ID, tenant_id=ROOT_TENANT_ID,
+        slug=None, app_kind="hosted"
+    ):
         _seed_user(owner_user_id, f"user-{owner_user_id}")
         moment = _next_times()
         row = App(
@@ -946,6 +950,7 @@ async def build_list_env(tmp_path, monkeypatch):
             owner_user_id=owner_user_id,
             tenant_id=tenant_id,
             state=state,
+            app_kind=app_kind,
             create_time=moment,
             update_time=moment,
         )
@@ -953,7 +958,7 @@ async def build_list_env(tmp_path, monkeypatch):
             session.add(row)
             session.commit()
             session.refresh(row)
-        seeded_ids.setdefault(35, []).append(str(row.id))
+        seeded_ids.setdefault(40 if app_kind == "remote_dify" else 35, []).append(str(row.id))
         return row
 
     def seed_tag_link(*, tag_name: str, resource_id: str, resource_type: int, tenant_id=ROOT_TENANT_ID) -> int:
@@ -971,7 +976,7 @@ async def build_list_env(tmp_path, monkeypatch):
     def enable_runtime_layer(enabled: bool = True):
         monkeypatch.setattr(settings.app_runtime, "enabled", enabled)
 
-    def only_allow(resource_ids, actions=("use", "edit", "share")):
+    def only_allow(resource_ids, actions=("visible", "edit", "share")):
         grant_all["value"] = False
         for resource_id in resource_ids:
             granted[str(resource_id)] = set(actions)

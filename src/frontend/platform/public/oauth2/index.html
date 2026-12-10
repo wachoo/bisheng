@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex">
+    <link rel="icon" href="data:,">
+    <title>BIAM</title>
+    <script>
+        const received = new URLSearchParams(location.search);
+        const callback = new URL('/api/v1/user/biam/callback', location.origin);
+        for (const key of ['code', 'state', 'error']) {
+            if (received.has(key)) callback.searchParams.set(key, received.get(key));
+        }
+        history.replaceState(null, '', location.pathname);
+        location.replace(callback.href);
+    </script>
+</head>
+<body></body>
+</html>

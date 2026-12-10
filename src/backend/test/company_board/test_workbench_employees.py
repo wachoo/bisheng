@@ -229,6 +229,8 @@ async def test_completed_task_followup_has_its_own_hours_and_one_shared_rating(e
     assert (initial["total"], initial["active_seconds"], followup["total"], followup["active_seconds"]) == (1, 7, 1, 13)
     rate = await feedback.satisfaction(1, None, end)
     assert (rate["successful"], rate["linked"], rate["negative"], rate["positive_rate"]) == (2, 1, 1, 0)
+    followup_rate = await feedback.satisfaction(1, boundary, end)
+    assert (followup_rate["successful"], followup_rate["linked"], followup_rate["negative"]) == (1, 0, 0)
     day = (end + timedelta(hours=8)).date()
     _, events = await scene_usage.scene_inputs(1, None, end)
     scene = SimpleNamespace(id="hr", kind="scene", name="人事", effective_date=day, department_id=2, parent_id=None)
@@ -296,7 +298,7 @@ async def test_preparation_failure_and_followup_files_keep_accepted_round_identi
         # The accepted queue item is replayed with its original token, even if no model ever started.
         failed = parse_queue_item(encode_queue_item(version.id, continue_question="fail"))
         for _ in range(2):
-            await task.async_continue(version.id, "fail", 1, failed["turn_token"])
+            await task.async_continue(version.id, "fail", 1, turn_token=failed["turn_token"])
         task._get_round_llm.assert_awaited_once()
         async with employee_db() as db:
             db.add(Department(id=5, tenant_id=1, dept_id="finance", name="财务部", parent_id=1))
@@ -306,7 +308,7 @@ async def test_preparation_failure_and_followup_files_keep_accepted_round_identi
         followup = parse_queue_item(encode_queue_item(version.id, continue_question="followup"))
         assert followup["turn_token"] != failed["turn_token"]
         for _ in range(2):
-            await task.async_continue(version.id, "followup", 1, followup["turn_token"])
+            await task.async_continue(version.id, "followup", 1, turn_token=followup["turn_token"])
         # Legacy session-version files cannot choose among multiple rounds sharing this reply.
         await record_session_deliveries(
             source="workbench",

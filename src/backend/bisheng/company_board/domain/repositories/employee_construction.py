@@ -29,7 +29,7 @@ from bisheng.database.models.department import Department, UserDepartment
 def employee_stock(tenant, tree, dialect):
     sources = []
     for _, prefix, source in employee_sources(tenant):
-        ident, name, _, created, owner = source.selected_columns
+        ident, name, _, created, owner, *_ = source.selected_columns
         sources.append(
             source.with_only_columns(
                 (literal(prefix + ":") + ident).label("asset_key"),

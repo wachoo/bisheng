@@ -25,7 +25,12 @@ vi.mock('@/contexts/userContext', async () => ({
 }));
 vi.mock('@/components/bs-comp/permission/useResourceActions', async original => ({
     ...await original<typeof import('@/components/bs-comp/permission/useResourceActions')>(),
-    useResourceActions: (type: string) => ({ actions: { shared: type === 'workflow' ? [] : ['edit'] } }),
+    useLazyResourceActions: (type: string) => ({
+        actions: { shared: type === "workflow" ? [] : ["edit"] },
+        loading: {},
+        errors: {},
+        load: vi.fn().mockResolvedValue({ actions: type === "workflow" ? [] : ["edit"], hasError: false }),
+    }),
 }));
 vi.mock('@/pages/BuildPage/hook', () => ({
     useCreateTemp: () => ({ open: false, flowRef: { current: null } }),
@@ -67,13 +72,15 @@ async function card(name: string) {
 async function openBasicInfo(name: string) {
     const user = userEvent.setup();
     await user.click((await card(name)).getByRole('button', { name: 'more' }));
-    await user.click(screen.getByRole('menuitem', { name: 'editBasicInfo' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'editBasicInfo' }));
     return user;
 }
 
 it.each(['legacy', 'workstation'])('edits the %s assistant description without sending prompts or a signed logo', async driver => {
     renderApps([{ ...assistant, runtime_driver: driver }, workflow]);
-    expect((await card('Workflow')).queryByRole('button', { name: 'more' })).toBeNull();
+    await userEvent.click((await card('Workflow')).getByRole('button', { name: 'more' }));
+    expect(screen.queryByRole('menuitem', { name: 'editBasicInfo' })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
     await openBasicInfo('Assistant');
     fireEvent.change(screen.getByRole('textbox', { name: 'description' }), { target: { value: 'New description' } });
     fireEvent.click(screen.getByRole('button', { name: 'save' }));
@@ -112,5 +119,6 @@ it('changes an online hosted app and retries only its topic after a partial save
 
 it('hides hosted basic info without the hosted edit action even when the resource permission lookup grants edit', async () => {
     renderApps([{ ...hosted, allowed_actions: ['use'] }]);
-    expect((await card('Hosted')).queryByRole('button', { name: 'more' })).toBeNull();
+    await userEvent.click((await card('Hosted')).getByRole('button', { name: 'more' }));
+    expect(screen.queryByRole('menuitem', { name: 'editBasicInfo' })).not.toBeInTheDocument();
 });

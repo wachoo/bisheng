@@ -2,7 +2,12 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from sqlalchemy import Integer, String
+from loguru import logger
+from sqlalchemy import Integer, String, event
+from sqlalchemy import column as sa_column
+from sqlalchemy import select as sa_select
+from sqlalchemy import table as sa_table
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Column, DateTime, Field, Text, and_, col, func, or_, select, text
 
 from bisheng.common.models.base import SQLModelSerializable
@@ -14,6 +19,8 @@ from bisheng.core.database.dialect_helpers import (
     json_array_contains,
     json_object_field_equals,
 )
+from bisheng.core.logger import client_ip_var
+from bisheng.database.models.org_snapshot import astamp_audit_logs, stamp_audit_logs
 from bisheng.utils import generate_uuid
 
 
@@ -82,6 +89,52 @@ class EventType(Enum):
     SET_PRIMARY_VERSION = "set_primary_version"
     DELETE_FILE_VERSION = "delete_file_version"
     DISMISS_SIMILAR_FILE = "dismiss_similar_file"
+    DOWNLOAD_FILE = "download_file"
+
+    EXPORT_QA = "export_qa"
+    CREATE_QA = "create_qa"
+    UPDATE_QA = "update_qa"
+    DELETE_QA = "delete_qa"
+    ENABLE_QA = "enable_qa"
+    DISABLE_QA = "disable_qa"
+
+    CREATE_LOCAL_USER = "create_local_user"
+    RESET_USER_PASSWORD = "reset_user_password"
+    CHANGE_OWN_PASSWORD = "change_own_password"
+    UPDATE_DEPT_ADMIN = "update_dept_admin"
+    UPDATE_DEPT_DEFAULT_ROLE = "update_dept_default_role"
+    UPDATE_SENSITIVE_POLICY = "update_sensitive_policy"
+    MOVE_DEPARTMENT = "move_department"
+    CHANGE_MEMBER_DEPT = "change_member_dept"
+    GRANT_RESOURCE = "grant_resource"
+    REVOKE_RESOURCE = "revoke_resource"
+    UPDATE_RESOURCE_MODE = "update_resource_mode"
+
+    PERSONAL_SKILL_CREATE = "personal_skill_create"
+    PERSONAL_SKILL_STATUS = "personal_skill_status"
+    PERSONAL_SKILL_DELETE = "personal_skill_delete"
+    PERSONAL_SKILL_OVERWRITE = "personal_skill_overwrite"
+
+    # F027 audit coverage: sensitive writes that used to leave no record.
+    UPDATE_SYSTEM_SETTINGS = "update_system_settings"
+    UPDATE_WEB_CONFIG = "update_web_config"
+    UPDATE_WORKSTATION_CONF = "update_workstation_conf"
+    UPDATE_CREDIT_SETTINGS = "update_credit_settings"
+    CREATE_ORG_SYNC_CONF = "create_org_sync_conf"
+    UPDATE_ORG_SYNC_CONF = "update_org_sync_conf"
+    DELETE_ORG_SYNC_CONF = "delete_org_sync_conf"
+    CREATE_DEPARTMENT = "create_department"
+    UPDATE_DEPARTMENT = "update_department"
+    DELETE_DEPARTMENT = "delete_department"
+    PURGE_DEPARTMENT = "purge_department"
+    RESTORE_DEPARTMENT = "restore_department"
+    ADD_DEPT_MEMBER = "add_dept_member"
+    REMOVE_DEPT_MEMBER = "remove_dept_member"
+    DELETE_LOCAL_ACCOUNT = "delete_local_account"
+    REGISTER_USER = "register_user"
+    EXPORT_AUDIT_LOG = "export_audit_log"
+    EXPORT_SESSION_LOG = "export_session_log"
+    EXPORT_CHAT = "export_chat"
 
 
 # Action object type enumeration
@@ -99,6 +152,7 @@ class ObjectType(Enum):
     DASHBOARD = "dashboard"  # KANBAN
     CHANNEL = "channel"  # Subscription Channel
     KNOWLEDGE_SPACE = "knowledge_space"  # Knowledge Space
+    DEPARTMENT = "department"
 
 
 class AuditLogBase(SQLModelSerializable):
@@ -175,6 +229,17 @@ class AuditLogBase(SQLModelSerializable):
             comment="v2.5.1: extended fields (from/to values, affected ids, etc.)",
         ),
     )
+    # F003: operator's primary department at the time of the event. NULL means
+    # unrecorded, 0 no primary department, -1 not attributable to a person —
+    # see ``database/models/org_snapshot.py``. No FK and no default on purpose.
+    operator_dept_id: int | None = Field(
+        default=None,
+        sa_column=Column(Integer, nullable=True, index=True, comment="F003: operator primary department snapshot"),
+    )
+    operator_dept_path: str | None = Field(
+        default=None,
+        sa_column=Column(String(1024), nullable=True, comment="F003: department name path at the time"),
+    )
     create_time: datetime | None = Field(
         sa_column=Column(DateTime, nullable=False, index=True, server_default=text("CURRENT_TIMESTAMP")),
         description="operate time",
@@ -186,6 +251,30 @@ class AuditLogBase(SQLModelSerializable):
 
 class AuditLog(AuditLogBase, table=True):
     id: str = Field(default_factory=generate_uuid, primary_key=True, index=True, description="primary keyuuidFormat")
+
+
+@event.listens_for(AuditLog, "before_insert")
+def _fill_request_ip(_mapper, _connection, row: AuditLog) -> None:
+    # Most writers never pass an IP; the request that caused the row knows it.
+    if not row.ip_address:
+        row.ip_address = client_ip_var.get() or row.ip_address
+
+
+_USER_TABLE = sa_table("user", sa_column("user_id"), sa_column("user_name"))
+
+
+@event.listens_for(AuditLog, "before_insert")
+def _fill_operator_name(_mapper, connection, row: AuditLog) -> None:
+    # Many writers pass only the operator id; without a name the audit page shows an empty operator.
+    if row.operator_name or (row.operator_id or 0) <= 0:
+        return
+    try:
+        row.operator_name = connection.scalar(
+            sa_select(_USER_TABLE.c.user_name).where(_USER_TABLE.c.user_id == row.operator_id)
+        )
+    except SQLAlchemyError:
+        # The row still keeps operator_id, which identifies the person.
+        logger.opt(exception=True).warning("audit operator name lookup failed operator_id={}", row.operator_id)
 
 
 # v2.5.1 product decision (2026-05-06): the legacy "系统操作" page surfaces
@@ -225,8 +314,8 @@ _UI_VISIBLE_V2_ACTIONS: tuple[str, ...] = (
     "approval.scenario.create",
     "approval.exception.skip_node",
     "approval.menu_access.revoke_grant",
-    # F049 open API auth (design D11). Registered once for all five families;
-    # grant / share_link / ws events start being written in later waves.
+    # F049 open API auth (design D11). Only actions with a writer are listed;
+    # an action without one would be a filter option that can never match.
     "open_api.service_account.create",
     "open_api.service_account.update",
     "open_api.service_account.enable",
@@ -235,20 +324,6 @@ _UI_VISIBLE_V2_ACTIONS: tuple[str, ...] = (
     "open_api.api_key.issue",
     "open_api.api_key.update",
     "open_api.api_key.revoke",
-    "open_api.api_key.revoke_all",
-    "open_api.api_key.expire",
-    "open_api.api_key.invalidate_by_subject",
-    "open_api.grant.add",
-    "open_api.grant.update",
-    "open_api.grant.remove",
-    "open_api.grant.remove_all",
-    "open_api.share_link.revoke",
-    "open_api.share_link.expire",
-    "open_api.ws.connect",
-    # F052 MCP face: one row per tools/call, plus the refusals that never
-    # reached a tool. The generic ``open_api.call`` middleware is short-circuited
-    # for that path, so this is the only writer and there is no double row.
-    "open_api.mcp.tool_call",
     # F054 app factory (design D14 / pit 24). The hosted-application state
     # machine, meta updates and the data-tab row edit / export (AC-56, written
     # by AppDataService).
@@ -305,6 +380,29 @@ _UI_VISIBLE_V2_ACTIONS: tuple[str, ...] = (
     "app.secret.set",
     "app.secret.delete",
     "app.secret.rebuild",
+    "open_api.pat.create",
+    "open_api.pat.regenerate",
+    "open_api.pat.revoke",
+    "open_api.pat.delete",
+    "open_api.pat.revoke_holder",
+    "open_api.pat.tenant_migrate",
+    "open_api.pat.settings.update",
+    "llm.system_config.update",
+    # F027 audit coverage.
+    "tenant.update",
+    "tenant.quota_update",
+    "tenant.delete",
+    "tenant.enable",
+    "tenant.admin_grant",
+    "tenant.admin_revoke",
+    "llm.model.online",
+    "approval.route.create",
+    "approval.route.update",
+    "approval.route.delete",
+    "approval.route.reorder",
+    "approval.flow.create",
+    "approval.flow.delete",
+    "approval.scenario.delete",
 )
 
 # Synthetic system_id namespace → action prefix. The frontend `getModulesApi`
@@ -312,10 +410,31 @@ _UI_VISIBLE_V2_ACTIONS: tuple[str, ...] = (
 # `chat`, `build`, ... still match the literal `system_id` column).
 _V2_NAMESPACE_TO_ACTION_PREFIX: dict[str, str] = {
     "tenant": "tenant.",
-    "llm": "llm.server.",
+    "llm": "llm.",
     "approval": "approval.",
     "open_api": "open_api.",
     "app": "app.",
+}
+
+# Rows written before the personal-skill writer moved to ``system`` stored
+# ``system_id='linsight'``. The audit page files those four actions under the
+# system module and has no linsight module, so a system-module filter (list,
+# count and export share this query) has to see them. New rows are written
+# with ``system_id='system'``.
+_LEGACY_MODULE_EVENT_TYPES: dict[str, tuple[tuple[str, frozenset[str]], ...]] = {
+    "system": (
+        (
+            "linsight",
+            frozenset(
+                {
+                    EventType.PERSONAL_SKILL_CREATE.value,
+                    EventType.PERSONAL_SKILL_STATUS.value,
+                    EventType.PERSONAL_SKILL_DELETE.value,
+                    EventType.PERSONAL_SKILL_OVERWRITE.value,
+                }
+            ),
+        ),
+    ),
 }
 
 
@@ -380,6 +499,8 @@ class AuditLogDao(AuditLogBase):
         tenant_scope: int | None = None,
         target_app_id: str | None = None,
         group_member_ids: list[int] | None = None,
+        dept_predicate=None,
+        note: str | None = None,
     ) -> (list[AuditLog], int):
         """
         Filter logs by user group.
@@ -395,6 +516,14 @@ class AuditLogDao(AuditLogBase):
         application, see ``_object_app_predicate``. Tenant boundary checks
         for the app itself are the service's job (AC-31); this layer only
         ANDs the predicate onto whatever scope it was given.
+
+        ``dept_predicate`` (F003): ``org_snapshot.build_dept_predicate`` on
+        ``operator_dept_id`` — the caller's department scope intersected with
+        the organisation filter; ``None`` adds nothing.
+
+        ``note``: substring of the stored remark. Blank means no filter.
+        ``%`` and ``_`` are matched literally. Empty and NULL remarks do not
+        match a keyword; the page's 「无」 is a display fallback, not a stored value.
 
         ``group_member_ids`` (F056 design pit 15): legacy rows snapshot the
         operator's groups into ``group_ids``; structured v2 rows
@@ -454,6 +583,14 @@ class AuditLogDao(AuditLogBase):
                 module_predicate = col(AuditLog.action).like(f"{prefix}%")
             else:
                 module_predicate = AuditLog.system_id == system_id
+                for legacy_system_id, event_types in _LEGACY_MODULE_EVENT_TYPES.get(system_id, ()):
+                    module_predicate = or_(
+                        module_predicate,
+                        and_(
+                            AuditLog.system_id == legacy_system_id,
+                            col(AuditLog.event_type).in_(event_types),
+                        ),
+                    )
             statement = statement.where(module_predicate)
             count_statement = count_statement.where(module_predicate)
         if event_type:
@@ -469,6 +606,15 @@ class AuditLogDao(AuditLogBase):
             tenant_predicate = cls._visible_for_tenant(tenant_scope)
             statement = statement.where(tenant_predicate)
             count_statement = count_statement.where(tenant_predicate)
+        if dept_predicate is not None:
+            statement = statement.where(dept_predicate)
+            count_statement = count_statement.where(dept_predicate)
+        note_keyword = (note or "").strip()
+        if note_keyword:
+            escaped = note_keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            note_predicate = AuditLog.note.like(f"%{escaped}%", escape="\\")
+            statement = statement.where(note_predicate)
+            count_statement = count_statement.where(note_predicate)
         # ``create_time`` is second-precision; the id tiebreaker keeps OFFSET
         # pages disjoint and the export deterministic (backend AGENTS.md).
         statement = statement.order_by(AuditLog.create_time.desc(), AuditLog.id.desc())
@@ -479,18 +625,20 @@ class AuditLogDao(AuditLogBase):
 
     @classmethod
     def insert_audit_logs(cls, audit_logs: list[AuditLog]):
+        stamp_audit_logs(audit_logs)
         with get_sync_db_session() as session:
             session.add_all(audit_logs)
             session.commit()
 
     @classmethod
     async def ainsert_audit_logs(cls, audit_logs: list[AuditLog]):
+        await astamp_audit_logs(audit_logs)
         async with get_async_db_session() as session:
             session.add_all(audit_logs)
             await session.commit()
 
     @classmethod
-    def get_all_operators(cls, group_ids: list[int], tenant_scope: int | None = None):
+    def get_all_operators(cls, group_ids: list[int], tenant_scope: int | None = None, dept_predicate=None):
         """List distinct operators across audit log rows.
 
         ``tenant_scope`` (v2.5.0 audit isolation):
@@ -504,8 +652,17 @@ class AuditLogDao(AuditLogBase):
         ``get_audit_logs``: the DAO owns tenant scoping; the auto-listener
         would otherwise pin results to ``current_tenant_id`` and hide
         cross-tenant operators from a global super.
+
+        Rows are ``(operator_id, operator_name)``, one pair per distinct name,
+        ordered by how many visible rows use that name (then the name itself).
+        A renamed account keeps every historical name; the first pair for an
+        id is the name on the most rows, which is the label the dropdown shows.
         """
-        statement = select(AuditLog.operator_id, AuditLog.operator_name).distinct()
+        statement = select(
+            AuditLog.operator_id,
+            AuditLog.operator_name,
+            func.count().label("name_count"),
+        )
         # Mirror the list endpoint's UI whitelist so the operator dropdown
         # does not advertise users who only ever produced hidden v2 rows.
         statement = statement.where(cls._ui_visible_predicate())
@@ -516,9 +673,17 @@ class AuditLogDao(AuditLogBase):
             statement = statement.where(or_(*group_filters))
         if tenant_scope is not None:
             statement = statement.where(cls._visible_for_tenant(tenant_scope))
+        if dept_predicate is not None:
+            statement = statement.where(dept_predicate)
+        counted = statement.group_by(AuditLog.operator_id, AuditLog.operator_name).subquery()
+        # Most-used name first. The service keeps that one label per operator.
+        ordered = select(counted.c.operator_id, counted.c.operator_name).order_by(
+            counted.c.name_count.desc(),
+            counted.c.operator_name.asc(),
+        )
 
         with bypass_tenant_filter(), get_sync_db_session() as session:
-            return session.exec(statement).all()
+            return session.exec(ordered).all()
 
     # -----------------------------------------------------------------------
     # v2.5.1 F011: structured audit_log API.
@@ -541,6 +706,9 @@ class AuditLogDao(AuditLogBase):
         ip_address: str | None = None,
         operator_name: str | None = None,
         object_name: str | None = None,
+        note: str | None = None,
+        *,
+        session=None,
     ) -> AuditLog:
         """Structured audit_log insert (v2.5.1 schema).
 
@@ -549,6 +717,9 @@ class AuditLogDao(AuditLogBase):
           - global super (no F019 scope)   → ROOT_TENANT_ID (=1)
           - global super (F019 scope=X)    → X (current management view)
           - system trigger (operator_id=0) → ROOT_TENANT_ID
+
+        ``note`` is the remark shown in the audit page's 备注 column. Approval
+        writers put the scenario display name there. Other callers leave it empty.
 
         ``operator_name`` is auto-resolved when not supplied: ``'system'``
         for ``operator_id == 0`` (system trigger), otherwise looked up via
@@ -592,7 +763,13 @@ class AuditLogDao(AuditLogBase):
             audit_metadata=metadata,
             ip_address=ip_address,
             object_name=object_name,
+            note=note,
         )
+        await astamp_audit_logs([entry])
+        if session is not None:
+            session.add(entry)
+            await session.flush()
+            return entry
         with bypass_tenant_filter():
             async with get_async_db_session() as session:
                 session.add(entry)

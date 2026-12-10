@@ -66,6 +66,12 @@ async def test_historical_delivery_sources_keep_identity_and_original_time(monke
         "final_files": [
             {"file_url": linsight_path.removeprefix("/public/"), "file_name": "研究.md", "file_id": "f00d0000"},
             {"file_url": no_time_path.removeprefix("/public/"), "file_name": "成果.pdf", "file_id": "f00d0001"},
+            {
+                "file_url": f"linsight/final_result/{linsight_version}/f00d0002.png",
+                "file_name": "引用的历史图表.png",
+                "file_id": "f00d0002",
+                "reused_for_preview": True,
+            },
             {"file_url": "linsight/uploads/attachment.pdf", "file_name": "附件.pdf"},
             {"file_url": "https://public.example/report.xlsx"},
         ]

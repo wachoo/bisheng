@@ -16,11 +16,11 @@ from bisheng.approval.domain.services.user_menu_access_service import UserMenuAc
 from bisheng.common.errcode.http_error import UnAuthorizedError
 from bisheng.common.exceptions.auth import JWTDecodeError
 from bisheng.common.services.config_service import settings
-from bisheng.core.context.tenant import DEFAULT_TENANT_ID, get_current_tenant_id
+from bisheng.core.context.tenant import DEFAULT_TENANT_ID
+from bisheng.core.session_activity import record_authenticated_activity
 from bisheng.database.constants import AdminRole
 from bisheng.database.models.department import DepartmentDao
 from bisheng.database.models.group import GroupDao
-from bisheng.database.models.role import RoleDao
 from bisheng.database.models.role_access import COMPANY_WIDE_BOARD_KEYS, AccessType, RoleAccessDao, WebMenuResource
 from bisheng.database.models.user_group import UserGroupDao
 
@@ -29,9 +29,9 @@ from ..models.user_role import UserRoleDao
 
 logger = logging.getLogger(__name__)
 
-# Department admins always receive the admin-console parent and system menu.
+# Organization administrators receive the admin-console parent and system menu.
 # All other business menus continue to come from role or personal grants.
-_DEPARTMENT_ADMIN_WEB_MENU_SYSTEM = frozenset({"admin", "system_config", "sys"})
+_ORGANIZATION_ADMIN_WEB_MENU_SYSTEM = frozenset({"admin", "system_config", "sys"})
 
 # Disabled parent menu sections keep stored child grants inactive, matching Roles.tsx.
 _WORKBENCH_ENTRY_KEYS = frozenset({"workstation", "frontend"})
@@ -179,7 +179,7 @@ class AuthJwt:
         """decode jwt token"""
         if auth_from == "request":
             if not token:
-                token = self.req.cookies.get(self._access_cookie_key)
+                token = self.request_access_token()
         elif auth_from == "websocket":
             if websocket:
                 token = websocket.cookies.get(self._access_cookie_key)
@@ -190,20 +190,64 @@ class AuthJwt:
             raise ValueError("unsupported auth_from value")
         return self.decode_jwt_token(token)
 
+    def request_access_token(self) -> str | None:
+        """Cookie first, then Bearer. Phone clients only send the header."""
+        if self.req is None:
+            return None
+        from bisheng.user.domain.services.platform_transport import access_credential
+
+        platform = access_credential(self.req)
+        if platform:
+            return platform
+        token = self.req.cookies.get(self._access_cookie_key)
+        if token:
+            return token
+        authorization = (self.req.headers.get("Authorization") or "").strip()
+        if authorization.lower().startswith("bearer "):
+            return authorization[7:].strip() or None
+        return None
+
     def decode_jwt_token(self, token: str) -> dict:
         """decode jwt token"""
+        from bisheng.user.domain.services.platform_identity import is_platform_token
+
+        if is_platform_token(token):
+            from bisheng.user.platform_auth_runtime import platform_auth_service
+
+            claims = platform_auth_service().decode(token)
+            return {
+                "user_id": int(claims["sub"]),
+                "user_name": "",
+                "tenant_id": int(claims["tenant_id"]),
+                "token_version": claims["token_version"],
+                "platform_session": claims["session_id"],
+            }
         try:
             payload = jwt.decode(
                 token, self.jwt_secret, issuer=self.cookie_conf.jwt_iss, algorithms=self._decode_algorithms
             )
-            return json.loads(payload.get("sub"))
+            subject = json.loads(payload.get("sub"))
+            if (
+                settings.platform_auth.reject_legacy_web_tokens
+                and settings.platform_auth.mobile_cutover_ready
+                and "dsh_web_session" not in subject
+            ):
+                from bisheng.common.errcode.platform_auth import PlatformAuthError
+
+                raise PlatformAuthError("legacy_web_token_rejected")
+            return subject
         except Exception as e:
+            from bisheng.common.errcode.platform_auth import PlatformAuthError
+
+            if isinstance(e, PlatformAuthError):
+                raise
             raise JWTDecodeError(status_code=422, message=str(e))
 
 
 class LoginUser(BaseModel):
+    _role_policy: object = PrivateAttr(default=None)
     _runtime_credential_reference: dict | None = PrivateAttr(default=None)
-
+    _dsh_web_session_tenant_id: int | None = PrivateAttr(default=None)
     user_id: int
     user_name: str = Field(default="")
     user_role: list[int] = Field(default_factory=list, description="Users GroupsIDVertical")
@@ -250,7 +294,7 @@ class LoginUser(BaseModel):
         return False
 
     def is_admin(self):
-        return self._check_admin
+        return self.is_global_super or self._check_admin
 
     @staticmethod
     def wrapper_access_check(func):
@@ -536,32 +580,26 @@ class LoginUser(BaseModel):
         tenant_id: int | None = None,
         token_version: int = 0,
         role_ids: Iterable[int] | None = None,
+        require_current_super: bool = False,
     ) -> Self:
-        # Pre-resolve global-super so downstream gates (mount/unmount/
-        # migrate, also serialised to /user/info & login response) read
-        # one cached value instead of re-querying FGA per call. Helper
-        # already has Redis caching + RBAC fallback + fail-closed.
-        # bypass_tenant_filter: aget_user_roles needs to see the user's
-        # roles across all tenants (login-time pre-tenant-context). Without
-        # this, hotfix-3's tenant-aware UserRole table trips
-        # NoTenantContextError before tenant resolution finishes.
-        from bisheng.core.context.tenant import bypass_tenant_filter
+        from bisheng.role.application.effective_roles import load_effective_roles
         from bisheng.utils.http_middleware import _check_is_global_super
 
-        resolved_role_ids = list(role_ids) if role_ids is not None else None
-        with bypass_tenant_filter():
-            if resolved_role_ids is None:
-                user_roles = await UserRoleDao.aget_user_roles(user_id)
-                resolved_role_ids = [user_role.role_id for user_role in user_roles]
-            is_global_super = await _check_is_global_super(user_id, role_ids=resolved_role_ids)
+        policy = await load_effective_roles(user_id, expected_home_tenant_id=tenant_id)
+        resolved_role_ids = ([AdminRole] if policy.is_identity_admin else []) + list(policy.role_ids)
+        super_options = {"role_ids": resolved_role_ids}
+        if require_current_super:
+            super_options["force_refresh"] = True
+        is_global_super = await _check_is_global_super(user_id, **super_options)
         login_user = cls(
             user_id=user_id,
             user_name=user_name,
             user_role=resolved_role_ids,
-            tenant_id=tenant_id or DEFAULT_TENANT_ID,
+            tenant_id=policy.home_tenant_id,
             token_version=token_version,
             is_global_super=is_global_super,
         )
+        login_user._role_policy = policy
         return login_user
 
     @classmethod
@@ -572,34 +610,47 @@ class LoginUser(BaseModel):
         tenant_id: int | None = None,
         token_version: int = 0,
     ) -> Self:
-        # See ``init_login_user`` — bypass is required because UserRole is
-        # tenant-aware and login-time has no tenant context yet.
-        from bisheng.core.context.tenant import bypass_tenant_filter
+        from bisheng.role.application.effective_roles import load_effective_roles_sync
 
-        with bypass_tenant_filter():
-            user_roles = UserRoleDao.get_user_roles(user_id)
-        role_ids = [user_role.role_id for user_role in user_roles]
+        policy = load_effective_roles_sync(user_id, expected_home_tenant_id=tenant_id)
         login_user = cls(
             user_id=user_id,
             user_name=user_name,
-            user_role=role_ids,
-            tenant_id=tenant_id or DEFAULT_TENANT_ID,
+            user_role=([AdminRole] if policy.is_identity_admin else []) + list(policy.role_ids),
+            tenant_id=policy.home_tenant_id,
             token_version=token_version,
         )
+        login_user._role_policy = policy
         return login_user
 
     @classmethod
     async def get_login_user(cls, auth_jwt: AuthJwt = Depends()) -> Self:
+        cached = getattr(getattr(getattr(auth_jwt, "req", None), "state", None), "admitted_login_user", None)
+        if isinstance(cached, cls):
+            return cached
+        from bisheng.user.domain.services.platform_identity import authenticate_platform, is_platform_token
+
+        if is_platform_token(auth_jwt.request_access_token()):
+            user = await authenticate_platform(auth_jwt.req, identity_class=cls)
+            await record_authenticated_activity(auth_jwt.req)
+            return user
         subject = auth_jwt.get_subject()
+        request = getattr(auth_jwt, "req", None)
+        current_options = (
+            {"require_current_super": True}
+            if getattr(getattr(request, "state", None), "require_current_super", False) is True
+            else {}
+        )
         user = await cls.init_login_user(
             user_id=subject["user_id"],
             user_name=subject["user_name"],
             tenant_id=subject.get("tenant_id", DEFAULT_TENANT_ID),
             token_version=int(subject.get("token_version", 0) or 0),
+            **current_options,
         )
-        request = getattr(auth_jwt, "req", None)
-        if request is not None:
-            token = request.cookies.get(auth_jwt._access_cookie_key)
+        # Cookie first, then Bearer. Phone clients only send the header.
+        token = auth_jwt.request_access_token()
+        if token:
             claims = jwt.decode(
                 token, auth_jwt.jwt_secret, issuer=auth_jwt.cookie_conf.jwt_iss, algorithms=auth_jwt._decode_algorithms
             )
@@ -610,6 +661,7 @@ class LoginUser(BaseModel):
                 "token_version": user.token_version,
                 "expires_at": datetime.fromtimestamp(claims["exp"], UTC).replace(tzinfo=None).isoformat(),
             }
+        await record_authenticated_activity(request)
         return user
 
     @classmethod
@@ -646,17 +698,36 @@ class LoginUser(BaseModel):
     async def get_login_user_from_ws(
         cls, websocket: WebSocket, auth_jwt: AuthJwt = Depends(), t: str | None = None
     ) -> Self:
+        cached = getattr(getattr(websocket, "state", None), "admitted_login_user", None)
+        if isinstance(cached, cls):
+            return cached
+        from bisheng.user.domain.services.platform_identity import authenticate_platform, is_platform_token
+        from bisheng.user.domain.services.platform_transport import access_credential
+
+        candidate = t or access_credential(websocket)
+        if is_platform_token(candidate):
+            return await authenticate_platform(websocket, identity_class=cls, token=candidate)
         subject = auth_jwt.get_subject(auth_from="websocket", websocket=websocket, token=t)
         if "dsh_web_session" in subject:
             from bisheng.dsh.domain.services.web_session import validate_web_session
 
             await validate_web_session(websocket, subject)
-        return await cls.init_login_user(
+        user = await cls.init_login_user(
             user_id=subject["user_id"],
             user_name=subject["user_name"],
             tenant_id=subject.get("tenant_id", DEFAULT_TENANT_ID),
             token_version=int(subject.get("token_version", 0) or 0),
+            **(
+                {"require_current_super": True}
+                if getattr(getattr(websocket, "state", None), "require_current_super", False) is True
+                else {}
+            ),
         )
+        if "dsh_web_session" in subject:
+            # Set only after validate_web_session verified the device grant and
+            # its exact tenant. This is not a client-selectable management view.
+            user._dsh_web_session_tenant_id = int(subject["tenant_id"])
+        return user
 
     @classmethod
     async def get_admin_user_from_ws(
@@ -668,26 +739,37 @@ class LoginUser(BaseModel):
         return login_user
 
     @classmethod
+    async def is_home_tenant_admin(cls, user_id: int, *, policy=None) -> bool:
+        """Verify administration of the person's actual home, never a management view."""
+        from bisheng.permission.application import is_tenant_admin
+        from bisheng.role.application.effective_roles import load_effective_roles
+
+        policy = policy or await load_effective_roles(user_id)
+        if policy.home_tenant_id == DEFAULT_TENANT_ID or policy.is_identity_admin:
+            return False
+        return await is_tenant_admin(user_id, policy.home_tenant_id)
+
+    @classmethod
     async def get_roles_web_menu(
         cls,
         user: User,
         *,
         is_department_admin: bool = False,
         role_ids: Iterable[int] | None = None,
+        policy=None,
     ) -> (list[int] | str, list[str]):
         """Resolve role key(s) and web_menu.
 
         - AC-13: multi-role web_menu is the **union** of each role's WEB_MENU entries.
-        - Department admins always get the system menu; business menus still come from
-          role or personal grants.
-        - ``system_config`` is only granted via super-admin or department-admin; it is
+        - Department and home-tenant admins get the admin parent and system menu;
+          ordinary role IDs and business grants stay unchanged.
+        - ``system_config`` is only granted via verified organizational administration; it is
           stripped for other users even if legacy role_access rows exist.
         """
-        if role_ids is None:
-            db_user_role = await UserRoleDao.aget_user_roles(user.user_id)
-            resolved_role_ids = [user_role.role_id for user_role in db_user_role]
-        else:
-            resolved_role_ids = list(role_ids)
+        from bisheng.role.application.effective_roles import load_effective_roles
+
+        policy = policy or await load_effective_roles(user.user_id)
+        resolved_role_ids = ([AdminRole] if policy.is_identity_admin else []) + list(policy.role_ids)
         role = ""
         non_admin_role_ids = []
         for role_id in resolved_role_ids:
@@ -697,23 +779,21 @@ class LoginUser(BaseModel):
                 non_admin_role_ids.append(role_id)
         if role != "admin":
             role = non_admin_role_ids
-            # AC-13: union of all roles' menu permissions
-            web_menu = await RoleAccessDao.aget_role_access(non_admin_role_ids, AccessType.WEB_MENU)
-            # Department administrators can edit scoped roles. Company-wide leadership,
-            # ledger and feedback permissions must come from a company-level role.
-            if any(grant.third_id in COMPANY_WIDE_BOARD_KEYS for grant in web_menu):
-                roles = await RoleDao.aget_role_by_ids(non_admin_role_ids)
-                company_roles = {item.id for item in roles if item.department_id is None}
-                web_menu = [grant for grant in web_menu
-                            if grant.third_id not in COMPANY_WIDE_BOARD_KEYS or grant.role_id in company_roles]
-            web_menu = list({one.third_id for one in web_menu})
-            personal_menu = await UserMenuAccessService.list_effective_menu_grants(
-                get_current_tenant_id() or DEFAULT_TENANT_ID,
-                user.user_id,
-            )
+            from bisheng.core.context.tenant import strict_tenant_filter, tenant_execution_scope
+
+            web_menu = list(policy.web_menu)
+            with tenant_execution_scope(policy.home_tenant_id), strict_tenant_filter():
+                personal_menu = await UserMenuAccessService.list_effective_menu_grants(
+                    policy.home_tenant_id, user.user_id
+                )
             web_menu = list(set(web_menu) | (set(personal_menu) - COMPANY_WIDE_BOARD_KEYS))
-            if is_department_admin:
-                web_menu = list(set(web_menu) | set(_DEPARTMENT_ADMIN_WEB_MENU_SYSTEM))
+            tenant_admin = await cls.is_home_tenant_admin(user.user_id, policy=policy)
+            if is_department_admin or tenant_admin:
+                web_menu = list(set(web_menu) | set(_ORGANIZATION_ADMIN_WEB_MENU_SYSTEM))
+                if tenant_admin:
+                    # Verified home-tenant administration includes application
+                    # creation; ordinary role IDs and resource grants stay intact.
+                    web_menu = list(set(web_menu) | {"build", WebMenuResource.CREATE_APP.value})
             else:
                 web_menu = [m for m in web_menu if m not in ("system_config", "sys")]
             web_menu = _effective_web_menu_strip_orphans(web_menu)
@@ -729,13 +809,13 @@ class LoginUser(BaseModel):
         *,
         role_ids: Iterable[int] | None = None,
         is_department_admin: bool | None = None,
+        policy=None,
     ) -> tuple[bool, bool]:
         """Effective (has_workbench, has_admin_console) after orphan strip and dept-admin merge."""
-        if role_ids is None:
-            db_user_role = await UserRoleDao.aget_user_roles(user.user_id)
-            resolved_role_ids = [user_role.role_id for user_role in db_user_role]
-        else:
-            resolved_role_ids = list(role_ids)
+        from bisheng.role.application.effective_roles import load_effective_roles
+
+        policy = policy or await load_effective_roles(user.user_id)
+        resolved_role_ids = ([AdminRole] if policy.is_identity_admin else []) + list(policy.role_ids)
         if AdminRole in resolved_role_ids:
             return True, True
         if is_department_admin is None:
@@ -744,6 +824,7 @@ class LoginUser(BaseModel):
             user,
             is_department_admin=is_department_admin,
             role_ids=resolved_role_ids,
+            policy=policy,
         )
         wm = set(web_menu)
         has_wb = bool(wm & _WEB_MENU_WORKBENCH_ALL)
@@ -791,25 +872,28 @@ class LoginUser(BaseModel):
         *,
         role_ids: Iterable[int] | None = None,
         is_department_admin: bool | None = None,
+        policy=None,
     ) -> dict:
-        if role_ids is None:
-            db_user_role = await UserRoleDao.aget_user_roles(user.user_id)
-            resolved_role_ids = [user_role.role_id for user_role in db_user_role]
-        else:
-            resolved_role_ids = list(role_ids)
+        from bisheng.role.application.effective_roles import load_effective_roles
+
+        policy = policy or await load_effective_roles(user.user_id)
+        resolved_role_ids = ([AdminRole] if policy.is_identity_admin else []) + list(policy.role_ids)
         is_super = AdminRole in resolved_role_ids
         if not is_super and is_department_admin is None:
             is_department_admin = bool(await DepartmentDao.aget_user_admin_departments(user.user_id))
         hw, ha = await cls.effective_workbench_admin_flags(
             user,
             role_ids=resolved_role_ids,
+            policy=policy,
             is_department_admin=is_department_admin,
         )
-        # Regular users (neither super-admin nor department admin) prefer 工作台
+        # Regular users (without organizational administration) prefer 工作台
         # when they have workbench access — even if their role also carries
         # admin-console menus (e.g. legacy default roles) — so login doesn't drop
         # them into 管理后台. `and` short-circuits the dept-admin FGA call for supers.
-        prefer_workbench = (not is_super) and not bool(is_department_admin)
+        prefer_workbench = (
+            not is_super and not is_department_admin and not await cls.is_home_tenant_admin(user.user_id, policy=policy)
+        )
         return {
             "has_workbench": hw,
             "has_admin_console": ha,
@@ -822,6 +906,7 @@ class LoginUser(BaseModel):
         user: User,
         *,
         role_ids: Iterable[int] | None = None,
+        policy=None,
     ) -> tuple[bool, bool]:
         """Per-area "show unauthorized menus (apply)" flags: ``(workbench, admin)``.
 
@@ -831,15 +916,10 @@ class LoginUser(BaseModel):
         ``menu_approval_mode``; reads fall back to the legacy key so existing
         roles keep their current behavior until re-saved.
         """
-        if role_ids is None:
-            db_user_role = await UserRoleDao.aget_user_roles(user.user_id)
-            resolved_role_ids = [user_role.role_id for user_role in db_user_role]
-        else:
-            resolved_role_ids = list(role_ids)
-        non_admin_role_ids = [role_id for role_id in resolved_role_ids if role_id != AdminRole]
-        if not non_admin_role_ids:
-            return False, False
-        roles = await RoleDao.aget_role_by_ids(non_admin_role_ids)
+        from bisheng.role.application.effective_roles import load_effective_roles
+
+        policy = policy or await load_effective_roles(user.user_id)
+        roles = policy.roles
 
         def _truthy(v: object) -> bool:
             return v is True or v == 1 or str(v).lower() in ("true", "1")

@@ -206,7 +206,7 @@ export default function Directory({
   const top = entries.filter((r) => (r.uses ?? 0) > 0).slice(0, 3),
     ids = new Set(entries.map((r) => r.a.id));
   const totalMetrics = aggregation(
-    point ? { ...point, rows: point.rows.filter((r) => r.asset_id !== null && ids.has(r.asset_id)) } : undefined,
+    point ? { ...point, rows: point.rows.filter((r) => r.asset_id != null && ids.has(r.asset_id)) } : undefined,
   );
   const failures = totalMetrics.rows.filter((r) => r.kind === category).reduce((s, r) => s + r.failed, 0);
   const labels = { employee: "高频数字员工", knowledge: "知识库热度", skill: "常用 Skill", tool: "常用工具" };

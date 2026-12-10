@@ -31,7 +31,6 @@ from bisheng.core.context.tenant import (
 from bisheng.database.constants import (
     USER_DISABLE_SOURCE_GATEWAY,
     USER_DISABLE_SOURCE_ORG_SYNC,
-    AdminRole,
     DefaultRole,
 )
 from bisheng.database.models.audit_log import AuditLogDao
@@ -41,7 +40,6 @@ from bisheng.database.models.department_admin_grant import (
     DEPARTMENT_ADMIN_GRANT_SOURCE_SSO,
     DepartmentAdminGrantDao,
 )
-from bisheng.database.models.role import RoleDao
 from bisheng.database.models.tenant import ROOT_TENANT_ID
 from bisheng.department.domain.services.department_change_handler import (
     DepartmentChangeHandler,
@@ -74,7 +72,8 @@ from bisheng.tenant.domain.services.user_tenant_sync_service import (
 )
 from bisheng.user.domain.models.user import User, UserDao
 from bisheng.user.domain.models.user_role import UserRoleDao
-from bisheng.user.domain.services.auth import AuthJwt, LoginUser
+from bisheng.user.domain.phone import complete_mobile
+from bisheng.user.domain.repositories.login_identity import fill_directory_phone
 from bisheng.user.domain.services.user import UserService
 from bisheng.utils import md5_hash
 
@@ -171,6 +170,49 @@ class LoginSyncService:
                     bootstrap_first_user_admin=bootstrap_first_user_admin,
                 )
 
+                from bisheng.user.application.policy_bindings import policy_membership_ids
+
+                previous_department_ids = await policy_membership_ids(user.user_id)
+                previous_primary = await UserDepartmentDao.aget_user_primary_department(user.user_id)
+                primary_id = previous_primary.department_id if previous_primary is not None else None
+                wanted_secondaries = {dept.id for dept in secondary_depts}
+                removed_secondary_candidates = previous_department_ids - {primary_id} - wanted_secondaries
+                sso_secondaries = set()
+                if (
+                    primary_dept is not None
+                    and "secondary_dept_external_ids" in payload.model_fields_set
+                    and removed_secondary_candidates
+                ):
+                    # Removal ownership follows Department.source, as in the
+                    # existing secondary reconciliation, not membership.source.
+                    departments = await DepartmentDao.aget_by_ids(list(removed_secondary_candidates))
+                    sso_secondaries = {
+                        dept.id
+                        for dept in departments
+                        if dept.id in removed_secondary_candidates and dept.source == row_source
+                    }
+                desired_primary = primary_dept.id if primary_dept is not None else None
+                desired_department_ids = wanted_secondaries | (
+                    {desired_primary} if desired_primary is not None else set()
+                )
+                override_changes_membership = full_department_override and (
+                    primary_id != desired_primary or previous_department_ids != desired_department_ids
+                )
+                membership_change_requested = override_changes_membership or (
+                    primary_dept is not None
+                    and (
+                        primary_id != primary_dept.id
+                        or bool(wanted_secondaries - previous_department_ids)
+                        or (
+                            "secondary_dept_external_ids" in payload.model_fields_set
+                            and bool(sso_secondaries - wanted_secondaries)
+                        )
+                    )
+                )
+                from bisheng.user.application.policy_bindings import retire_current_policy_bindings
+
+                if membership_change_requested:
+                    await retire_current_policy_bindings(user.user_id)
                 if full_department_override:
                     await cls._replace_departments_full(
                         user.user_id,
@@ -197,6 +239,9 @@ class LoginSyncService:
                     payload.department_admin_external_ids,
                     row_source=row_source,
                 )
+
+                if membership_change_requested:
+                    await retire_current_policy_bindings(user.user_id)
 
                 # WeCom-style disable: keep department rows for org-tree placeholder (PRD 8b).
                 if payload.account_disabled is True:
@@ -233,6 +278,16 @@ class LoginSyncService:
                     )
                     raise SsoTenantDisabledError.http_exception(f"tenant {leaf_tenant.id} status={leaf_tenant.status}")
 
+                from bisheng.user.application.policy_bindings import (
+                    retire_current_policy_bindings,
+                    seed_policy_defaults,
+                )
+
+                current_department_ids = await policy_membership_ids(user.user_id)
+                if membership_change_requested or current_department_ids != previous_department_ids:
+                    await retire_current_policy_bindings(user.user_id)
+                await seed_policy_defaults(user.user_id, current_department_ids - previous_department_ids)
+
                 guard = await UserService._reject_login_if_user_has_no_usable_access(user)
                 if guard is not None:
                     from bisheng.common.errcode.user import (
@@ -244,14 +299,10 @@ class LoginSyncService:
                         raise UserNoRoleForLoginError()
                     raise UserNoWebMenuForLoginError()
 
-                auth_jwt = AuthJwt()
-                token_version = await UserDao.aget_token_version(user.user_id)
-                access_token = LoginUser.create_access_token(
-                    user,
-                    auth_jwt,
-                    tenant_id=leaf_tenant.id,
-                    token_version=token_version,
-                )
+                from bisheng.user.platform_auth_runtime import platform_auth_service
+
+                issued = await platform_auth_service().issue(user.user_id, leaf_tenant.id, "bisheng-web", pending=True)
+                access_token = issued["access_token"]
             finally:
                 current_tenant_id.reset(token)
 
@@ -275,6 +326,7 @@ class LoginSyncService:
     ) -> tuple[User, bool]:
         ext = payload.external_user_id
         attrs = payload.user_attrs
+        is_wecom = row_source == WECOM_SOURCE
         full_department_override = False
         user = await UserDao.aget_by_source_external_id(row_source, ext)
         if user is None:
@@ -296,10 +348,10 @@ class LoginSyncService:
                     write_migration_audit = True
                     full_department_override = old_source == "local"
                     user = legacy
-                cls._apply_user_attrs(user, attrs)
+                cls._apply_user_attrs(user, attrs, sync_phone=not is_wecom)
                 cls._ensure_initial_password(user)
                 cls._touch_user_sync_time(user)
-                user = await UserService.apersist_profile_update(user)
+                user = await UserService.apersist_profile_update(user, from_sync=True)
                 if write_migration_audit:
                     await AuditLogDao.ainsert_v2(
                         tenant_id=ROOT_TENANT_ID,
@@ -320,9 +372,9 @@ class LoginSyncService:
                 new_delete = 1 if payload.account_disabled is True else 0
                 ds = cls._disable_source_for_row(row_source, new_delete)
                 new_user = User(
-                    user_name=(attrs.name.strip() if attrs.name else "") or ext,
+                    user_name=attrs.name if attrs.name is not None else ext,
                     email=cls._normalize_contact_field(attrs.email),
-                    phone_number=cls._normalize_contact_field(attrs.phone),
+                    phone_number=None if is_wecom else cls._normalize_contact_field(attrs.phone),
                     external_id=ext,
                     source=row_source,
                     password=cls._initial_password_hash(),
@@ -385,10 +437,10 @@ class LoginSyncService:
             if int(getattr(user, "delete", 0) or 0) == 1:
                 if payload.account_disabled is None:
                     raise UserForbiddenError.http_exception()
-            cls._apply_user_attrs(user, attrs)
+            cls._apply_user_attrs(user, attrs, sync_phone=not is_wecom)
             cls._ensure_initial_password(user)
             cls._touch_user_sync_time(user)
-            user = await UserService.apersist_profile_update(user)
+            user = await UserService.apersist_profile_update(user, from_sync=True)
 
         # Gateway org sync: optional explicit account enable/disable
         if payload.account_disabled is not None:
@@ -396,10 +448,16 @@ class LoginSyncService:
             if int(getattr(user, "delete", 0) or 0) != want:
                 user.delete = want
                 user.disable_source = cls._disable_source_for_row(row_source, want)
-                user = await UserService.apersist_profile_update(user)
+                user = await UserService.apersist_profile_update(user, from_sync=True)
 
         if int(getattr(user, "delete", 0) or 0) == 1 and payload.account_disabled is not True:
             raise UserForbiddenError.http_exception()
+        # The WeCom claim checks account state and phone ownership after provisioning.
+        phone = complete_mobile(attrs.phone) if is_wecom else None
+        if phone and not user.delete and not complete_mobile(user.phone_number):
+            outcome = await fill_directory_phone(user.user_id, row_source, ext, phone)
+            if outcome == "conflict":
+                logger.warning("organization sync: skipped occupied phone for user_id={}", user.user_id)
         return user, full_department_override
 
     @classmethod
@@ -457,20 +515,20 @@ class LoginSyncService:
         user.password_update_time = datetime.now()
 
     @classmethod
-    def _apply_user_attrs(cls, user: User, attrs) -> None:
+    def _apply_user_attrs(cls, user: User, attrs, *, sync_phone: bool) -> None:
         """Apply present HR attributes without clearing omitted fields."""
-        if attrs.name:
-            nm = attrs.name.strip()
-            if nm and user.user_name != nm:
+        if attrs.name is not None:
+            nm = attrs.name
+            if user.user_name != nm:
                 user.user_name = nm
         if attrs.email is not None:
             ne = cls._normalize_contact_field(attrs.email)
             if user.email != ne:
                 user.email = ne
-        if attrs.phone is not None:
-            np = cls._normalize_contact_field(attrs.phone)
-            if user.phone_number != np:
-                user.phone_number = np
+        if sync_phone and attrs.phone is not None:
+            phone = cls._normalize_contact_field(attrs.phone)
+            if user.phone_number != phone:
+                user.phone_number = phone
 
     @classmethod
     def _touch_user_sync_time(cls, user: User) -> None:
@@ -600,23 +658,14 @@ class LoginSyncService:
             apply_dept_ids=desired_dept_ids,
         )
 
+        desired = set(desired_dept_ids)
+        # Preserve unchanged membership identity; replay must not revoke/regrant defaults.
         for department_id in current_dept_ids:
-            await cls._remove_department_membership(user_id, department_id)
-
+            if department_id not in desired:
+                await cls._remove_department_membership(user_id, department_id)
         if primary_dept_id is not None:
-            await DepartmentMembershipProjectionService.aadd_member(
-                user_id=user_id,
-                department_id=int(primary_dept_id),
-                is_primary=1,
-                source=row_source,
-            )
-        for department_id in desired_secondary_ids:
-            await DepartmentMembershipProjectionService.aadd_member(
-                user_id=user_id,
-                department_id=int(department_id),
-                is_primary=0,
-                source=row_source,
-            )
+            await cls._ensure_primary(user_id, int(primary_dept_id), row_source=row_source)
+        await cls._ensure_secondaries(user_id, desired_secondary_ids, row_source=row_source, reconcile_remove=True)
 
         await cls._sync_department_member_tuples(user_id, desired_dept_ids)
 

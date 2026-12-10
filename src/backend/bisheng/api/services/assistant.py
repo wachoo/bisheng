@@ -1,4 +1,4 @@
-import asyncio
+import json
 from collections.abc import Sequence
 from datetime import datetime
 from hashlib import sha256
@@ -18,6 +18,13 @@ from bisheng.api.v1.schemas import (
     StreamData,
 )
 from bisheng.assistant.domain.repositories.basic_info import save_basic_info
+from bisheng.assistant.application.execution_admission import AssistantExecutionAdmission
+from bisheng.assistant.application.reference_validation import authorize_assistant_knowledge_bindings
+from bisheng.assistant.domain.repositories.assistant_repository import AssistantRepository
+from bisheng.assistant.domain.services.reference_extractor import (
+    extract_assistant_references,
+    unresolved_assistant_model_name,
+)
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum, BaseTelemetryTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode.assistant import (
@@ -28,19 +35,24 @@ from bisheng.common.errcode.assistant import (
     AssistantNotEditError,
     AssistantNotExistsError,
 )
-from bisheng.common.errcode.http_error import UnAuthorizedError
-from bisheng.common.errcode.knowledge import KnowledgeEmbeddingUnavailableError
+from bisheng.common.errcode.knowledge import (
+    KnowledgeEmbeddingUnavailableError,
+    KnowledgeUnificationError,
+    ResourceReferenceInvalidError,
+)
 from bisheng.common.schemas.telemetry.event_data_schema import NewApplicationEventData
 from bisheng.common.services import telemetry_service
 from bisheng.common.services.base import BaseService
 from bisheng.core.cache import InMemoryCache
+from bisheng.core.database import get_async_db_session
 from bisheng.core.logger import trace_id_var
-from bisheng.database.models.assistant import Assistant, AssistantDao, AssistantLinkDao, AssistantStatus
+from bisheng.database.models.assistant import Assistant, AssistantDao, AssistantStatus
 from bisheng.database.models.flow import Flow, FlowDao, FlowStatus, FlowType
 from bisheng.database.models.group_resource import ResourceTypeEnum
 from bisheng.database.models.session import MessageSessionDao
 from bisheng.database.models.tag import TagDao
-from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
+from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, KnowledgeTypeEnum
+from bisheng.llm.application.model_selection import require_new_models
 from bisheng.llm.domain.services import LLMService
 from bisheng.permission.application.access import get_f048_resource_adapter
 from bisheng.permission.application.business_authorization import (
@@ -50,8 +62,11 @@ from bisheng.permission.application.business_authorization import (
 )
 from bisheng.permission.application.identity import resolve_permission_actor
 from bisheng.public_endpoints.domain.services.guest_link import delete_app_guest_link
+from bisheng.resource_reference.application.contracts import TargetType
+from bisheng.resource_reference.application.source_sync import notify_reference_sync
 from bisheng.share_link.domain.models.share_link import ShareLink
 from bisheng.tool.domain.models.gpts_tools import GptsTools, GptsToolsDao
+from bisheng.tool.domain.repositories.saved_tools import SavedToolRepository
 from bisheng.user.domain.models.user import UserDao
 from bisheng.utils import get_request_ip
 
@@ -91,6 +106,122 @@ class AssistantResourceAuthorizationPort:
 class AssistantService(BaseService, AssistantUtils):
     UserCache: InMemoryCache = InMemoryCache()
 
+    @staticmethod
+    def _extract_references(assistant: Assistant, links):
+        return AssistantService._configuration_references(
+            assistant.model_name, [link.knowledge_id for link in links if link.knowledge_id]
+        )
+
+    @staticmethod
+    def _configuration_references(model_name, knowledge_ids):
+        try:
+            if unresolved_assistant_model_name(model_name):
+                return extract_assistant_references(model_name="", knowledge_ids=knowledge_ids)
+            return extract_assistant_references(model_name=model_name, knowledge_ids=knowledge_ids)
+        except (TypeError, ValueError) as exc:
+            raise ResourceReferenceInvalidError(reason="reference_selection_invalid") from exc
+
+    @classmethod
+    async def _persist_assistant_changes(
+        cls,
+        assistant_id: str,
+        user_payload: UserPayload,
+        *,
+        changes: dict | None = None,
+        tool_ids: list[int] | None = None,
+        flow_ids: list[str] | None = None,
+        knowledge_ids: list[int] | None = None,
+        action: str = "edit",
+        deleting: bool = False,
+        require_valid: bool = False,
+        skip_unchanged_status: int | None = None,
+        before_save=None,
+        condition=None,
+    ) -> Assistant:
+        """Persist actual configuration; reverse hints are notified after commit."""
+        repository = AssistantRepository()
+        changes = changes or {}
+        if skip_unchanged_status is not None and (
+            skip_unchanged_status != AssistantStatus.ONLINE.value
+            or action != "publish"
+            or not require_valid
+            or deleting
+            or changes != {"status": skip_unchanged_status}
+            or any(value is not None for value in (tool_ids, flow_ids, knowledge_ids))
+        ):
+            raise ValueError("only an unchanged ONLINE transition may skip persistence")
+        from bisheng.assistant.domain.services.assistant_boundary_service import AssistantBoundaryService
+
+        if knowledge_ids is not None:
+            await authorize_assistant_knowledge_bindings(user_payload, assistant_id, knowledge_ids)
+        if flow_ids is not None:
+            await AssistantBoundaryService.authorize_flow_bindings(user_payload, flow_ids)
+        async with get_async_db_session() as session:
+            locked = await repository.aget(session, assistant_id, for_update=True)
+            if locked is None or locked.is_delete:
+                raise AssistantNotExistsError()
+            if action == "edit":
+                await cls.check_update_permission_async(locked, user_payload)
+            else:
+                await require_business_action(
+                    user_payload, resource_type="assistant", resource_id=locked.id, action=action
+                )
+            if condition is not None and not condition(locked):
+                return locked
+            old_links = await repository.alist_links(session, assistant_id)
+            old_references = cls._extract_references(locked, old_links)
+            selected_knowledge = (
+                knowledge_ids
+                if knowledge_ids is not None
+                else [link.knowledge_id for link in old_links if link.knowledge_id]
+            )
+            new_name = changes.get("model_name", locked.model_name)
+            if new_name != locked.model_name and unresolved_assistant_model_name(new_name):
+                raise ResourceReferenceInvalidError(reason="assistant_model_id_required")
+            if require_valid and unresolved_assistant_model_name(new_name):
+                raise ResourceReferenceInvalidError(reason="assistant_legacy_model_name_unresolved")
+            new_references = () if deleting else cls._configuration_references(new_name, selected_knowledge)
+            await require_new_models(session, new_references, () if require_valid else old_references)
+            added_knowledge_ids = tuple(
+                sorted(
+                    {
+                        int(ref.target.target_id)
+                        for ref in set(new_references) - set(old_references)
+                        if ref.target.target_type == TargetType.KNOWLEDGE_SPACE
+                    }
+                )
+            )
+            kinds = await repository.alock_knowledge_kinds(session, added_knowledge_ids)
+            for knowledge_id, kind in kinds.items():
+                await require_business_action(
+                    user_payload,
+                    resource_type="knowledge_space" if kind == KnowledgeTypeEnum.SPACE.value else "knowledge_library",
+                    resource_id=knowledge_id,
+                    action="visible",
+                )
+            if skip_unchanged_status is not None and locked.status == skip_unchanged_status:
+                return locked
+            if before_save is not None:
+                await before_save(session, locked)
+            if (
+                "name" in changes
+                and changes["name"] != locked.name
+                and cls.judge_name_repeat(changes["name"], locked.user_id)
+            ):
+                raise AssistantNameRepeatError()
+            for key, value in changes.items():
+                setattr(locked, key, value)
+            if deleting:
+                await repository.asoft_delete(session, locked)
+            else:
+                await repository.asave(session, locked)
+                await repository.areplace_links(
+                    session, assistant_id, tool_ids=tool_ids, flow_ids=flow_ids, knowledge_ids=knowledge_ids
+                )
+            await session.commit()
+            await notify_reference_sync(locked.tenant_id, "assistant", locked.id)
+            return locked
+
     @classmethod
     async def get_assistant(
         cls,
@@ -100,7 +231,7 @@ class AssistantService(BaseService, AssistantUtils):
         tag_id: int | None = None,
         page: int = 1,
         limit: int = 20,
-        action: str = "use",
+        action: str = "visible",
     ) -> (list[AssistantSimpleInfo], int):
         """
         Get list of assistants
@@ -217,7 +348,7 @@ class AssistantService(BaseService, AssistantUtils):
         tag_id: int | None = None,
         cursor: str | None = None,
         page_size: int = 10,
-        action: str = "use",
+        action: str = "visible",
     ) -> "PageInfiniteCursorData":
         """F040/F027 cursor envelope for ``GET /api/v1/assistant``.
 
@@ -297,44 +428,45 @@ class AssistantService(BaseService, AssistantUtils):
     async def get_assistant_info(
         cls, assistant_id: str, login_user: UserPayload, share_link: Union["ShareLink", None] = None
     ) -> AssistantInfo:
-        assistant = await AssistantDao.aget_one_assistant(assistant_id)
-        if not assistant or assistant.is_delete:
-            raise AssistantNotExistsError()
-        # A valid share-token grants view access to any logged-in recipient
-        # who lacks a direct app permission grant. Assistant chat shares
-        # generated by ShareChat.tsx store the conversation id in resource_id
-        # and the actual assistant id under meta_data.flowId; direct
-        # assistant shares store the assistant id in resource_id. Try
-        # meta_data.flowId first, then fall back to resource_id so both
-        # shapes work.
-        has_share_grant = False
-        if share_link is not None:
-            meta_data = share_link.meta_data or {}
-            share_assistant_id = str(meta_data.get("flowId") or share_link.resource_id or "")
-            has_share_grant = share_assistant_id == str(assistant_id)
-        if not has_share_grant and not await check_business_action(
+        # An ORM/share object is not an authorization receipt. Only its secret
+        # is forwarded; the Owner rechecks the real token and source binding.
+        inspected = await AssistantExecutionAdmission.prepare(
             login_user,
-            resource_type="assistant",
-            resource_id=assistant.id,
-            action="visible",
-        ):
-            raise UnAuthorizedError()
-
-        tool_list = []
-        flow_list = []
-        knowledge_list = []
-
-        links = await AssistantLinkDao.get_assistant_link(assistant_id)
-        for one in links:
-            if one.tool_id:
-                tool_list.append(one.tool_id)
-            elif one.knowledge_id:
-                knowledge_list.append(one.knowledge_id)
-            elif one.flow_id:
-                flow_list.append(one.flow_id)
-            else:
-                logger.error(f"not expect link info: {one.model_dump()}")
-        tool_list, flow_list, knowledge_list = cls.get_link_info(tool_list, flow_list, knowledge_list)
+            assistant_id,
+            purpose="inspect",
+            inspect_token=share_link.share_token if share_link is not None else None,
+        )
+        payload = json.loads(inspected.snapshot.payload_json)
+        assistant = Assistant.model_validate(payload["assistant"])
+        links = payload["links"]
+        knowledge_ids = list(dict.fromkeys(link["knowledge_id"] for link in links if link.get("knowledge_id")))
+        facts = {fact.key: fact for fact in inspected.target_states}
+        metadata_ids = {
+            int(fact.key.target_id)
+            for fact in inspected.target_states
+            if fact.key.target_type == TargetType.KNOWLEDGE_SPACE and fact.state in {"valid", "deleting"}
+        }
+        visible_ids = []
+        for row in KnowledgeDao.get_list_by_ids(sorted(metadata_ids)) if metadata_ids else ():
+            if row.type not in {
+                KnowledgeTypeEnum.NORMAL.value,
+                KnowledgeTypeEnum.QA.value,
+                KnowledgeTypeEnum.SPACE.value,
+            }:
+                continue
+            if await check_business_action(
+                login_user,
+                resource_type="knowledge_space" if row.type == KnowledgeTypeEnum.SPACE.value else "knowledge_library",
+                resource_id=row.id,
+                action="visible",
+            ):
+                visible_ids.append(row.id)
+        tool_list, flow_list, knowledge_list = await cls.get_link_info(
+            login_user,
+            [link["tool_id"] for link in links if link.get("tool_id")],
+            [link["flow_id"] for link in links if link.get("flow_id")],
+            visible_ids,
+        )
         assistant.logo = await cls.get_logo_share_link_async(assistant.logo)
         can_share = await check_business_action(
             login_user,
@@ -344,9 +476,21 @@ class AssistantService(BaseService, AssistantUtils):
         )
         return AssistantInfo(
             **assistant.model_dump(),
+            source_invalid_reason=inspected.snapshot.invalid_reason,
             tool_list=tool_list,
             flow_list=flow_list,
             knowledge_list=knowledge_list,
+            knowledge_ids=knowledge_ids,
+            reference_states=[
+                {
+                    "slot_key": ref.slot_key,
+                    "target_type": ref.target.target_type.value,
+                    "target_id": ref.target.target_id,
+                    "state": facts[ref.target].state.value,
+                    "is_valid": facts[ref.target].is_valid,
+                }
+                for ref in inspected.snapshot.references
+            ],
             can_share=can_share,
         )
 
@@ -370,16 +514,31 @@ class AssistantService(BaseService, AssistantUtils):
         logger.info(f"assistant original prompt id: {assistant.id}, desc: {assistant.prompt}")
 
         # Automatically replenish default model configurations
-        assistant_llm = await LLMService.get_assistant_llm()
+        assistant_llm, _, _ = await LLMService.aget_assistant_llm_with_meta()
         if assistant_llm.llm_list:
             for one in assistant_llm.llm_list:
                 if one.default:
+                    await LLMService.get_assistant_llm(slots=(f"llm_list.{one.model_id}.model_id",))
                     assistant.model_name = str(one.model_id)
                     break
 
         # The description is generated afterwards by the config page (description_stream),
         # so a slow or unreachable model neither delays nor fails creation.
-        assistant = AssistantDao.create_assistant(assistant)
+        repository = AssistantRepository()
+        async with get_async_db_session() as session:
+            # The UUID exists before insertion; persist only the actual business row.
+            await repository.ainsert(session, assistant)
+
+            await require_new_models(session, cls._extract_references(assistant, ()))
+            # The permission hook consumes the already verified new-root record;
+            # its durable projection must succeed before SQL is finalized.
+            await cls.create_assistant_hook_async(request, assistant, login_user)
+            await session.commit()
+            await notify_reference_sync(assistant.tenant_id, "assistant", assistant.id)
+
+        # Audit reads through a separate connection, so the new root must be committed first.
+        AuditLogService.create_build_assistant(login_user, get_request_ip(request), assistant.id)
+        cls.get_logo_share_link(assistant.logo)
 
         # RecordTelemetryJournal
         await telemetry_service.log_event(
@@ -391,8 +550,6 @@ class AssistantService(BaseService, AssistantUtils):
             ),
         )
 
-        await cls.create_assistant_hook_async(request, assistant, login_user)
-
         can_share = await check_business_action(
             login_user,
             resource_type="assistant",
@@ -400,17 +557,20 @@ class AssistantService(BaseService, AssistantUtils):
             action="share",
         )
         return AssistantInfo(
-            **assistant.model_dump(), tool_list=[], flow_list=[], knowledge_list=[], can_share=can_share
+            **assistant.model_dump(),
+            tool_list=[],
+            flow_list=[],
+            knowledge_list=[],
+            knowledge_ids=[],
+            reference_states=None,
+            can_share=can_share,
         )
 
     @classmethod
     async def create_assistant_hook_async(
         cls, request: Request, assistant: Assistant, user_payload: UserPayload
     ) -> bool:
-        """
-        Async variant for async FastAPI handlers; avoids sync-to-async bridge usage
-        on the running event loop.
-        """
+        """Initialize permissions from the new root before the caller commits its SQL transaction."""
         record = cls._new_permission_record(assistant)
         adapter = await get_f048_resource_adapter("assistant")
         await adapter.authorize_created(
@@ -418,8 +578,6 @@ class AssistantService(BaseService, AssistantUtils):
             actor=await resolve_permission_actor(user_payload),
         )
 
-        AuditLogService.create_build_assistant(user_payload, get_request_ip(request), assistant.id)
-        cls.get_logo_share_link(assistant.logo)
         return True
 
     # Delete Assistant
@@ -430,29 +588,21 @@ class AssistantService(BaseService, AssistantUtils):
         login_user: UserPayload,
         assistant_id: str,
     ) -> bool:
-        assistant = await AssistantDao.aget_one_assistant(assistant_id)
-        if not assistant:
-            raise AssistantNotExistsError()
+        deletion = []
 
-        await require_business_action(
-            login_user,
-            resource_type="assistant",
-            resource_id=assistant.id,
-            action="delete",
-        )
-        adapter = await get_f048_resource_adapter("assistant")
-        record = await adapter.load_permission_record(
-            resource_type="assistant",
-            resource_id=str(assistant.id),
-        )
-        if record is None:
-            raise AssistantNotExistsError()
-        await adapter.project_delete(
-            record=record,
-            actor=await resolve_permission_actor(login_user),
-        )
+        async def project_delete(_session, assistant):
+            adapter = await get_f048_resource_adapter("assistant")
+            record = await adapter.load_permission_record(resource_type="assistant", resource_id=str(assistant.id))
+            if record is None:
+                raise AssistantNotExistsError()
+            await adapter.project_delete(record=record, actor=await resolve_permission_actor(login_user))
+            deletion.append((adapter, record))
 
-        AssistantDao.delete_assistant(assistant)
+        assistant = await cls._persist_assistant_changes(
+            assistant_id, login_user, action="delete", deleting=True, before_save=project_delete
+        )
+        for adapter, record in deletion:
+            await adapter.cleanup_deleted(record=record, actor=await resolve_permission_actor(login_user))
         telemetry_service.log_event_sync(
             user_id=login_user.user_id, event_type=BaseTelemetryTypeEnum.DELETE_APPLICATION, trace_id=trace_id_var.get()
         )
@@ -476,14 +626,14 @@ class AssistantService(BaseService, AssistantUtils):
     @classmethod
     async def auto_update_stream(cls, assistant_id: str, prompt: str, login_user: UserPayload):
         """Regenerate Assistant Prompts and Tool Selection, Only call the model capability without modifying the database data"""
-        assistant = AssistantDao.get_one_assistant(assistant_id)
+        assistant = await AssistantDao.aget_one_assistant(assistant_id)
         if not assistant:
             raise AssistantNotExistsError()
         await cls.check_update_permission_async(assistant, login_user)
         assistant.prompt = prompt
 
         # Inisialisasillm
-        auto_agent = AssistantAgent(assistant, "", login_user.user_id)
+        auto_agent = AssistantAgent(assistant, "", login_user.user_id, login_user=login_user)
         await auto_agent.init_auto_update_llm()
 
         # Streaming Generation Prompts
@@ -499,17 +649,14 @@ class AssistantService(BaseService, AssistantUtils):
         assistant.prompt = final_prompt
         yield str(StreamData(event="message", data={"type": "end", "message": ""}))
 
-        # Generate opening remarks and opening questions. The model calls below are
-        # synchronous: run them in a thread so they neither block the event loop
-        # (every other request on this worker) nor hold back the "end" event above.
-        guide_info = await asyncio.to_thread(auto_agent.generate_guide, assistant.prompt)
+        guide_info = await auto_agent.generate_guide(assistant.prompt)
         yield str(StreamData(event="message", data={"type": "guide_word", "message": guide_info["opening_lines"]}))
         yield str(StreamData(event="message", data={"type": "end", "message": ""}))
         yield str(StreamData(event="message", data={"type": "guide_question", "message": guide_info["questions"]}))
         yield str(StreamData(event="message", data={"type": "end", "message": ""}))
 
         # Automatic selection of tools and skills
-        tool_info = await asyncio.to_thread(cls.get_auto_tool_info, assistant, auto_agent)
+        tool_info = await cls.get_auto_tool_info(assistant, auto_agent)
         tool_info = [one.model_dump() for one in tool_info]
         yield str(StreamData(event="message", data={"type": "tool_list", "message": tool_info}))
         yield str(StreamData(event="message", data={"type": "end", "message": ""}))
@@ -538,27 +685,20 @@ class AssistantService(BaseService, AssistantUtils):
         cls, request: Request, login_user: UserPayload, req: AssistantUpdateReq
     ) -> AssistantInfo:
         """Update Assistant Information"""
-        assistant = AssistantDao.get_one_assistant(req.id)
-        if not assistant:
-            raise AssistantNotExistsError()
-
-        await cls.check_update_permission_async(assistant, login_user)
-
-        # Update Assistant Data
-        if req.name and req.name != assistant.name:
-            # Check if there are any duplicate names under
-            if cls.judge_name_repeat(req.name, assistant.user_id):
-                raise AssistantNameRepeatError()
-            assistant.name = req.name
-        assistant.desc = req.desc
-        assistant.logo = req.logo if req.logo else assistant.logo
-        assistant.prompt = req.prompt
-        assistant.guide_word = req.guide_word
-        assistant.guide_question = req.guide_question
-        assistant.model_name = req.model_name
-        assistant.temperature = req.temperature
-        assistant.update_time = datetime.now()
-        assistant.max_token = req.max_token
+        changes = {
+            "desc": req.desc,
+            "prompt": req.prompt,
+            "guide_word": req.guide_word,
+            "guide_question": req.guide_question,
+            "model_name": req.model_name,
+            "temperature": req.temperature,
+            "update_time": datetime.now(),
+            "max_token": req.max_token,
+        }
+        if req.name:
+            changes["name"] = req.name
+        if req.logo:
+            changes["logo"] = req.logo
         # F041: persist the 用户知识库权限校验 toggle (None = untouched, keep current value)
         if req.skill_ids is not None:
             new_ids = set(req.skill_ids) - set(assistant.skill_ids or [])
@@ -571,21 +711,34 @@ class AssistantService(BaseService, AssistantUtils):
                     raise SkillNotFoundError()
             assistant.skill_ids = list(dict.fromkeys(req.skill_ids))
         if req.knowledge_auth is not None:
-            assistant.knowledge_auth = req.knowledge_auth
-        AssistantDao.update_assistant(assistant)
+            changes["knowledge_auth"] = req.knowledge_auth
+        # F132: the memory switch takes effect on the next turn (None = untouched)
+        if req.memory_enabled is not None:
+            changes["memory_enabled"] = req.memory_enabled
+        assistant = await cls._persist_assistant_changes(
+            req.id,
+            login_user,
+            changes=changes,
+            tool_ids=req.tool_list,
+            flow_ids=req.flow_list,
+            knowledge_ids=req.knowledge_list,
+        )
         await telemetry_service.log_event(
             user_id=login_user.user_id, event_type=BaseTelemetryTypeEnum.EDIT_APPLICATION, trace_id=trace_id_var.get()
         )
 
-        # Update assistant association information
-        if req.tool_list is not None:
-            AssistantLinkDao.update_assistant_tool(assistant.id, tool_list=req.tool_list)
-        if req.flow_list is not None:
-            AssistantLinkDao.update_assistant_flow(assistant.id, flow_list=req.flow_list)
-        if req.knowledge_list is not None:
-            # Using Configuredflow Perform skill replenishment
-            AssistantLinkDao.update_assistant_knowledge(assistant.id, knowledge_list=req.knowledge_list, flow_id="")
-        tool_list, flow_list, knowledge_list = cls.get_link_info(req.tool_list, req.flow_list, req.knowledge_list)
+        tool_list, flow_list, knowledge_list = await cls.get_link_info(
+            login_user, req.tool_list, req.flow_list, req.knowledge_list
+        )
+        if req.knowledge_list is None:
+            # None means this write retained its selections. Reading their
+            # IDs does not re-run admission or turn an accepted save into a
+            # reference-coverage failure.
+            async with get_async_db_session() as response_session:
+                links = await AssistantRepository().alist_links(response_session, assistant.id)
+            knowledge_ids = list(dict.fromkeys(link.knowledge_id for link in links if link.knowledge_id))
+        else:
+            knowledge_ids = list(dict.fromkeys(req.knowledge_list))
         cls.update_assistant_hook(request, login_user, assistant)
         can_share = await check_business_action(
             login_user,
@@ -598,6 +751,8 @@ class AssistantService(BaseService, AssistantUtils):
             tool_list=tool_list,
             flow_list=flow_list,
             knowledge_list=knowledge_list,
+            knowledge_ids=knowledge_ids,
+            reference_states=None,
             can_share=can_share,
         )
 
@@ -616,8 +771,9 @@ class AssistantService(BaseService, AssistantUtils):
     @classmethod
     async def update_status(cls, request: Request, login_user: UserPayload, assistant_id: str, status: int) -> bool:
         """Update Assistant Status"""
-        assistant = AssistantDao.get_one_assistant(assistant_id)
-        if not assistant:
+        async with get_async_db_session() as session:
+            assistant = await AssistantRepository().aget(session, assistant_id)
+        if not assistant or assistant.is_delete:
             raise AssistantNotExistsError()
         required_action = "publish" if status == AssistantStatus.ONLINE.value else "unpublish"
         await require_business_action(
@@ -626,25 +782,43 @@ class AssistantService(BaseService, AssistantUtils):
             resource_id=assistant.id,
             action=required_action,
         )
-        # Equal status without modification
-        if assistant.status == status:
+        online = status == AssistantStatus.ONLINE.value
+        # A repeated stop changes no configuration and does not require its
+        # deleted targets to become executable again. ONLINE must revalidate.
+        if assistant.status == status and not online:
             return True
 
         # Try to initializeagent, go online if initialization is successful, otherwise not go online
-        if status == AssistantStatus.ONLINE.value:
-            tmp_agent = AssistantAgent(assistant, "", login_user.user_id)
+        initialized = False
+
+        async def initialize(session, row):
+            nonlocal initialized
+            tmp_agent = AssistantAgent(row, "", login_user.user_id, login_user=login_user, reference_session=session)
             try:
                 await tmp_agent.init_assistant()
+                initialized = True
             except AssistantNativeToolsUnsupportedError:
                 raise
             except KnowledgeEmbeddingUnavailableError as e:
                 logger.exception("online agent knowledge embedding init failed")
                 raise AssistantKnowledgeEmbeddingUnavailableError(**e.kwargs) from e
+            except KnowledgeUnificationError:
+                raise
             except Exception as e:
                 logger.exception("online agent init failed")
                 raise AssistantInitError(exception=e, msg=f"Assistant onboarding failed: {e}") from e
-        assistant.status = status
-        AssistantDao.update_assistant(assistant)
+
+        assistant = await cls._persist_assistant_changes(
+            assistant_id,
+            login_user,
+            changes={"status": status},
+            action=required_action,
+            require_valid=online,
+            skip_unchanged_status=status if online else None,
+            before_save=initialize if online else None,
+        )
+        if online and not initialized:
+            return True
         await telemetry_service.log_event(
             user_id=login_user.user_id, event_type=BaseTelemetryTypeEnum.EDIT_APPLICATION, trace_id=trace_id_var.get()
         )
@@ -654,14 +828,7 @@ class AssistantService(BaseService, AssistantUtils):
     @classmethod
     async def update_prompt(cls, assistant_id: str, prompt: str, user_payload: UserPayload) -> bool:
         """Update assistant prompts"""
-        assistant = AssistantDao.get_one_assistant(assistant_id)
-        if not assistant:
-            raise AssistantNotExistsError()
-
-        await cls.check_update_permission_async(assistant, user_payload)
-
-        assistant.prompt = prompt
-        AssistantDao.update_assistant(assistant)
+        await cls._persist_assistant_changes(assistant_id, user_payload, changes={"prompt": prompt})
         await telemetry_service.log_event(
             user_id=user_payload.user_id, event_type=BaseTelemetryTypeEnum.EDIT_APPLICATION, trace_id=trace_id_var.get()
         )
@@ -670,25 +837,13 @@ class AssistantService(BaseService, AssistantUtils):
     @classmethod
     async def update_flow_list(cls, assistant_id: str, flow_list: list[str], user_payload: UserPayload) -> bool:
         """Update Assistant Skills List"""
-        assistant = AssistantDao.get_one_assistant(assistant_id)
-        if not assistant:
-            raise AssistantNotExistsError()
-
-        await cls.check_update_permission_async(assistant, user_payload)
-
-        AssistantLinkDao.update_assistant_flow(assistant_id, flow_list=flow_list)
+        await cls._persist_assistant_changes(assistant_id, user_payload, flow_ids=flow_list)
         return True
 
     @classmethod
     async def update_tool_list(cls, assistant_id: str, tool_list: list[int], user_payload: UserPayload) -> bool:
         """Update Assistant Tool List"""
-        assistant = AssistantDao.get_one_assistant(assistant_id)
-        if not assistant:
-            raise AssistantNotExistsError()
-
-        await cls.check_update_permission_async(assistant, user_payload)
-
-        AssistantLinkDao.update_assistant_tool(assistant_id, tool_list=tool_list)
+        await cls._persist_assistant_changes(assistant_id, user_payload, tool_ids=tool_list)
         return True
 
     @classmethod
@@ -722,14 +877,17 @@ class AssistantService(BaseService, AssistantUtils):
         )
 
     @classmethod
-    def get_link_info(
+    async def get_link_info(
         cls,
+        login_user: UserPayload,
         tool_list: list[int],
         flow_list: list[str],
         knowledge_list: list[int] | None = None,
     ):
         tool_list = GptsToolsDao.get_list_by_ids(tool_list) if tool_list else []
-        flow_list = FlowDao.get_flow_by_ids(flow_list) if flow_list else []
+        from bisheng.assistant.domain.services.assistant_boundary_service import AssistantBoundaryService
+
+        flow_list = await AssistantBoundaryService.flow_views(login_user, flow_list)
         knowledge_list = KnowledgeDao.get_list_by_ids(knowledge_list) if knowledge_list else []
         return tool_list, flow_list, knowledge_list
 
@@ -764,7 +922,7 @@ class AssistantService(BaseService, AssistantUtils):
         if assistant.desc or not assistant.prompt:
             return
 
-        auto_agent = AssistantAgent(assistant, "", login_user.user_id)
+        auto_agent = AssistantAgent(assistant, "", login_user.user_id, login_user=login_user)
         await auto_agent.init_auto_update_llm()
 
         desc = ""
@@ -777,21 +935,23 @@ class AssistantService(BaseService, AssistantUtils):
         desc = desc.strip()
         if not desc:
             return
-        current = await AssistantDao.aget_one_assistant(assistant_id)
         # A save while streaming stores a prefix of this text, which is completed here;
         # any other value is the owner's own description and is left alone.
-        if current and desc.startswith((current.desc or "").strip()):
-            current.desc = desc
-            AssistantDao.update_assistant(current)
+        await cls._persist_assistant_changes(
+            assistant_id,
+            login_user,
+            changes={"desc": desc},
+            condition=lambda current: desc.startswith((current.desc or "").strip()),
+        )
 
     @classmethod
-    def get_auto_tool_info(cls, assistant: Assistant, auto_agent: AssistantAgent) -> list[GptsTools]:
+    async def get_auto_tool_info(cls, assistant: Assistant, auto_agent: AssistantAgent) -> list[GptsTools]:
         # Pagination Auto-Select Tool
         res = []
         page = 1
         page_num = 50
         while True:
-            all_tool = GptsToolsDao.get_list_by_user(assistant.user_id, page, page_num)
+            all_tool = await SavedToolRepository.list_for_assistant(assistant.user_id, page, page_num)
             if len(all_tool) == 0:
                 break
             logger.info(f"auto select tools: page: {page}, number: {len(all_tool)}")
@@ -806,7 +966,7 @@ class AssistantService(BaseService, AssistantUtils):
                     }
                 )
             tool_info = []
-            tool_list = auto_agent.choose_tools(tool_list, assistant.prompt)
+            tool_list = await auto_agent.choose_tools(tool_list, assistant.prompt)
             for one in tool_list:
                 if all_tool_dict.get(one):
                     tool_info.append(all_tool_dict[one])
@@ -866,9 +1026,18 @@ class AssistantService(BaseService, AssistantUtils):
                 }
             )
 
-        flow_list = await asyncio.to_thread(auto_agent.choose_tools, flow_list, assistant.prompt)
+        flow_list = await auto_agent.choose_tools(flow_list, assistant.prompt)
         flow_info = []
         for one in flow_list:
             if flow_dict.get(one):
-                flow_info.append(flow_dict[one])
+                from bisheng.database.models.flow import FlowRead
+
+                source = flow_dict[one]
+                # Suggestion/SSE consumers need identity and display metadata,
+                # never the executable graph or inline credentials.
+                flow_info.append(
+                    FlowRead.model_validate(
+                        source.model_dump(include={"id", "name", "description", "logo", "status", "flow_type"})
+                    )
+                )
         return flow_info

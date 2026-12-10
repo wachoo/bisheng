@@ -1,4 +1,3 @@
-import re
 from base64 import b64decode
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -7,12 +6,15 @@ from urllib.parse import unquote, urlsplit
 import rsa
 from fastapi import Depends, HTTPException, Request, UploadFile
 from loguru import logger
+from minio.error import MinioException
+from urllib3.exceptions import HTTPError
 
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum
+from bisheng.common.errcode.storage import BrowserObjectBucketError
 from bisheng.common.errcode.user import (
+    AmbiguousAccountError,
     CaptchaError,
     UserForbiddenError,
-    UserNameTooLongError,
     UserNoRoleForLoginError,
     UserNoWebMenuForLoginError,
     UserPasswordExpireError,
@@ -25,6 +27,7 @@ from bisheng.common.schemas.telemetry.event_data_schema import UserLoginEventDat
 from bisheng.common.services import telemetry_service
 from bisheng.common.services.config_service import settings
 from bisheng.core.cache.redis_manager import get_redis_client, get_redis_client_sync
+from bisheng.core.context.base import ContextError
 from bisheng.core.context.tenant import (
     DEFAULT_TENANT_ID,
     bypass_tenant_filter,
@@ -33,13 +36,13 @@ from bisheng.core.context.tenant import (
 )
 from bisheng.core.database import get_async_db_session
 from bisheng.core.logger import trace_id_var
+from bisheng.core.storage.browser_object_path import parse_browser_object_reference
 from bisheng.core.storage.minio.minio_manager import get_minio_storage, get_minio_storage_sync
 from bisheng.database.constants import AdminRole, DefaultRole
 from bisheng.database.models.department import DepartmentDao
 from bisheng.database.models.user_group import UserGroupDao
 from bisheng.permission.domain.services.legacy_rbac_sync_service import LegacyRBACSyncService
 from bisheng.user.domain.models.user import User, UserCreate, UserDao, UserLogin, UserRead
-from bisheng.user.domain.models.user_role import UserRoleDao
 from bisheng.utils import generate_uuid, get_request_ip, md5_hash
 from bisheng.utils.constants import RSA_KEY
 
@@ -60,10 +63,6 @@ ALLOWED_AVATAR_TYPES = {
 MAX_AVATAR_SIZE = 10 * 1024 * 1024  # 10MB
 AVATAR_OBJECT_PREFIX = "avatar/"
 
-# Password strength rule, kept in sync with the frontend PWD_RULE:
-# at least 8 chars, with a lowercase, an uppercase, a digit and a symbol.
-PASSWORD_STRENGTH_PATTERN = re.compile(r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{8,128}$")
-
 
 class UserService:
     @classmethod
@@ -76,15 +75,20 @@ class UserService:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @staticmethod
+    def management_department_hints(user_ids):
+        from bisheng.user.domain.repositories.management_search_repository import ManagementSearchRepository
+
+        return ManagementSearchRepository.department_hints(user_ids)
+
+    @staticmethod
     def _dsh_enabled() -> bool:
-        configuration = getattr(settings, "dsh", {})
-        return configuration.get("enabled") is True if isinstance(configuration, dict) else bool(configuration.enabled)
+        return True
 
     @classmethod
-    def _persist_profile_in_session(cls, session, changed: User) -> User:
+    def _persist_profile_in_session(cls, session, changed: User, *, from_sync: bool = False) -> User:
         from bisheng.user.domain.repositories.dsh_profile import UserDshProfileRepository
 
-        user, profile_changed = UserDshProfileRepository.apply_detached_changes(session, changed)
+        user, profile_changed = UserDshProfileRepository.apply_detached_changes(session, changed, from_sync=from_sync)
         if cls._dsh_enabled() and profile_changed:
             cls._record_profile_in_session(session, user)
         return UserDshProfileRepository.detach(session, user)
@@ -97,17 +101,19 @@ class UserService:
         return snapshot
 
     @classmethod
-    def persist_profile_update(cls, changed: User, *, session_scope=None) -> User:
+    def persist_profile_update(cls, changed: User, *, session_scope=None, from_sync: bool = False) -> User:
         """Persist user changes and local profile version in the same transaction."""
         from bisheng.user.domain.repositories.dsh_profile import UserDshProfileRepository
 
         with (session_scope or UserDshProfileRepository.transaction)() as session:
-            return cls._persist_profile_in_session(session, changed)
+            return cls._persist_profile_in_session(session, changed, from_sync=from_sync)
 
     @classmethod
-    async def apersist_profile_update(cls, changed: User) -> User:
+    async def apersist_profile_update(cls, changed: User, *, from_sync: bool = False) -> User:
         async with get_async_db_session() as session:
-            user = await session.run_sync(lambda sync: cls._persist_profile_in_session(sync, changed))
+            user = await session.run_sync(
+                lambda sync: cls._persist_profile_in_session(sync, changed, from_sync=from_sync)
+            )
             await session.commit()
             return user
 
@@ -154,22 +160,12 @@ class UserService:
 
     @classmethod
     async def ainvalidate_jwt_after_account_disabled(cls, user_id: int) -> None:
-        """Invalidate issued JWTs through token_version and clear cached administrator scope."""
+        """Invalidate issued JWTs and revoke credentials after account disablement."""
         try:
             await UserDao.aincrement_token_version(user_id)
         except Exception as exc:
             logger.warning(
                 "aincrement_token_version failed after account disabled user_id=%s: %s",
-                user_id,
-                exc,
-            )
-        try:
-            from bisheng.admin.domain.services.tenant_scope import TenantScopeService
-
-            await TenantScopeService.clear_on_token_version_bump(user_id)
-        except Exception as exc:
-            logger.debug(
-                "clear_on_token_version_bump failed after account disabled user_id=%s: %s",
                 user_id,
                 exc,
             )
@@ -200,10 +196,13 @@ class UserService:
 
         avatar = avatar.strip()
         path = urlsplit(avatar).path if "://" in avatar or avatar.startswith("/") else avatar.split("?", 1)[0]
-        path = unquote(path).lstrip("/")
-
-        if bucket and path.startswith(f"{bucket}/"):
-            path = path[len(bucket) + 1 :]
+        reference = parse_browser_object_reference(f"/{path.lstrip('/')}", bucket or "", "")
+        if reference:
+            path = unquote(reference[1])
+        else:
+            path = unquote(path).lstrip("/")
+            if bucket and path.startswith(f"{bucket}/"):
+                path = path[len(bucket) + 1 :]
 
         if path.startswith(AVATAR_OBJECT_PREFIX):
             return path
@@ -232,10 +231,22 @@ class UserService:
         return await minio_client.get_share_link(object_name)
 
     @classmethod
+    async def get_display_avatar_url(cls, user_id: int | None, avatar: str | None) -> str | None:
+        avatar = (avatar or "").strip()
+        if not avatar:
+            return None
+        try:
+            return await cls.get_avatar_share_link(avatar)
+        except (BrowserObjectBucketError, ContextError, MinioException, HTTPError, OSError, ValueError) as error:
+            # Avatar storage can fail independently of the verified profile or roster.
+            logger.warning("Avatar link unavailable for user {} ({})", user_id, type(error).__name__)
+            return None
+
+    @classmethod
     async def build_user_read(cls, user: User, **kwargs) -> UserRead:
         user_data = user.model_dump()
         user_data.update(kwargs)
-        user_data["avatar"] = await cls.get_avatar_share_link(user_data.get("avatar"))
+        user_data["avatar"] = await cls.get_display_avatar_url(user.user_id, user_data.get("avatar"))
         return UserRead(**user_data)
 
     @classmethod
@@ -260,9 +271,9 @@ class UserService:
 
     @classmethod
     def password_meets_policy(cls, plain: str) -> bool:
-        """Same rule as the frontend: >=8 chars with lowercase, uppercase,
-        digit and symbol."""
-        return bool(PASSWORD_STRENGTH_PATTERN.match(plain or ""))
+        from bisheng.user.domain.rules.identity import password_meets_policy
+
+        return password_meets_policy(plain)
 
     @classmethod
     def validate_password_strength(cls, plain: str) -> None:
@@ -282,7 +293,7 @@ class UserService:
         return md5_hash(plain)
 
     @classmethod
-    def create_user(cls, request: Request, login_user: LoginUser, req_data: "CreateUserReq"):
+    async def create_user(cls, request: Request, login_user: LoginUser, req_data: "CreateUserReq"):
         """
         Create User
         """
@@ -290,10 +301,7 @@ class UserService:
             user_name=req_data.user_name,
             password=cls.decrypt_md5_password_strict(req_data.password),
             source="local",
-            # Default external_id to user_name so password login (which queries
-            # external_id only since 94323e3ec) works out of the box. SSO-synced
-            # users set their own external_id via org_sync, not through here.
-            external_id=req_data.user_name,
+            external_id=req_data.external_id if req_data.external_id is not None else req_data.user_name,
         )
         group_ids = []
         role_ids = []
@@ -304,12 +312,92 @@ class UserService:
         role_ids = list(dict.fromkeys(role_ids))
         if not role_ids:
             role_ids = [DefaultRole]
-        user = UserDao.add_user_with_groups_and_roles(user, group_ids, role_ids)
+        from bisheng.common.errcode.role import RolePermissionDeniedError
+        from bisheng.common.request_scope import get_admitted_request_scope
+        from bisheng.core.context.tenant import strict_tenant_filter, tenant_execution_scope
+        from bisheng.department.application.business_scope import department_policy_facts
+        from bisheng.department.application.directory import initialize_account_at_mount, management_directory_facts
+        from bisheng.role.application.effective_roles import validate_policy_role_ids
+        from bisheng.tenant.domain.services.user_tenant_sync_service import UserTenantSyncService
+        from bisheng.user.application.policy_bindings import grant_policy_bindings
+
+        admitted = get_admitted_request_scope()
+        target = admitted.tenant_id if admitted is not None and admitted.kind == "tenant" else 1
+        directory = await management_directory_facts(target) if target != 1 else None
+        facts = await department_policy_facts(directory.root_id) if directory else None
+        await validate_policy_role_ids(target, role_ids, facts.ancestor_ids if facts else ())
+        if group_ids:
+            from bisheng.database.models.group import GroupDao
+
+            groups = GroupDao.get_group_by_ids(group_ids)
+            if {row.id for row in groups} != set(group_ids) or any(row.tenant_id != target for row in groups):
+                raise RolePermissionDeniedError()
+        from bisheng.user.domain.services.account_identity_service import AccountIdentityService
+
+        user = AccountIdentityService.create_local(user, group_ids=group_ids, role_ids=[])
+        if directory is not None:
+            home = await initialize_account_at_mount(user, directory, login_user)
+            if home.id != target:
+                raise RolePermissionDeniedError()
+        else:
+            # Preserve legacy unassigned Root accounts; a child view uses its proven mount above.
+            with tenant_execution_scope(1), strict_tenant_filter():
+                home = await UserTenantSyncService.sync_user(user.user_id)
+        await grant_policy_bindings(user.user_id, home.id, role_ids, operator_id=login_user.user_id)
+        from bisheng.api.services.audit_log import AuditLogService
+        from bisheng.utils import get_request_ip
+
+        AuditLogService.record(
+            operator_id=login_user.user_id,
+            operator_name=login_user.user_name,
+            system_id="system",
+            event_type="create_local_user",
+            object_type="user_conf",
+            object_id=str(user.user_id),
+            object_name=user.user_name,
+            ip_address=get_request_ip(request),
+            note="来源=系统管理；结果=成功",
+        )
         return user
 
     @staticmethod
     def get_error_password_key(user_id: int) -> str:
         return USER_PASSWORD_ERROR.format(int(user_id))
+
+    @classmethod
+    def _audit_login_failure(
+        cls, request, *, account: str, reason: str, user_id: int = 0, source: str = "密码登录"
+    ) -> None:
+        from bisheng.api.services.audit_log import AuditLogService
+        from bisheng.utils import get_request_ip
+
+        AuditLogService.record(
+            operator_id=user_id,
+            operator_name=account if user_id else "system",
+            system_id="system",
+            event_type="user_login",
+            object_type="none",
+            object_name=account,
+            ip_address=get_request_ip(request),
+            note=f"结果=失败；原因={reason}；来源={source}",
+        )
+
+    @classmethod
+    def _audit_auto_forbid(cls, request, db_user) -> None:
+        from bisheng.api.services.audit_log import AuditLogService
+        from bisheng.utils import get_request_ip
+
+        AuditLogService.record(
+            operator_id=0,
+            operator_name="system",
+            system_id="system",
+            event_type="forbid_user",
+            object_type="user_conf",
+            object_id=str(db_user.user_id),
+            object_name=db_user.user_name,
+            ip_address=get_request_ip(request),
+            note="触发=系统；原因=连续密码错误；结果=成功",
+        )
 
     @classmethod
     async def clear_error_password_key(cls, user_id: int):
@@ -369,19 +457,20 @@ class UserService:
             if not user.captcha_key or not await verify_captcha(user.captcha, user.captcha_key):
                 raise CaptchaError()
 
-        db_user = User.model_validate(user)
+        from bisheng.user.domain.rules.identity import validate_account, validate_nickname
+        from bisheng.user.domain.services.account_identity_service import AccountIdentityService
+
+        # Anonymous registration cannot attest an identity-provider source or a BIAM login phone.
+        db_user = User.model_validate(user, update={"phone_number": None, "source": "local"})
         person_id = (db_user.external_id or "").strip()
         if not person_id:
             raise UserValidateError(msg="Person ID is required")
-        existing_pid = await UserDao.aget_by_external_id(person_id)
-        if existing_pid:
-            raise UserValidateError(msg="Person ID already exists")
         db_user.external_id = person_id
-
-        # Names may repeat; external_id and user_id identify the person.
-        if len(db_user.user_name) > 30:
-            raise UserNameTooLongError()
+        validate_account(db_user.external_id)
+        validate_nickname(db_user.user_name)
+        # Validate the stored hash, not the RSA ciphertext (344 characters).
         db_user.password = cls.decrypt_md5_password_strict(user.password)
+        db_user.source, db_user.delete, db_user.disable_source = "local", 0, None
         # Under JudgmentadminDoes the user exist
         assigned_tenant_id = await cls._resolve_registration_tenant_id()
 
@@ -389,27 +478,35 @@ class UserService:
         if settings.multi_tenant.enabled:
             tenant_token = set_current_tenant_id(int(assigned_tenant_id))
         try:
-            admin = await UserDao.aget_user(1)
-            if admin:
-                db_user = await UserDao.add_user_and_default_role(db_user)
-                await LegacyRBACSyncService.sync_user_auth_created(
-                    db_user.user_id,
-                    [DefaultRole],
-                )
-            else:
-                db_user.user_id = 1
-                db_user = await UserDao.add_user_and_admin_role(db_user)
-                await LegacyRBACSyncService.sync_user_auth_created(
-                    db_user.user_id,
-                    [AdminRole],
-                )
+            db_user = await AccountIdentityService.acreate_local(db_user, bootstrap=True)
+            await LegacyRBACSyncService.sync_user_auth_created(
+                db_user.user_id,
+                [AdminRole if db_user.user_id == 1 else DefaultRole],
+            )
 
             await cls._ensure_user_default_tenant_association(
                 db_user.user_id,
                 tenant_id=assigned_tenant_id,
             )
             await cls._ensure_user_guest_department_membership(db_user.user_id)
+            if settings.multi_tenant.enabled:
+                from bisheng.tenant.domain.services.user_tenant_sync_service import UserTenantSyncService
+
+                await UserTenantSyncService.sync_user(db_user.user_id)
             await cls.areconcile_first_user_dashboard_permissions(db_user.user_id)
+            from bisheng.api.services.audit_log import AuditLogService
+
+            # Inside the tenant scope so the row lands in the new user's tenant.
+            AuditLogService.record(
+                operator_id=db_user.user_id,
+                operator_name=db_user.user_name,
+                system_id="system",
+                event_type="register_user",
+                object_type="user_conf",
+                object_id=str(db_user.user_id),
+                object_name=db_user.user_name,
+                note="来源=自助注册；结果=成功",
+            )
             return db_user
         finally:
             if tenant_token is not None:
@@ -516,17 +613,17 @@ class UserService:
         of ``user`` (F053 design K15 / K17), so no login path can ever hand one
         in as ``db_user``.
         """
-        # Pre-tenant-context check: any role/dept/group access across all tenants
-        # qualifies for login. Without bypass, every DAO below trips
-        # NoTenantContextError because do_orm_execute can't infer a tenant for
-        # tenant-aware tables (userrole/department/usergroup/roleaccess).
+        # Before middleware establishes tenant context, verify the real home
+        # policy and independent administration. Bypass permits fact reads;
+        # it does not make foreign ordinary bindings effective.
         with bypass_tenant_filter():
-            if role_ids is None:
-                roles = await UserRoleDao.aget_user_roles(db_user.user_id)
-                resolved_role_ids = [role.role_id for role in roles]
-            else:
-                resolved_role_ids = list(role_ids)
+            from bisheng.role.application.effective_roles import load_effective_roles
+
+            policy = await load_effective_roles(db_user.user_id)
+            resolved_role_ids = ([AdminRole] if policy.is_identity_admin else []) + list(policy.role_ids)
             if AdminRole in resolved_role_ids:
+                return None
+            if await LoginUser.is_home_tenant_admin(db_user.user_id, policy=policy):
                 return None
             if is_department_admin is None:
                 is_department_admin = bool(await DepartmentDao.aget_user_admin_departments(db_user.user_id))
@@ -550,55 +647,49 @@ class UserService:
             return None
 
     @classmethod
-    async def user_login(cls, request: Request, user: UserLogin, auth_jwt: AuthJwt = Depends()):
-        from bisheng.api.services.audit_log import AuditLogService
+    async def authenticate_password(cls, request: Request, user: UserLogin):
+        """Validate password identity and Home policy without issuing credentials."""
 
         if await settings.aget_from_db("use_captcha"):
             if not user.captcha_key or not await verify_captcha(user.captcha, user.captcha_key):
+                cls._audit_login_failure(request, account=user.user_name, reason="验证码错误")
                 raise CaptchaError()
 
-        # Accept names or external_id; check each matching account when names repeat.
-        candidates = await UserDao.aget_login_candidates_by_account(user.user_name)
-        if not candidates:
-            # Disabled users are excluded from candidates; report the disabled account separately.
-            if await UserDao.aexists_disabled_login_account(user.user_name):
-                return UserForbiddenError.return_resp()
-            return UserValidateError.return_resp()
+        from bisheng.user.domain.services.account_identity_service import AccountIdentityService
 
+        try:
+            db_user = await AccountIdentityService.aresolve_login(user.user_name)
+        except UserForbiddenError:
+            cls._audit_login_failure(request, account=user.user_name, reason="账号已停用")
+            return UserForbiddenError.return_resp()
+        except AmbiguousAccountError:
+            cls._audit_login_failure(request, account=user.user_name, reason="账号匹配多个用户")
+            raise
+        if db_user is None:
+            cls._audit_login_failure(request, account=user.user_name, reason="账号不存在")
+            return UserValidateError.return_resp()
         password = cls.decrypt_md5_password(user.password)
-        db_user = None
-        for c in candidates:
-            if c.delete == 1:
-                continue
-            try:
-                await cls.judge_user_password(c, password)
-                db_user = c
-                break
-            except UserPasswordExpireError:
-                raise
-            except UserPasswordMaxTryError:
-                raise
-            except UserValidateError:
-                # Try the next account with the same name when the password does not match.
-                continue
-        if not db_user:
+        try:
+            await cls.judge_user_password(db_user, password)
+        except UserPasswordExpireError:
+            cls._audit_login_failure(request, account=db_user.user_name, reason="密码已过期", user_id=db_user.user_id)
+            raise
+        except UserPasswordMaxTryError:
+            cls._audit_login_failure(request, account=db_user.user_name, reason="连续密码错误", user_id=db_user.user_id)
+            cls._audit_auto_forbid(request, db_user)
+            raise
+        except UserValidateError:
+            cls._audit_login_failure(request, account=db_user.user_name, reason="密码错误", user_id=db_user.user_id)
             return UserValidateError.return_resp()
 
         await cls.clear_error_password_key(db_user.user_id)
+        return await cls.complete_verified_login(request, db_user, method="password")
 
-        with bypass_tenant_filter():
-            login_user_roles = await UserRoleDao.aget_user_roles(db_user.user_id)
-            login_role_ids = [role.role_id for role in login_user_roles]
-            login_is_department_admin = False
-            if AdminRole not in login_role_ids:
-                login_is_department_admin = bool(await DepartmentDao.aget_user_admin_departments(db_user.user_id))
-            no_role_resp = await cls._reject_login_if_user_has_no_usable_access(
-                db_user,
-                role_ids=login_role_ids,
-                is_department_admin=login_is_department_admin,
-            )
-        if no_role_resp is not None:
-            return no_role_resp
+    @classmethod
+    async def complete_verified_login(
+        cls, request: Request, db_user: User, *, method: str, require_current_tenant: bool = False
+    ) -> UnifiedResponseModel:
+        """Apply platform access checks and issue the session for an authenticated local account."""
 
         # Multi-tenant login flow
         tenant_id = None
@@ -635,10 +726,19 @@ class UserService:
                             mount_dept.mounted_tenant_id,
                         )
                         if mount_tenant is not None and mount_tenant.status == "disabled":
+                            cls._audit_login_failure(
+                                request, account=db_user.user_name, reason="租户已禁用", user_id=db_user.user_id
+                            )
                             raise TenantDisabledError()
 
             user_tenants = await UserTenantDao.aget_user_tenants_with_details(db_user.user_id)
             active_tenants = [t for t in user_tenants if t.get("status") == "active"]
+            if require_current_tenant:
+                # The legacy list may include historical memberships (is_active is NULL).
+                current = await UserTenantDao.aget_active_user_tenant(db_user.user_id)
+                active_tenants = [t for t in active_tenants if current and t["tenant_id"] == current.tenant_id]
+                if not active_tenants:
+                    raise NoTenantsAvailableError()
 
             if len(active_tenants) == 0:
                 # Attach legacy users without membership to the configured default tenant when available.
@@ -656,6 +756,9 @@ class UserService:
                     user_tenants = await UserTenantDao.aget_user_tenants_with_details(db_user.user_id)
                     active_tenants = [t for t in user_tenants if t.get("status") == "active"]
                 if len(active_tenants) == 0:
+                    cls._audit_login_failure(
+                        request, account=db_user.user_name, reason="没有可用租户", user_id=db_user.user_id
+                    )
                     raise NoTenantsAvailableError()
             elif len(active_tenants) == 1:
                 tenant_id = active_tenants[0]["tenant_id"]
@@ -669,9 +772,8 @@ class UserService:
         # v2.5.1 F012: resolve canonical leaf tenant + bump token_version.
         # sync_user is a no-op when the resolved leaf already matches the
         # active user_tenant row; otherwise it swaps the row, writes the
-        # audit log and rewrites FGA tuples. Fail-open: if the service
-        # errors (unusual — typically config missing) we fall back to the
-        # tenant_id computed above so the user can still log in.
+        # audit log and rewrites FGA tuples. A failure cannot authorize a
+        # guessed legacy home before the current policy is verified.
         try:
             from bisheng.tenant.domain.constants import UserTenantSyncTrigger
             from bisheng.tenant.domain.services.user_tenant_sync_service import (
@@ -687,11 +789,28 @@ class UserService:
             if leaf is not None and getattr(leaf, "id", None):
                 tenant_id = leaf.id
         except Exception as exc:
-            logger.warning(
-                "F012 login-time tenant sync failed for user %d: %s — falling back to legacy tenant resolution",
-                db_user.user_id,
-                exc,
-            )
+            from bisheng.common.errcode.base import BaseErrorCode
+            from bisheng.common.errcode.role import RolePolicyUnavailableError
+
+            if isinstance(exc, BaseErrorCode):
+                raise
+            logger.exception("Login tenant synchronization failed for user={}", db_user.user_id)
+            raise RolePolicyUnavailableError() from exc
+
+        from bisheng.role.application.effective_roles import load_effective_roles
+
+        policy = await load_effective_roles(db_user.user_id, expected_home_tenant_id=tenant_id)
+        login_role_ids = ([AdminRole] if policy.is_identity_admin else []) + list(policy.role_ids)
+        with bypass_tenant_filter():
+            login_is_department_admin = False
+            if not policy.is_identity_admin:
+                login_is_department_admin = bool(await DepartmentDao.aget_user_admin_departments(db_user.user_id))
+        no_role_resp = await cls._reject_login_if_user_has_no_usable_access(
+            db_user, role_ids=login_role_ids, is_department_admin=login_is_department_admin
+        )
+        if no_role_resp is not None:
+            cls._audit_login_failure(request, account=db_user.user_name, reason="没有可用权限", user_id=db_user.user_id)
+            return no_role_resp
 
         # Block login when the resolved leaf tenant is disabled/archived.
         # Without this gate the JWT is issued and the very next request gets
@@ -705,12 +824,18 @@ class UserService:
             with bypass_tenant_filter():
                 tenant_obj = await TenantDao.aget_by_id(tenant_id)
             if not tenant_obj or tenant_obj.status != "active":
+                cls._audit_login_failure(
+                    request, account=db_user.user_name, reason="租户已禁用", user_id=db_user.user_id
+                )
                 raise TenantDisabledError()
             try:
                 from bisheng.tenant.domain.services.tenant_service import DISABLED_TENANT_KEY
 
                 redis_client = await get_redis_client()
                 if await redis_client.aget(DISABLED_TENANT_KEY.format(tenant_id)):
+                    cls._audit_login_failure(
+                        request, account=db_user.user_name, reason="租户已禁用", user_id=db_user.user_id
+                    )
                     raise TenantDisabledError()
             except TenantDisabledError:
                 raise
@@ -721,13 +846,69 @@ class UserService:
                     exc,
                 )
 
-        # Fetch fresh token_version (sync_user may have just bumped it) and
-        # embed in the JWT payload so the middleware can reject stale tokens.
-        fresh_token_version = 0
-        try:
-            fresh_token_version = await UserDao.aget_token_version(db_user.user_id)
-        except Exception as exc:
-            logger.debug("aget_token_version failed for %d: %s", db_user.user_id, exc)
+        from bisheng.user.domain.schemas.password_identity import PasswordLoginIdentity
+
+        fresh_token_version = await UserDao.aget_token_version(db_user.user_id)
+        return PasswordLoginIdentity(
+            user=db_user,
+            tenant_id=tenant_id or DEFAULT_TENANT_ID,
+            role_ids=tuple(login_role_ids),
+            is_department_admin=login_is_department_admin,
+            token_version=fresh_token_version,
+            requires_tenant_selection=requires_tenant_selection,
+            tenants_list=tenants_list,
+        )
+
+    @classmethod
+    async def complete_password_login(cls, request, identity):
+        from bisheng.api.services.audit_log import AuditLogService
+
+        login_user = await LoginUser.init_login_user(
+            identity.user.user_id, identity.user.user_name, role_ids=identity.role_ids
+        )
+        AuditLogService.user_login(login_user, get_request_ip(request))
+        await telemetry_service.log_event(
+            user_id=identity.user.user_id,
+            event_type=BaseTelemetryTypeEnum.USER_LOGIN,
+            trace_id=trace_id_var.get(),
+            event_data=UserLoginEventData(method="password"),
+            tenant_id=identity.tenant_id,
+        )
+        entry = await LoginUser.user_entry_payload_for_read(
+            identity.user, role_ids=identity.role_ids, is_department_admin=identity.is_department_admin
+        )
+        return entry, login_user.is_global_super
+
+    @classmethod
+    async def user_login(cls, request: Request, user: UserLogin, auth_jwt: AuthJwt = Depends()):
+        """Compatibility adapter; identity validation is shared with /auth/login."""
+        from bisheng.api.services.audit_log import AuditLogService
+        from bisheng.user.domain.schemas.password_identity import PasswordLoginIdentity
+
+        identity = await cls.authenticate_password(request, user)
+        if not isinstance(identity, PasswordLoginIdentity):
+            return identity
+        db_user, tenant_id = identity.user, identity.tenant_id
+        login_role_ids = list(identity.role_ids)
+        login_is_department_admin = identity.is_department_admin
+        fresh_token_version = identity.token_version
+        requires_tenant_selection, tenants_list = identity.requires_tenant_selection, identity.tenants_list
+
+        if getattr(request, "headers", {}).get("origin") or settings.platform_auth.mobile_cutover_ready is True:
+            from bisheng.common.errcode.platform_auth import PlatformAuthError
+            from bisheng.user.domain.services.platform_transport import deliver, require_origin
+            from bisheng.user.platform_auth_runtime import platform_auth_service
+
+            if request.headers.get("origin"):
+                require_origin(request)
+            elif settings.platform_auth.mobile_cutover_ready:
+                raise PlatformAuthError(
+                    "client_upgrade_required", minimum_client_version=settings.platform_auth.minimum_client_version
+                )
+            issued = await platform_auth_service().issue(db_user.user_id, tenant_id or DEFAULT_TENANT_ID, "bisheng-web")
+            entry, _ = await cls.complete_password_login(request, identity)
+            issued["default_entry"] = entry.get("default_entry", issued["default_entry"])
+            return resp_200(deliver(auth_jwt.res, request, issued))
 
         # gen jwt token
         access_token = LoginUser.create_access_token(
@@ -762,6 +943,7 @@ class UserService:
             event_type=BaseTelemetryTypeEnum.USER_LOGIN,
             trace_id=trace_id_var.get(),
             event_data=UserLoginEventData(method="password"),
+            tenant_id=identity.tenant_id,
         )
 
         # Build response with tenant info. is_global_super is already a bool
@@ -835,22 +1017,23 @@ class UserService:
         if len(content) > MAX_AVATAR_SIZE:
             raise HTTPException(status_code=400, detail="File size exceeds limit. Maximum size: 10MB")
 
+        user = await UserDao.aget_user(user_id)
+        if user is None or user.delete != 0:
+            raise UserValidateError()
+
         # Generate object name for MinIO
         file_ext = ALLOWED_AVATAR_TYPES[file.content_type]
         object_name = f"avatar/{user_id}/{generate_uuid()}{file_ext}"
 
-        # Upload to MinIO
+        # Prepare the response before changing the profile. Signing does not require the object to exist.
         minio_client = await get_minio_storage()
+        avatar_url = await minio_client.get_share_link(object_name)
         await minio_client.put_object(
             object_name=object_name,
             file=content,
             content_type=file.content_type,
         )
 
-        # Update user avatar in database
-        user = await UserDao.aget_user(user_id)
-        if user:
-            user.avatar = object_name
-            await UserDao.aupdate_user(user)
-
-        return await cls.get_avatar_share_link(object_name)
+        user.avatar = object_name
+        await UserDao.aupdate_user(user)
+        return avatar_url

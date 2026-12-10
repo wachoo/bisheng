@@ -18,6 +18,22 @@ from bisheng.core.context.tenant import current_tenant_id
 
 
 class MonitoringTest(unittest.IsolatedAsyncioTestCase):
+    def test_external_apps_remain_in_catalog_without_terminal_observation(self):
+        now = datetime(2026, 12, 8)
+        assets = [
+            {"id": "assistant:native"},
+            {"id": "assistant:unknown"},
+            {"id": "app:dify", "execution_observation": "external"},
+        ]
+        daily = add_terminal_stats(
+            assets,
+            [("employee", "native"), ("app", "dify")],
+            [("employee", "native", "success", 8, 1, now), ("app", "dify", "success", 8, 9, now)],
+        )
+        self.assertEqual(len(assets), 3)
+        self.assertEqual([row["monitored"] for row in assets], [True, False, False])
+        self.assertEqual(daily, [{"day": 8, "success": 1, "failed": 0}])
+
     async def test_department_run_list_and_usage_match_and_keep_unassigned_in_company_total(self):
         engine = create_async_engine("sqlite+aiosqlite://")
         self.addAsyncCleanup(engine.dispose)

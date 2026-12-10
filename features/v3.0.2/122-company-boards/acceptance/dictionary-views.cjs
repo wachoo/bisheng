@@ -65,12 +65,13 @@ async function verifyCloud(page) {
 async function verifyMonitoring(page) {
   await page.goto(base + "/monitorboard?period=" + period);
   const snapshot = await report(page, "monitoring", "monitor");
-  const known = snapshot.assets.filter(a => a.monitored);
+  const monitorable = snapshot.assets.filter(a => a.execution_observation !== "external");
+  const known = monitorable.filter(a => a.monitored);
   const ok = known.reduce((n, a) => n + a.success, 0);
   const fail = known.reduce((n, a) => n + a.failed, 0);
   assert.ok(known.length > 0, "Sample needs monitored assets");
   const groups = {"未监测": 0, "暂无执行": 0, "正常": 0, "关注": 0, "异常": 0};
-  for (const a of snapshot.assets) {
+  for (const a of monitorable) {
     let state = "未监测";
     if (a.monitored) {
       const attempts = a.success + a.failed;
@@ -83,16 +84,16 @@ async function verifyMonitoring(page) {
   await page.locator(".om-legend-row").first().waitFor();
   const metrics = await page.locator(".om-metric > strong").allTextContents();
   assert.deepEqual(metrics, [snapshot.assets.length + "项", percent(ok, ok + fail), fail + "次", groups["异常"] + "项"]);
-  assert.equal(await page.locator(".om-ring strong").textContent(), percent(known.length, snapshot.assets.length));
+  assert.equal(await page.locator(".om-ring strong").textContent(), percent(known.length, monitorable.length));
   for (const [state, size] of Object.entries(groups)) {
     const row = page.locator('.om-legend-row[data-op-drill="' + state + '"]');
     assert.equal(await row.locator("strong").textContent(), String(size));
-    assert.equal(await row.locator("small").textContent(), percent(size, snapshot.assets.length));
+    assert.equal(await row.locator("small").textContent(), percent(size, monitorable.length));
   }
   assert.equal(snapshot.days.reduce((sum, r) => sum + r.success, 0), ok);
   assert.equal(snapshot.days.reduce((sum, r) => sum + r.failed, 0), fail);
   assert.deepEqual(await page.locator(".omt-legend b").allTextContents(), [ok + " 次", fail + " 次"]);
-  console.log("M006–M020", JSON.stringify({assets: snapshot.assets.length, known: known.length, ok, fail, groups}));
+  console.log("M006–M020", JSON.stringify({assets: snapshot.assets.length, monitorable: monitorable.length, known: known.length, ok, fail, groups}));
 }
 
 async function verifyHistory(page) {

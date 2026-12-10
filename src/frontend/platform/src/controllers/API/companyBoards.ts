@@ -5,7 +5,9 @@ export type AssetKind = "employee" | "knowledge" | "skill" | "tool";
 export type LedgerKind = "goal" | "topic" | "scene" | "release" | "collection";
 export type GoalIndicator = "employee" | "scene" | "knowledge";
 export type BoardAccess = { lead: boolean; monitor: boolean; manage: boolean; resolve: boolean };
-export type BoardAsset = { id: string; name: string; kind: AssetKind; topic_id?: string | null; knowledge_category_name?: string | null; description?: string | null; department_id: number | null; published_in_range?: boolean; published_at?: string | null };
+export type ExecutionObservation = { execution_observation?: "external" };
+export const isExecutionApplicable = (asset: ExecutionObservation) => asset.execution_observation !== "external";
+export type BoardAsset = ExecutionObservation & { id: string; name: string; kind: AssetKind; topic_id?: string | null; knowledge_category_name?: string | null; description?: string | null; department_id: number | null; published_in_range?: boolean; published_at?: string | null };
 export type BoardDepartment = { id: number; name: string };
 export type LedgerInput = {
   kind: LedgerKind;

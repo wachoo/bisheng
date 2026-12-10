@@ -21,13 +21,15 @@ Three invariants the name of this module does not convey:
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from loguru import logger
 
 from bisheng.app_runtime.domain.constants import AppAuditAction, AppState
 from bisheng.common.errcode.app_factory import AppNotFoundError
 from bisheng.core.context.tenant import set_current_tenant_id
 from bisheng.core.database import get_async_db_session
-from bisheng.database.models.app import App, AppDao
+from bisheng.database.models.app import APP_KIND_HOSTED, App, AppDao
 from bisheng.database.models.audit_log import AuditLogDao
 
 #: The complete writable set. Anything not here is either identity (``slug``),
@@ -55,7 +57,11 @@ class AppMetaService:
         """
         async with get_async_db_session() as session:
             row = await AppDao.aget(session, app_id)
-        if row is None or row.state == AppState.DELETED.value:
+        if (
+            row is None
+            or getattr(row, "app_kind", APP_KIND_HOSTED) != APP_KIND_HOSTED
+            or row.state == AppState.DELETED.value
+        ):
             raise AppNotFoundError(app_id=app_id)
         await cls._require_editor(row, actor)
         return await cls._apply_patch(row, name=name, description=description, logo=logo, actor=actor)
@@ -67,7 +73,13 @@ class AppMetaService:
         from bisheng.app_publish.application.release_tenancy import require_release_eligible
 
         rows = await require_release_eligible(app_id, deployment_id=deployment_id)
-        return await cls._apply_patch(rows.app, name=name, description=description, logo=logo)
+        # Attribution only (no permission gate): the submitter, named as app.release.submit names it.
+        submitter = SimpleNamespace(
+            user_id=rows.deployment.submitted_by_user_id,
+            user_name=(rows.deployment.authorization_context or {}).get("actor_name"),
+            tenant_id=rows.deployment.tenant_id,
+        )
+        return await cls._apply_patch(rows.app, name=name, description=description, logo=logo, actor=submitter)
 
     @classmethod
     async def _apply_patch(cls, row: App, *, name, description, logo, actor=None) -> App:

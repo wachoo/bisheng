@@ -1,10 +1,13 @@
 import request from "@/controllers/request";
 
 export type ClientPackagePlatform = "windows" | "macos";
+/** Processor build: Intel/AMD64 vs Apple Silicon. Windows only ships x64. */
+export type ClientPackageArch = "x64" | "arm64";
 
 export interface ClientPackagePublic {
     id: string;
     platform: ClientPackagePlatform;
+    arch: ClientPackageArch;
     version: string;
     file_name: string;
     size: number;
@@ -19,6 +22,7 @@ export interface ClientPackageAdmin extends ClientPackagePublic {
 
 export interface ClientPackageUpload {
     platform: ClientPackagePlatform;
+    arch: ClientPackageArch;
     version: string;
     file: File;
 }
@@ -31,9 +35,10 @@ export const getPublishedClientPackages = (signal?: AbortSignal) =>
 export const getAdminClientPackages = (signal?: AbortSignal) =>
     request.get<unknown, ClientPackageAdmin[]>(adminBase, { signal });
 
-export const uploadClientPackage = ({ platform, version, file }: ClientPackageUpload) => {
+export const uploadClientPackage = ({ platform, arch, version, file }: ClientPackageUpload) => {
     const body = new FormData();
     body.append("platform", platform);
+    body.append("arch", arch);
     body.append("version", version);
     body.append("file", file);
     return request.post<unknown, ClientPackageAdmin>(adminBase, body);

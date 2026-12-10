@@ -428,7 +428,7 @@ export const LoginPage = ({ forceLocal = false }: LoginPageProps) => {
                                     <Tooltip content={t("menu.bookopen")}>
                                         <Button asChild size="medium" color="default" variant="outlined" iconOnly>
                                             <a
-                                                href="https://m7a7tqsztt.feishu.cn/wiki/ZxW6wZyAJicX4WkG0NqcWsbynde"
+                                                href="https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273"
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                                 aria-label={t("menu.bookopen")}

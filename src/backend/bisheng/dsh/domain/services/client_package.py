@@ -1,0 +1,150 @@
+"""Validation, storage and lifecycle of G-WORK Desktop installers."""
+
+import asyncio
+import re
+from typing import BinaryIO
+from uuid import uuid4
+
+from loguru import logger
+
+from bisheng.common.errcode.dsh import DshClientPackageInvalidError, DshClientPackageNotFoundError
+from bisheng.dsh.domain.models.client_package import DshClientPackage
+from bisheng.dsh.domain.repositories.client_package import DshClientPackageRepository
+
+# Platform -> accepted file extensions. The public page only lists these platforms.
+PLATFORM_EXTENSIONS = {
+    "windows": (".exe", ".msi", ".zip"),
+    "macos": (".dmg", ".pkg", ".zip"),
+}
+PUBLIC_PLATFORMS = tuple(PLATFORM_EXTENSIONS)
+# nginx (edge and frontend container) accepts at most 1024m per request body.
+MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
+_VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+
+
+def normalize_platform(value: str) -> str:
+    platform = (value or "").strip().lower()
+    if platform not in PLATFORM_EXTENSIONS:
+        raise DshClientPackageInvalidError()
+    return platform
+
+
+def normalize_version(value: str) -> str:
+    version = (value or "").strip()
+    if not _VERSION_PATTERN.fullmatch(version):
+        raise DshClientPackageInvalidError()
+    return version
+
+
+def normalize_file_name(value: str) -> str:
+    name = (value or "").strip()
+    if (
+        not name
+        or len(name) > 255
+        or "/" in name
+        or "\\" in name
+        or any(ord(char) < 32 or ord(char) == 127 for char in name)
+    ):
+        raise DshClientPackageInvalidError()
+    return name
+
+
+def validate_upload(platform: str, version: str, file_name: str, size: int) -> tuple[str, str, str]:
+    platform = normalize_platform(platform)
+    version = normalize_version(version)
+    file_name = normalize_file_name(file_name)
+    if size <= 0 or size > MAX_UPLOAD_BYTES:
+        raise DshClientPackageInvalidError()
+    if not file_name.lower().endswith(PLATFORM_EXTENSIONS[platform]):
+        raise DshClientPackageInvalidError()
+    return platform, version, file_name
+
+
+class DshClientPackageStorage:
+    """Thin adapter over the shared MinIO client; keeps the service testable."""
+
+    def put(self, object_key: str, file: BinaryIO, size: int) -> None:
+        from bisheng.core.storage.minio.minio_manager import get_minio_storage_sync
+
+        client = get_minio_storage_sync()
+        client.put_object_sync(
+            bucket_name=client.bucket,
+            object_name=object_key,
+            file=file,
+            content_type="application/octet-stream",
+            length=size,
+        )
+
+    def open_stream(self, object_key: str):
+        from bisheng.core.storage.minio.minio_manager import get_minio_storage_sync
+
+        client = get_minio_storage_sync()
+        return client.download_object_sync(bucket_name=client.bucket, object_name=object_key)
+
+    def remove(self, object_key: str) -> None:
+        from bisheng.core.storage.minio.minio_manager import get_minio_storage_sync
+
+        client = get_minio_storage_sync()
+        client.remove_object_sync(bucket_name=client.bucket, object_name=object_key)
+
+
+class DshClientPackageService:
+    def __init__(self, repository=None, storage=None):
+        self.repository = repository if repository is not None else DshClientPackageRepository()
+        self.storage = storage if storage is not None else DshClientPackageStorage()
+
+    async def list_public(self) -> list[DshClientPackage]:
+        rows = await self.repository.list(published_only=True)
+        return [row for row in rows if row.platform in PUBLIC_PLATFORMS]
+
+    async def list_admin(self) -> list[DshClientPackage]:
+        return await self.repository.list(published_only=False)
+
+    async def upload(
+        self, *, platform: str, version: str, file_name: str, size: int, file: BinaryIO
+    ) -> DshClientPackage:
+        platform, version, file_name = validate_upload(platform, version, file_name, size)
+        package_id = uuid4().hex
+        object_key = f"client-packages/{package_id}/{file_name}"
+        await asyncio.to_thread(self.storage.put, object_key, file, size)
+        try:
+            return await self.repository.create(
+                id=package_id,
+                platform=platform,
+                version=version,
+                file_name=file_name,
+                object_key=object_key,
+                size=size,
+            )
+        except Exception:
+            # A row that never landed must not leave a downloadable orphan behind.
+            await self._remove_quietly(object_key)
+            raise
+
+    async def set_published(self, package_id: str, published: bool) -> DshClientPackage:
+        row = await self.repository.set_published(package_id, published)
+        if row is None:
+            raise DshClientPackageNotFoundError()
+        return row
+
+    async def delete(self, package_id: str) -> DshClientPackage:
+        row = await self.repository.delete(package_id)
+        if row is None:
+            raise DshClientPackageNotFoundError()
+        await self._remove_quietly(row.object_key)
+        return row
+
+    async def open_download(self, package_id: str):
+        row = await self.repository.get(package_id)
+        if row is None or not row.published:
+            raise DshClientPackageNotFoundError()
+        stream = await asyncio.to_thread(self.storage.open_stream, row.object_key)
+        return row, stream
+
+    async def _remove_quietly(self, object_key: str) -> None:
+        try:
+            await asyncio.to_thread(self.storage.remove, object_key)
+        except Exception:
+            # Best effort: the database row is the access boundary, so an orphan
+            # object is unreachable and only costs storage.
+            logger.opt(exception=True).warning("failed to remove client package object {}", object_key)

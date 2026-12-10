@@ -1,0 +1,1889 @@
+{
+  "schemaVersion": 2,
+  "kind": "catalog",
+  "categories": [
+    {
+      "id": "development",
+      "name": {
+        "zh": "开发",
+        "en": "Development"
+      }
+    },
+    {
+      "id": "productivity",
+      "name": {
+        "zh": "效率",
+        "en": "Productivity"
+      }
+    },
+    {
+      "id": "content",
+      "name": {
+        "zh": "内容",
+        "en": "Content"
+      }
+    },
+    {
+      "id": "data",
+      "name": {
+        "zh": "数据",
+        "en": "Data"
+      }
+    },
+    {
+      "id": "research",
+      "name": {
+        "zh": "调研",
+        "en": "Research"
+      }
+    },
+    {
+      "id": "operations",
+      "name": {
+        "zh": "运营",
+        "en": "Operations"
+      }
+    },
+    {
+      "id": "other",
+      "name": {
+        "zh": "其他",
+        "en": "Other"
+      }
+    }
+  ],
+  "workbenches": [
+    {
+      "id": "1445688048/dsh-upcv-workspace",
+      "workbenchId": "wb-1445688048-dsh-upcv-workspace",
+      "owner": "1445688048",
+      "repository": "dsh-upcv-workspace",
+      "url": "https://github.com/1445688048/dsh-upcv-workspace",
+      "name": "求职工作台",
+      "nameEn": "Job Search Workbench",
+      "description": {
+        "zh": "在本机管理简历、模拟面试与岗位检索：14 套简历模板、题库复盘、JD 对齐，并可通过 DSH 会话采集真实岗位；AI 走宿主模型，数据保存在本机。",
+        "en": "Manage resumes, mock interviews, and job search locally: 14 resume templates, question-bank review, JD alignment, and real job collection through DSH sessions; AI runs on the host model and data stays local."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/1445688048/dsh-upcv-workspace/main/docs/screenshots/03-editor.png",
+          "alt": "求职工作台 截图 1",
+          "width": 1600,
+          "height": 900,
+          "bytes": 169543,
+          "sha256": "cc6485e84167e39ebaff7aaa921be5c3f79442d5f672b18ecb2db86612ce5f26"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/1445688048/dsh-upcv-workspace/main/docs/screenshots/04-jobs.png",
+          "alt": "求职工作台 截图 2",
+          "width": 1600,
+          "height": 900,
+          "bytes": 82106,
+          "sha256": "36ff510b3090aa1cfd5bb0e7f2eeb35cccb73b13bc4c08d82cdd4bb06be1bdf1"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/1445688048/dsh-upcv-workspace/main/docs/screenshots/05-interview.png",
+          "alt": "求职工作台 截图 3",
+          "width": 1600,
+          "height": 900,
+          "bytes": 70346,
+          "sha256": "159d56993785ef6848ccc8b85db0f1832fee27243c786d8ea428b1ecb1530c59"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/1445688048/dsh-upcv-workspace/main/docs/screenshots/02-resumes.png",
+          "alt": "求职工作台 截图 4",
+          "width": 1600,
+          "height": 900,
+          "bytes": 61400,
+          "sha256": "7bc4e362351ca6982c7117fc266441d12004360801d556c553ac83191dc5f8b8"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/1445688048/dsh-upcv-workspace/main/docs/screenshots/01-home.png",
+          "alt": "求职工作台 截图 5",
+          "width": 1600,
+          "height": 900,
+          "bytes": 59975,
+          "sha256": "afaf68f6baabd99212ec1728a421750f5875275e061540f496ee760c91bff27f"
+        }
+      ],
+      "category": "productivity",
+      "version": "0.25.5",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/1445688048/dsh-upcv-workspace/releases/download/v0.25.5/dsh-upcv-workspace.tgz",
+        "sha256": "6a1092fbc5399cf13b9bc1f83ef7c9a4ae4e1869ee8766a006b7394350f398f1",
+        "bytes": 261669,
+        "version": "0.25.5"
+      },
+      "sourceCommit": "b0c44224da7d381916a3a02862eb04dba8bc3660",
+      "updatedAt": "2026-11-05T11:01:59.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 1,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 320,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "aloneatwar/dsh-explainroo",
+      "workbenchId": "wb-aloneatwar-dsh-explainroo",
+      "owner": "AloneAtWar",
+      "repository": "dsh-explainroo",
+      "url": "https://github.com/AloneAtWar/dsh-explainroo",
+      "name": "Explainroo 讲解视频工作台",
+      "nameEn": "Explainroo Video Workbench",
+      "description": {
+        "zh": "在 DSH 原生对话中创作讲稿，逐场预览和编辑画面，并导出讲解视频或分镜图。",
+        "en": "Create scripts with DSH's native chat, preview and edit scenes, and export explainer videos or storyboards."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/AloneAtWar/dsh-explainroo/ecc0076ec820d345dbb7e567d839dbb806f4047c/.github/screenshots/workbench.jpg",
+          "alt": "Explainroo 讲解视频工作台 截图 1",
+          "width": 904,
+          "height": 905,
+          "bytes": 79579,
+          "sha256": "1ddeef56f4a4d6332d44afd8bd368c42630460963624ca62ca3a6d72ae7e28a1"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/AloneAtWar/dsh-explainroo/ecc0076ec820d345dbb7e567d839dbb806f4047c/.github/screenshots/narration.jpg",
+          "alt": "Explainroo 讲解视频工作台 截图 2",
+          "width": 904,
+          "height": 905,
+          "bytes": 54081,
+          "sha256": "48404bc312f3faafc63bdd25185ac01abbea5f34f3a1fc6ab53c043f066db762"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/AloneAtWar/dsh-explainroo/ecc0076ec820d345dbb7e567d839dbb806f4047c/.github/screenshots/voice-settings.jpg",
+          "alt": "Explainroo 讲解视频工作台 截图 3",
+          "width": 904,
+          "height": 905,
+          "bytes": 69010,
+          "sha256": "70ff69a62d484f1807e64c18cb64b294c23585a0d4e6381b58056d4f520d7ca2"
+        }
+      ],
+      "category": "content",
+      "version": "0.8.2",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/AloneAtWar/dsh-explainroo/releases/download/v0.8.2/dsh-explainroo.tgz",
+        "sha256": "242e7705abc794d948d5ab63bf84f52fa465518e4bf344aedabc9a584d1979c1",
+        "bytes": 412864,
+        "version": "0.8.2"
+      },
+      "sourceCommit": "78c6c1cdcd4bd53e3aca7b66bbab0cbe8ad712df",
+      "updatedAt": "2026-10-24T14:14:21.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 2,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 584,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "andoaidlaksldk/dsh-mind-workbench",
+      "workbenchId": "wb-andoaidlaksldk-dsh-mind-workbench",
+      "owner": "andoaidlaksldk",
+      "repository": "dsh-mind-workbench",
+      "url": "https://github.com/andoaidlaksldk/dsh-mind-workbench",
+      "name": "DSH 思维导图工作台",
+      "nameEn": "DSH Mind Workbench",
+      "description": {
+        "zh": "在 DSH Desktop 里创建、编辑与导出思维导图：完整画布支持节点操作、主题、结构、图标、关联线、概要、外框、标记、待办、公式、演示模式、大纲、小地图、水印与搜索替换，并提供导图文件（.smm，可再次导入）、图片（PNG）、SVG、PDF、Markdown、XMind、Txt、JSON 八种导出格式；文档保存在 DSH 数据目录，并可在会话中让 Agent 直接读写成导图。",
+        "en": "Create, edit and export mind maps inside DSH Desktop, with a full canvas (node editing, themes, layouts, icons, relationships, summaries, boundaries, markers, tasks, formulas, presentation mode, outline, minimap, watermark and find-and-replace) and eight export formats (mind-map file .smm, Image PNG, SVG, PDF, Markdown, XMind, Txt, JSON). Documents are stored in the DSH data directory, and the agent can read and write maps from the conversation."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/andoaidlaksldk/dsh-mind-workbench/screenshots/docs/screenshots/overview.png",
+          "alt": "DSH 思维导图工作台 截图 1",
+          "width": 1600,
+          "height": 900,
+          "bytes": 70442,
+          "sha256": "cdd811ffa7bf959596b0f95a67ae7800f0aa1b78267ba29aa97555493e796392"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/andoaidlaksldk/dsh-mind-workbench/screenshots/docs/screenshots/radial.png",
+          "alt": "DSH 思维导图工作台 截图 2",
+          "width": 1600,
+          "height": 900,
+          "bytes": 57922,
+          "sha256": "0663d24423067b0474c6f25b84abbe98a7c4ebe1847a63f635a620be64518d19"
+        }
+      ],
+      "category": "productivity",
+      "version": "1.0.15",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/andoaidlaksldk/dsh-mind-workbench/releases/download/v1.0.15/dsh-mind-workbench.tgz",
+        "sha256": "c293cd7554c239d61d0dd1d0672c9413b9c0e5a80ddf58b473886b4ee2952d07",
+        "bytes": 2825083,
+        "version": "1.0.15"
+      },
+      "sourceCommit": "9120b8a7bdedda0f2aa162e436df58dae6835a1a",
+      "updatedAt": "2026-10-21T06:20:44.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 0,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 963,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "andoaidlaksldk/dshdrawworkbench",
+      "workbenchId": "wb-andoaidlaksldk-dshdrawworkbench",
+      "owner": "andoaidlaksldk",
+      "repository": "DSHDrawWorkbench",
+      "url": "https://github.com/andoaidlaksldk/DSHDrawWorkbench",
+      "name": "DSH 画板",
+      "nameEn": "DSH Draw Workbench",
+      "description": {
+        "zh": "在 DSH Desktop 里画流程图、架构图、思维导图与手绘草图：形状与连线（直线、肘线、曲线）、画笔与橡皮擦、插入图片、Mermaid 与 Markdown 转画板，导出 PNG / SVG 图片与 .drawnix 文件；多块画板保存在 DSH 数据目录，并可在会话里让 Agent 直接读写成画板。",
+        "en": "Sketch flowcharts, architecture diagrams, mind maps and freehand drawings inside DSH Desktop, with shapes and connectors (straight, elbow, curve), pen and eraser, images, Mermaid and Markdown import, and export to PNG / SVG images and .drawnix files. Boards are stored in the DSH data directory, and the agent can read and write boards from the conversation."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/andoaidlaksldk/DSHDrawWorkbench/main/docs/screenshots/overview.png",
+          "alt": "DSH 画板 截图 1",
+          "width": 1600,
+          "height": 900,
+          "bytes": 46199,
+          "sha256": "6faa765ca01ba99ab5e222c5d065a1fcb9f0b2582342341d10b6cad283157ca9"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/andoaidlaksldk/DSHDrawWorkbench/main/docs/screenshots/architecture.png",
+          "alt": "DSH 画板 截图 2",
+          "width": 1600,
+          "height": 900,
+          "bytes": 42880,
+          "sha256": "aa8873897e8825a05c2b2585828c867519e66e51fc49a945dbe750c8a637b993"
+        }
+      ],
+      "category": "productivity",
+      "version": "1.0.5",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/andoaidlaksldk/DSHDrawWorkbench/releases/download/v1.0.5/dsh-draw-workbench.tgz",
+        "sha256": "1a8b3a868d9ff6a8714ca23f6c9abf12d8af677c0d4ed12a3aff36c5a9133a2f",
+        "bytes": 1731971,
+        "version": "1.0.5"
+      },
+      "sourceCommit": "2c8dbd92e0e696a523bfe54caf3830e90d899d3b",
+      "updatedAt": "2026-10-13T14:50:43.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 2,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 1080,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "beianbai/cross-platform-account-dashboard",
+      "workbenchId": "wb-beianbai-cross-platform-account-dashboard",
+      "owner": "beianbai",
+      "repository": "cross-platform-account-dashboard",
+      "url": "https://github.com/beianbai/cross-platform-account-dashboard",
+      "name": "跨平台账号看板",
+      "nameEn": "Cross-platform Account Dashboard",
+      "description": {
+        "zh": "通过 Chrome、Edge、Firefox 或 macOS Safari 连接器，在本地查看小红书、抖音、哔哩哔哩和 X 的账号指标、每日趋势与累计作品库，支持定时同步及取消后继续。",
+        "en": "Monitor Xiaohongshu, Douyin, Bilibili and X locally through Chrome, Edge, Firefox or macOS Safari connectors, with daily trends, a cumulative work library, scheduled sync and cancellation with resume."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/beianbai/cross-platform-account-dashboard/main/assets/market-demo-overview.png",
+          "alt": "跨平台账号看板 截图 1",
+          "width": 1600,
+          "height": 1000,
+          "bytes": 109072,
+          "sha256": "3cedb6a8cd9eb3fc6af6cf19b7c1d8939625e6088204e1534ba5b3065c52304b"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/beianbai/cross-platform-account-dashboard/main/assets/market-demo-detail.png",
+          "alt": "跨平台账号看板 截图 2",
+          "width": 1600,
+          "height": 1000,
+          "bytes": 84050,
+          "sha256": "f41f0d70f379f33896a9343c47a7fafa9fd8c9a5e34075a954b1fc2915d9b33e"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/beianbai/cross-platform-account-dashboard/main/assets/market-demo-connection.png",
+          "alt": "跨平台账号看板 截图 3",
+          "width": 1600,
+          "height": 1000,
+          "bytes": 214270,
+          "sha256": "ffaa6527642f52789432d77ae4ea23bd466a4124965f5622a2875bdc053be503"
+        }
+      ],
+      "category": "operations",
+      "version": "0.8.6",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/beianbai/cross-platform-account-dashboard/releases/download/v0.8.6/cross-platform-account-dashboard.tgz",
+        "sha256": "50eedb2fe8b584e3c18cc42e892e8a5e52bb860dc8655bd42feeb406a07c04e7",
+        "bytes": 2140864,
+        "version": "0.8.6"
+      },
+      "sourceCommit": "2d3ffd2f7421ff6264716b4e16d26bba8fb09b77",
+      "updatedAt": "2026-11-15T08:53:11.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 5,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 938,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "caisiyang123/dsh-media-desk-bisheng",
+      "workbenchId": "wb-caisiyang123-dsh-media-desk-bisheng",
+      "owner": "caisiyang123",
+      "repository": "dsh-media-desk-bisheng",
+      "url": "https://github.com/caisiyang123/dsh-media-desk-bisheng",
+      "name": "自媒体工作台 · BISHENG 版",
+      "nameEn": "Media Desk · BISHENG Edition",
+      "description": {
+        "zh": "基于「蜗牛的科技笔记」原作适配的 BISHENG 工作台：管理灵感、内容、排期、复盘与风格，用原生 Chat 生成标题、口播脚本或文章、封面、配图与分镜，并在界面顶部保留原作者署名。",
+        "en": "A BISHENG workbench adapted from the original Media Desk by Snail's Tech Notes. Manage ideas, content, scheduling, insights and styles, and use native Chat to draft titles, scripts or articles, covers, images and storyboards while preserving the original-author credit in the UI."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/caisiyang123/dsh-media-desk-bisheng/main/docs/images/bisheng-overview.jpg",
+          "alt": "自媒体工作台 · BISHENG 版 截图 1",
+          "width": 2848,
+          "height": 1602,
+          "bytes": 688615,
+          "sha256": "a6af0f0c3de5646c82f9648012900c05145870a3b7b50521e97a49f4693562cc"
+        }
+      ],
+      "category": "content",
+      "version": "1.0.0",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/caisiyang123/dsh-media-desk-bisheng/releases/download/v1.0.0/dsh-media-desk-bisheng.tgz",
+        "sha256": "e2d154f6cbb111c104053978420c7a110b6ca0dbf165aa7bfa877064ad50b4e0",
+        "bytes": 3253823,
+        "version": "1.0.0"
+      },
+      "sourceCommit": "e6b9313fb002f6a53a817cbe87a267db892c1ab8",
+      "updatedAt": "2026-11-19T12:35:23.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 4,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 180,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "caisiyang123/k12-diagnose-workbench",
+      "workbenchId": "wb-caisiyang123-k12-diagnose-workbench",
+      "owner": "caisiyang123",
+      "repository": "k12-diagnose-workbench",
+      "url": "https://github.com/caisiyang123/k12-diagnose-workbench",
+      "name": "中小学知识图谱",
+      "nameEn": "K-12 Knowledge Graph",
+      "description": {
+        "zh": "把对齐课标的中小学知识图谱完整内嵌到工作台：2222 个知识点、3453 条先修边、9000+ 道题打包离线运行。可搜索浏览知识点的先修图谱与课标条目；自适应诊断从答错的题沿先修边回溯到小学薄弱根因，给出按年级排序的学习路径；支持按孩子建档保存诊断记录。",
+        "en": "The curriculum-aligned K-12 knowledge graph embedded offline — 2,222 topics, 3,453 prerequisite edges and 9,000+ questions ship inside the workbench. Browse per-topic prerequisite graphs and curriculum standards; adaptive diagnostics trace wrong answers back through prerequisites to elementary-school root causes and produce a grade-ordered learning path; per-child profiles keep diagnosis history on-device."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/caisiyang123/k12-diagnose-workbench/main/docs/screenshots/01-home.png",
+          "alt": "中小学知识图谱 截图 1",
+          "width": 1440,
+          "height": 810,
+          "bytes": 181758,
+          "sha256": "2844822a66ce785409157eb11ef584c1a2eea6dd0b6b2e7d055f3b99d63567c3"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/caisiyang123/k12-diagnose-workbench/main/docs/screenshots/02-explore.png",
+          "alt": "中小学知识图谱 截图 2",
+          "width": 1440,
+          "height": 810,
+          "bytes": 199262,
+          "sha256": "f038ac9d2dc83a0d13a2f7e1b908538a69780e58560dcf2fa9ae6d76211a5e8f"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/caisiyang123/k12-diagnose-workbench/main/docs/screenshots/03-diagnose-demo.png",
+          "alt": "中小学知识图谱 截图 3",
+          "width": 1440,
+          "height": 810,
+          "bytes": 153944,
+          "sha256": "21641b9e8463a8ccd879d94dee932f3b0d7f65e03aed8a268db090d7555bc2f2"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/caisiyang123/k12-diagnose-workbench/main/docs/screenshots/04-children.png",
+          "alt": "中小学知识图谱 截图 4",
+          "width": 1440,
+          "height": 810,
+          "bytes": 102406,
+          "sha256": "3e417b91c24c4467026eef1fc64b87925dec7fced23d5ddf67ad9e5c00881bc1"
+        }
+      ],
+      "category": "content",
+      "version": "1.3.0",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/caisiyang123/k12-diagnose-workbench/releases/download/v1.3.0/dsh-k12-diagnose-workbench.tgz",
+        "sha256": "0a4853e6908edb3dc55bf0c88d2a4da5a198fd937620d07acf871c0137689ab4",
+        "bytes": 1786161,
+        "version": "1.3.0"
+      },
+      "sourceCommit": "30ee13177dc8875f449415440f4faa9a42a02e24",
+      "updatedAt": "2026-11-19T12:55:41.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 2,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 172,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "caisiyang123/llm-api-perf-workbench",
+      "workbenchId": "wb-caisiyang123-llm-api-perf-workbench",
+      "owner": "caisiyang123",
+      "repository": "llm-api-perf-workbench",
+      "url": "https://github.com/caisiyang123/llm-api-perf-workbench",
+      "name": "大模型 API 质量台",
+      "nameEn": "LLM API Quality Workbench",
+      "description": {
+        "zh": "本地压测大模型 API 的 TTFT、TPOT、RPS、并发曲线、P99 与 SLO 边界；双端点一致性校验、10 个标准质量抽查方案、计费与混推理审计。",
+        "en": "Local LLM API benchmarking for TTFT, TPOT, RPS, concurrency curves, P99 and SLO; dual-endpoint consistency checks, 10 quality test plans, billing and mixing audits."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/caisiyang123/llm-api-perf-workbench/main/docs/images/overview.png",
+          "alt": "大模型 API 质量台 截图 1",
+          "width": 1600,
+          "height": 757,
+          "bytes": 141785,
+          "sha256": "6cb480e334af132bf46c625489b05a4a56ee2702d218378e2f69f2e18f40ae6e"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/caisiyang123/llm-api-perf-workbench/main/docs/images/test-plans.png",
+          "alt": "大模型 API 质量台 截图 2",
+          "width": 1600,
+          "height": 757,
+          "bytes": 184484,
+          "sha256": "7ea4c0ea38c70cc5db588be6dbe202c3c0f7691ac43e13cb663e659d2de679b9"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/caisiyang123/llm-api-perf-workbench/main/docs/images/benchmark.png",
+          "alt": "大模型 API 质量台 截图 3",
+          "width": 1600,
+          "height": 757,
+          "bytes": 134094,
+          "sha256": "7f8be6c21a9d1f1b0d942f27069f4fb6f09ee201b59eaaa783f436943d684418"
+        }
+      ],
+      "category": "development",
+      "version": "1.3.2",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/caisiyang123/llm-api-perf-workbench/releases/download/v1.3.2/dsh-llm-api-perf-workbench-1.3.2.tgz",
+        "sha256": "036f1e4a68fe7e4aaf0a9bc485b170906167a609a2661532f26af48dc8e000fe",
+        "bytes": 152468,
+        "version": "1.3.2"
+      },
+      "sourceCommit": "0ce647ae8e4f1b38cc48801757240c130fc5587a",
+      "updatedAt": "2026-10-24T17:17:48.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 1,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 336,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "cinderzhan/dsh-media-workbench",
+      "workbenchId": "wb-cinderzhan-dsh-media-workbench",
+      "legacyWorkbenchIds": [
+        "media-workbench"
+      ],
+      "owner": "cinderzhan",
+      "repository": "dsh-media-workbench",
+      "url": "https://github.com/cinderzhan/dsh-media-workbench",
+      "name": "内容运营工作台",
+      "nameEn": "Content Operations Workbench",
+      "description": {
+        "zh": "管理选题、达人、Campaign 和营销日历，汇总各平台发布数据，四窗口布局中保留原生会话。",
+        "en": "Manage topics, creators, campaigns and a marketing calendar, collect publishing metrics across platforms, and keep the native conversation in a four-pane layout."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/cinderzhan/dsh-media-workbench/main/docs/screenshots/media-overview.png",
+          "alt": "内容运营工作台 截图 1",
+          "width": 1440,
+          "height": 900,
+          "bytes": 74929,
+          "sha256": "90d221e41baee5f682936b7515af163b53f1ceb32cfe0e135b94343f4da4a9f8"
+        }
+      ],
+      "category": "content",
+      "version": "0.12.6",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/cinderzhan/dsh-media-workbench/releases/download/v0.12.6/dsh-media-workbench.tgz",
+        "sha256": "d71151dc944b48378e0cad8dff552901926f552fef64a19d1cda72d7f3d38389",
+        "bytes": 174237,
+        "version": "0.12.6"
+      },
+      "sourceCommit": "551a3c55d9c7a4e0330752ccac014b1b1910a6b3",
+      "updatedAt": "2026-09-29T13:10:03.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 5,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 992,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "cinderzhan/dsh-zhuangxiu-workbench",
+      "workbenchId": "wb-cinderzhan-dsh-zhuangxiu-workbench",
+      "owner": "cinderzhan",
+      "repository": "dsh-zhuangxiu-workbench",
+      "url": "https://github.com/cinderzhan/dsh-zhuangxiu-workbench",
+      "name": "装修工作台",
+      "nameEn": "Renovation Workbench",
+      "description": {
+        "zh": "在本机管理装修施工进度、统一待办、预算明细与灵感图片，支持 JSON/CSV 备份和按需展开 DSH 原生对话。",
+        "en": "Manage renovation progress, shared tasks, budget details and inspiration images locally, with JSON/CSV backups and optional native DSH chat."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/cinderzhan/dsh-zhuangxiu-workbench/main/docs/images/overview.jpg",
+          "alt": "装修工作台 截图 1",
+          "width": 2442,
+          "height": 1336,
+          "bytes": 193972,
+          "sha256": "9731ceb73c07d33d2553416a49d1eb9e8371e35a367ddf26b7ddf1b8eeafea71"
+        }
+      ],
+      "category": "productivity",
+      "version": "0.3.1",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/cinderzhan/dsh-zhuangxiu-workbench/releases/download/v0.3.1/dsh-zhuangxiu-workbench-0.3.1.tgz",
+        "sha256": "7d2c34ccc022e099757049990d9573f34dd32dc038da855e1e64065a45b44cd2",
+        "bytes": 466377,
+        "version": "0.3.1"
+      },
+      "sourceCommit": "c9a6ddefaf3eca31b941efd6a0f9cc8e40980d81",
+      "updatedAt": "2026-09-29T05:55:33.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 0,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 662,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "codesstar/dsh-bidread",
+      "workbenchId": "wb-codesstar-dsh-bidread",
+      "owner": "codesstar",
+      "repository": "dsh-bidread",
+      "url": "https://github.com/codesstar/dsh-bidread",
+      "name": "招标文件解读",
+      "nameEn": "Tender Document Reader",
+      "description": {
+        "zh": "读取一个招标项目的全套资料，解读项目速览、补遗变更、废标风险、评分办法和材料清单，每条结论标注原文出处并可点回原页核对。",
+        "en": "Reads a full tender package and extracts an overview, addenda changes, disqualification risks, scoring rules and a materials checklist, each linked to its source page."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/codesstar/dsh-bidread/main/docs/images/01-risks.png",
+          "alt": "招标文件解读 截图 1",
+          "width": 1743,
+          "height": 994,
+          "bytes": 360892,
+          "sha256": "5d44285a5144553f4de45dfc909cc240e18ae6b517d65d931680507f857f433d"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/codesstar/dsh-bidread/main/docs/images/02-changes.png",
+          "alt": "招标文件解读 截图 2",
+          "width": 1743,
+          "height": 994,
+          "bytes": 351693,
+          "sha256": "0a994eec665671aa54e8932f047eceb0bee060e4d143c48d224d58e169567c7b"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/codesstar/dsh-bidread/main/docs/images/03-scoring.png",
+          "alt": "招标文件解读 截图 3",
+          "width": 1743,
+          "height": 994,
+          "bytes": 379229,
+          "sha256": "1876509bd80d11757e68d80e29ca9ac60c7647423cad9cd53894fc8276141f2c"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/codesstar/dsh-bidread/main/docs/images/04-materials.png",
+          "alt": "招标文件解读 截图 4",
+          "width": 1743,
+          "height": 994,
+          "bytes": 393911,
+          "sha256": "69885abbeddb80379844319a2a08291307ae2f2d2bc8a989991d96afdc47492e"
+        }
+      ],
+      "category": "productivity",
+      "version": "0.3.0",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/codesstar/dsh-bidread/releases/download/v0.3.0/dsh-bidread.tgz",
+        "sha256": "82abe1c47327fb3572dac37325d7f78a61a9399f9479967020b1f5988fec396a",
+        "bytes": 1116693,
+        "version": "0.3.0"
+      },
+      "sourceCommit": "74116880c5e812a4fec20e164c8df625061838f1",
+      "updatedAt": "2026-11-12T08:11:59.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 0,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 199,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "dadawre/dsh-desktop-run-lens",
+      "workbenchId": "wb-dadawre-dsh-desktop-run-lens",
+      "owner": "dadawre",
+      "repository": "dsh-desktop-run-lens",
+      "url": "https://github.com/dadawre/dsh-desktop-run-lens",
+      "name": "运行透视",
+      "nameEn": "Run Lens",
+      "description": {
+        "zh": "在 DSH Desktop 里把整段 agent 运行过程画成一张可缩放、可下钻的全景图：所有回合连成一条主链，工具调用与子代理（含嵌套层级）默认全部并入同一张图，并支持会话与时间线视图、按需加载完整内容、丝滑思考与思路偏离对照。",
+        "en": "Visualize an entire agent run in DSH Desktop as one zoomable, drill-down panorama — every turn on a single continuous chain, tool calls and subagents (including nested levels) merged into the same graph, with chat and timeline views, on-demand full content, smooth reasoning playback, and a heuristic divergence check."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/dadawre/dsh-desktop-run-lens/03872b41f4408d22dd2111ed8015b5cecb5b89f3/docs/images/overview.png",
+          "alt": "运行透视 截图 1",
+          "width": 2062,
+          "height": 1118,
+          "bytes": 690515,
+          "sha256": "e45a45425c0cd304ecea8a1838f275ddbca08443e3ff2baa1195f79998977288"
+        }
+      ],
+      "category": "development",
+      "version": "0.5.6",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/dadawre/dsh-desktop-run-lens/releases/download/v0.5.6/dsh-desktop-run-lens.tgz",
+        "sha256": "194b2fdb869481107f7b6300e882ef37c8b907586b3d28dc07259f746586a378",
+        "bytes": 49678,
+        "version": "0.5.6"
+      },
+      "sourceCommit": "2a9e322274e85ad075e52f7de1c51c0bc8dfd58e",
+      "updatedAt": "2026-11-03T15:11:43.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 0,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 254,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "dataelement/dsh-ming-life",
+      "workbenchId": "wb-dataelement-dsh-ming-life",
+      "legacyWorkbenchIds": [
+        "ming-life"
+      ],
+      "owner": "dataelement",
+      "repository": "dsh-ming-life",
+      "url": "https://github.com/dataelement/dsh-ming-life",
+      "name": "玄学人生工作台",
+      "nameEn": "Chinese Divination Workbench",
+      "description": {
+        "zh": "本地排演八字、紫微斗数、六爻、梅花易数与黄历，由 DSH 基于盘面事实和规则信号生成并写回解读。",
+        "en": "Compute BaZi, Zi Wei Dou Shu, Liu Yao, Mei Hua Yi Shu, and almanac charts locally, with DSH generating and saving interpretations from chart facts and rule-based signals."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/dataelement/dsh-ming-life/main/docs/screenshots/reveal.png",
+          "alt": "玄学人生工作台 截图 1",
+          "width": 1440,
+          "height": 1000,
+          "bytes": 153567,
+          "sha256": "eac357126f574ec513b7aa5ff6b6d6995c94ddffd42c384c467b3a136474313c"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/dataelement/dsh-ming-life/main/docs/screenshots/who.png",
+          "alt": "玄学人生工作台 截图 2",
+          "width": 1440,
+          "height": 1000,
+          "bytes": 151680,
+          "sha256": "2a3cfb9a08d08f5fc62b46f6859f3757e928a720c21f3285b5e0f4c981475932"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/dataelement/dsh-ming-life/main/docs/screenshots/ask.png",
+          "alt": "玄学人生工作台 截图 3",
+          "width": 1440,
+          "height": 1000,
+          "bytes": 88978,
+          "sha256": "da22e6eebf7450d774443c3a2ba3bbbddadc357d6f78a3085bd00d18fb69e17d"
+        }
+      ],
+      "category": "other",
+      "version": "0.1.3",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/dataelement/dsh-ming-life/releases/download/v0.1.3/ming-life.tgz",
+        "sha256": "681b9bf1857c4d95d11ba0d3852d6fcde1aa08b2ab2365a6ea60f18ab5a122dc",
+        "bytes": 698930,
+        "version": "0.1.3"
+      },
+      "sourceCommit": "1de14697ed46018f403db9832818160b634b2800",
+      "updatedAt": "2026-09-30T10:08:48.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 19,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 3118,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "dataelement/dsh-site-selection",
+      "workbenchId": "wb-dataelement-dsh-site-selection",
+      "legacyWorkbenchIds": [
+        "site-selection"
+      ],
+      "owner": "dataelement",
+      "repository": "dsh-site-selection",
+      "url": "https://github.com/dataelement/dsh-site-selection",
+      "name": "门店选址",
+      "nameEn": "Store Location Selection",
+      "description": {
+        "zh": "在真实三维城市地图上比较候选点位、评分依据和周边铺源，并记录踩点与选址决策。",
+        "en": "Compare candidate sites, scoring evidence, and nearby listings on a real 3D city map, then record visits and location decisions."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/dataelement/dsh-site-selection/main/docs/screenshots/site-map.png",
+          "alt": "门店选址 截图 1",
+          "width": 1440,
+          "height": 900,
+          "bytes": 561588,
+          "sha256": "cc625124ff916d629ff4b8a58fa816ebfd8338a1c4ede77d542e2d1426d527ce"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/dataelement/dsh-site-selection/main/docs/screenshots/site-detail.png",
+          "alt": "门店选址 截图 2",
+          "width": 1440,
+          "height": 900,
+          "bytes": 489173,
+          "sha256": "ddb4d6a0973d24cbeb72f79c831a7540ceaab998f0f6039a5d0e2ab84454d37c"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/dataelement/dsh-site-selection/main/docs/screenshots/site-reference.png",
+          "alt": "门店选址 截图 3",
+          "width": 1440,
+          "height": 900,
+          "bytes": 224459,
+          "sha256": "856910b0ea1a9857de3e61d26e8d2f434f46d5179a4d71a8da943cc58636801a"
+        }
+      ],
+      "category": "operations",
+      "version": "1.3.0",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/dataelement/dsh-site-selection/releases/download/v1.3.0/dsh-site-selection.tgz",
+        "sha256": "82ae6deeb509e5673ab9f8168c55fe22734307e593c2624eb36b7baba1b56793",
+        "bytes": 6605432,
+        "version": "1.3.0"
+      },
+      "sourceCommit": "5940449f48e81a89f29f409f9641ff5cfd00022b",
+      "updatedAt": "2026-12-01T12:53:38.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 20,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 1297,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "gjz18342624299-arch/dsh-content-workbench",
+      "workbenchId": "wb-gjz18342624299-arch-dsh-content-workbench",
+      "owner": "gjz18342624299-arch",
+      "repository": "dsh-content-workbench",
+      "url": "https://github.com/gjz18342624299-arch/dsh-content-workbench",
+      "name": "自媒体内容创作工作台",
+      "nameEn": "Social Media Content Workbench",
+      "description": {
+        "zh": "左侧管理选题、平台稿件与素材库，右侧把写作任务连同上下文交给 DSH 对话完成；支持公众号图文、小红书笔记、短视频脚本、知乎回答四种格式，含版本留档与发布数据复盘。",
+        "en": "Manage topics, platform drafts and a material library in a side panel, then hand writing tasks with full context to the DSH conversation; supports WeChat articles, Xiaohongshu notes, short-video scripts and Zhihu answers, with version history and post-publish analytics."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/gjz18342624299-arch/dsh-content-workbench/main/docs/screenshots/overview.png",
+          "alt": "自媒体内容创作工作台 截图 1",
+          "width": 1600,
+          "height": 900,
+          "bytes": 104342,
+          "sha256": "6afe45a99d6b70ba5c5a67076ef1fc014f82d70b913e1f9afbf320e2348d613f"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/gjz18342624299-arch/dsh-content-workbench/main/docs/screenshots/data-overview.png",
+          "alt": "自媒体内容创作工作台 截图 2",
+          "width": 1600,
+          "height": 900,
+          "bytes": 55532,
+          "sha256": "c786ee407b1f20e56de3671bce17f82940bee0d32031c9bcd913d85227550050"
+        }
+      ],
+      "category": "content",
+      "version": "0.2.1",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/gjz18342624299-arch/dsh-content-workbench/releases/download/v0.2.1/dsh-content-workbench.tgz",
+        "sha256": "183da12854592a74681a445db042d85ba70891ceada1b1574d2c948d41466e6a",
+        "bytes": 60399,
+        "version": "0.2.1"
+      },
+      "sourceCommit": "9aca13f80aaa47b9470ae38ce873671e52c67341",
+      "updatedAt": "2026-10-14T08:11:00.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 12,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 2105,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "gjz18342624299-arch/dsh-contract-review-studio",
+      "workbenchId": "wb-gjz18342624299-arch-dsh-contract-review-studio",
+      "owner": "gjz18342624299-arch",
+      "repository": "dsh-contract-review-studio",
+      "url": "https://github.com/gjz18342624299-arch/dsh-contract-review-studio",
+      "name": "合同版本审查台",
+      "nameEn": "Contract Revision Studio",
+      "description": {
+        "zh": "管理企业审查模板版本和合同回稿，并排比对 Word 原件与工作稿，恢复历史快照并导出交付文件。",
+        "en": "Manage versions of enterprise review templates and incoming contract drafts, compare original and working Word documents side by side, restore snapshots, and export deliverables."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/gjz18342624299-arch/dsh-contract-review-studio/c291258a31a5ebb1ceaf6064eaec07d7e9a872f2/docs/images/desktop-projects-0.10.5.png",
+          "alt": "合同版本审查台 截图 1",
+          "width": 2880,
+          "height": 1708,
+          "bytes": 182154,
+          "sha256": "7e5b26f3d71bc38da03d7b2a265980cdbb6d7a9dd9935737fd1a7325fddaa7c6"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/gjz18342624299-arch/dsh-contract-review-studio/c291258a31a5ebb1ceaf6064eaec07d7e9a872f2/docs/images/desktop-editor-0.10.5.png",
+          "alt": "合同版本审查台 截图 2",
+          "width": 2879,
+          "height": 1701,
+          "bytes": 423847,
+          "sha256": "c4564ef2805d023152720207010a76208ca1185678a75f9e1baaf7481d724631"
+        }
+      ],
+      "category": "productivity",
+      "version": "0.10.5",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/gjz18342624299-arch/dsh-contract-review-studio/releases/download/v0.10.5/dsh-contract-review-studio.tgz",
+        "sha256": "cb41137d71b64d69329aeb8255f0d679de231f8a512745a25117c207bbc36d75",
+        "bytes": 1376614,
+        "version": "0.10.5"
+      },
+      "sourceCommit": "8e58dbaeab6972f0718514d1de499f6fb1170881",
+      "updatedAt": "2026-11-19T01:28:24.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 2,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 102,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "gjz18342624299-arch/dsh-huaxue-workbench",
+      "workbenchId": "wb-gjz18342624299-arch-dsh-huaxue-workbench",
+      "owner": "gjz18342624299-arch",
+      "repository": "dsh-huaxue-workbench",
+      "url": "https://github.com/gjz18342624299-arch/dsh-huaxue-workbench",
+      "name": "花少2 · 花学工作台",
+      "nameEn": "Huashao 2 · Huaxue Workbench",
+      "description": {
+        "zh": "七位花学旅伴陪你工作、聊天与借个嘴：在原生会话中按角色聊天、同会话切换旅伴，并提供「第八位嘉宾」情境续演游戏。",
+        "en": "Seven Huaxue travel-companion personas for role-play chat in native DSH sessions, with same-session persona switching and an \"Eighth Guest\" scenario continuation game."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/gjz18342624299-arch/dsh-huaxue-workbench/775e75cd15891417ca23ee42b85e66ea51325c37/docs/screenshots/member-picker.jpg",
+          "alt": "花少2 · 花学工作台 截图 1",
+          "width": 1375,
+          "height": 1117,
+          "bytes": 143224,
+          "sha256": "7fa59fc965a68c37d8bbdbfbb182feb85347f2fe15b2296dcc895fa1f0c28d5e"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/gjz18342624299-arch/dsh-huaxue-workbench/775e75cd15891417ca23ee42b85e66ea51325c37/docs/screenshots/eighth-guest-game.jpg",
+          "alt": "花少2 · 花学工作台 截图 2",
+          "width": 1371,
+          "height": 1117,
+          "bytes": 178978,
+          "sha256": "68f512befa1a4e071de81044effd7cd94bd77db6b0c8e254fe9d9366d632f2ef"
+        }
+      ],
+      "category": "other",
+      "version": "0.4.0-rc.1",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/gjz18342624299-arch/dsh-huaxue-workbench/releases/download/v0.4.0-rc.1/dsh-huaxue-workbench.tgz",
+        "sha256": "c05c26b8992028cd09174dad1143f8ecb256e9e5cdae5f714c1a0e856e168773",
+        "bytes": 636837,
+        "version": "0.4.0-rc.1"
+      },
+      "sourceCommit": "c1450f3be57842480723572fd1b8d82af8661577",
+      "updatedAt": "2026-09-30T06:23:21.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 4,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 488,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "gjz18342624299-arch/dsh-seo-geo-workbench",
+      "workbenchId": "wb-gjz18342624299-arch-dsh-seo-geo-workbench",
+      "owner": "gjz18342624299-arch",
+      "repository": "dsh-seo-geo-workbench",
+      "url": "https://github.com/gjz18342624299-arch/dsh-seo-geo-workbench",
+      "name": "SEO/GEO 监测工作台",
+      "nameEn": "SEO/GEO Monitoring Workbench",
+      "description": {
+        "zh": "采集 AI 平台对问题集的真实回答并核对品牌证据，导入和分析 SEO 数据，生成固定版本、可追溯的行动报告；行动页按最新报告延续 P0/P1/P2 行动与复测目标，浏览器采集通过随包扩展在用户已登录的浏览器中完成。",
+        "en": "Collect real AI-platform answers to your question sets and verify brand evidence, import and analyze SEO data, and generate versioned, traceable action reports; the action page carries P0/P1/P2 actions and retest goals forward from the latest reports, and browser collection runs through the bundled extension in your own signed-in browser."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/gjz18342624299-arch/dsh-seo-geo-workbench/main/docs/screenshots/collect.png",
+          "alt": "SEO/GEO 监测工作台 截图 1",
+          "width": 1440,
+          "height": 1000,
+          "bytes": 100227,
+          "sha256": "cfd9efbbd74bfdbc8fb1088af5909ee045a216cbf4b707962c1d3a0f8a4b6304"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/gjz18342624299-arch/dsh-seo-geo-workbench/main/docs/screenshots/report-preview.png",
+          "alt": "SEO/GEO 监测工作台 截图 2",
+          "width": 1440,
+          "height": 1000,
+          "bytes": 94193,
+          "sha256": "7d086397d2b9c6bbf56c37e8dd27644ea3ee2bd4a214704ea2ca9f07dacbaa76"
+        }
+      ],
+      "category": "operations",
+      "version": "0.16.8",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/gjz18342624299-arch/dsh-seo-geo-workbench/releases/download/v0.16.8/dsh-seo-geo-workbench.tgz",
+        "sha256": "fed471574be2833246e92aef732d442011b847028c8bab05fefc54867b7a5c93",
+        "bytes": 183948,
+        "version": "0.16.8"
+      },
+      "sourceCommit": "cf79a57f53f20d564d25dd52b60e31a1eb477da6",
+      "updatedAt": "2026-11-23T09:35:22.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 2,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 698,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "gjz18342624299-arch/dsh-shopping-workbench",
+      "workbenchId": "wb-gjz18342624299-arch-dsh-shopping-workbench",
+      "owner": "gjz18342624299-arch",
+      "repository": "dsh-shopping-workbench",
+      "url": "https://github.com/gjz18342624299-arch/dsh-shopping-workbench",
+      "name": "双11省钱情报局",
+      "nameEn": "Double 11 Shopping Planner",
+      "description": {
+        "zh": "汇总公开促销线索，结合购物需求生成平台与时间建议，管理购买安排，并支持原生对话和日历导出。",
+        "en": "Research public promotions, suggest shopping platforms and timing, organize purchase plans, and use native chat and calendar export."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/gjz18342624299-arch/dsh-shopping-workbench/main/docs/screenshots/overview-v0330.png",
+          "alt": "双11省钱情报局 截图 1",
+          "width": 1635,
+          "height": 946,
+          "bytes": 202775,
+          "sha256": "e9342498dd326db40d3b1caa656f05da02d18988abe6e625ae69fa0b74c60686"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/gjz18342624299-arch/dsh-shopping-workbench/main/docs/screenshots/calendar-v0330.png",
+          "alt": "双11省钱情报局 截图 2",
+          "width": 1095,
+          "height": 942,
+          "bytes": 113890,
+          "sha256": "a392406d04330dcc630d42b6dc0b086daaa2a7b69399d1b9f9659c9b6beba914"
+        }
+      ],
+      "category": "research",
+      "version": "0.33.0",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/gjz18342624299-arch/dsh-shopping-workbench/releases/download/v0.33.0/dsh-shopping-workbench.tgz",
+        "sha256": "17d8da720f2c53b73b21cf61e553fd0abea016bf6d50fcddd7bbe00d6513775b",
+        "bytes": 211593,
+        "version": "0.33.0"
+      },
+      "sourceCommit": "409ad5f4df5d94d3ca87410498fb8378d71d414f",
+      "updatedAt": "2026-10-22T08:22:07.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 1,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 442,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "leriuslei/dsh-personalos",
+      "workbenchId": "wb-leriuslei-dsh-personalos",
+      "owner": "LeriusLei",
+      "repository": "dsh-personalos",
+      "url": "https://github.com/LeriusLei/dsh-personalos",
+      "name": "PersonalOS-个人任务管理+笔记收纳",
+      "nameEn": "PersonalOS",
+      "description": {
+        "zh": "把待办、随手采集和随笔收进一个本地工作台：任务总清单与今日待办自动同步，粘贴一段文字就自动起标题、分类、排版，沉淀成可检索的 Markdown 知识库；数据全部留在你自己的电脑里。",
+        "en": "A local-first workbench for tasks and notes: keep a master to-do list in sync with today's plan, paste any text and it is auto-titled, categorized and filed into a searchable Markdown knowledge base."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/LeriusLei/dsh-personalos/main/docs/screenshots/01-board.png",
+          "alt": "PersonalOS-个人任务管理+笔记收纳 截图 1",
+          "width": 1918,
+          "height": 997,
+          "bytes": 89869,
+          "sha256": "5ee1a87a43ed4976491357d5d5603db1791c38c0a1a3318fa90d3fae115a6ea1"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/LeriusLei/dsh-personalos/main/docs/screenshots/02-notes.png",
+          "alt": "PersonalOS-个人任务管理+笔记收纳 截图 2",
+          "width": 1918,
+          "height": 1062,
+          "bytes": 143948,
+          "sha256": "852bfefcd9654f06edee7f2df96d7d4978b5d54efaa29e3a9866c3aec8db4386"
+        }
+      ],
+      "category": "productivity",
+      "version": "1.3.1",
+      "distribution": {
+        "type": "github-source",
+        "url": "https://github.com/LeriusLei/dsh-personalos",
+        "commit": "5eeb209029ad345f3d89e0c16eb404210e723aa3",
+        "version": "1.3.1"
+      },
+      "sourceCommit": "5eeb209029ad345f3d89e0c16eb404210e723aa3",
+      "updatedAt": "2026-11-21T08:54:23.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 0,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        }
+      }
+    },
+    {
+      "id": "mehrocc/dsh-meeting-workspace",
+      "workbenchId": "wb-mehrocc-dsh-meeting-workspace",
+      "owner": "mehrocc",
+      "repository": "dsh-meeting-workspace",
+      "url": "https://github.com/mehrocc/dsh-meeting-workspace",
+      "name": "会议纪要工作台",
+      "nameEn": "Meeting Workspace",
+      "description": {
+        "zh": "在 DSH Desktop 中安排会议、采集录音与逐字稿，使用已配置的 AI 整理纪要、检索原文并跟进行动事项。",
+        "en": "Schedule meetings, capture audio and transcripts, and use configured AI models to organize notes, search source text, and track action items in DSH Desktop."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/mehrocc/dsh-meeting-workspace/main/docs/images/overview.png",
+          "alt": "会议纪要工作台 截图 1",
+          "width": 2560,
+          "height": 1500,
+          "bytes": 183059,
+          "sha256": "b340dc8c05d0be0d42d9d96d4379f24fd06d7efaec07d08299f322235808e90e"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/mehrocc/dsh-meeting-workspace/main/docs/images/transcript.png",
+          "alt": "会议纪要工作台 截图 2",
+          "width": 2560,
+          "height": 1500,
+          "bytes": 171199,
+          "sha256": "8dee81a75c91c32f8e4bf9dfea65c89b7726c1b5939d05f49af682074cc9e6b4"
+        }
+      ],
+      "category": "productivity",
+      "version": "0.16.22",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/mehrocc/dsh-meeting-workspace/releases/download/v0.16.22/dsh-meeting-workspace.tgz",
+        "sha256": "83ae17e5cc53ad108403a8beb4513145eecc1507e122730bfef627104e91569d",
+        "bytes": 597012,
+        "version": "0.16.22"
+      },
+      "sourceCommit": "59b8eb48f1465d41c85747d3bfd79fff1b973f05",
+      "updatedAt": "2026-11-13T09:59:06.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 1,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 221,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "mfanoffice/text2demo",
+      "workbenchId": "wb-mfanoffice-text2demo",
+      "owner": "mfanoffice",
+      "repository": "text2demo",
+      "url": "https://github.com/mfanoffice/text2demo",
+      "name": "文案转演示素材工作台",
+      "nameEn": "Text to Demo Workbench",
+      "description": {
+        "zh": "把一段口播文案拆成分镜，生成可逐步入场的演示动画，并出视频标题、标签与文生图三比例封面；本地校验越界/字幕区/动画，支持 8 种视觉主题。",
+        "en": "Split a voice-over script into storyboard pages, render a step-by-step animated deck, and produce video titles, tags and three-ratio AI covers; validates overflow, caption zone and animations locally, with 8 visual themes."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/mfanoffice/text2demo/main/docs/screenshots/overview.webp",
+          "alt": "文案转演示素材工作台 截图 1",
+          "width": 2880,
+          "height": 1628,
+          "bytes": 111294,
+          "sha256": "7e7547a48744573a1817bc26bdfea2bca3fb5adb1a06e54ae2fa42c1a8c6cb93"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/mfanoffice/text2demo/main/docs/screenshots/storyboard.webp",
+          "alt": "文案转演示素材工作台 截图 2",
+          "width": 2880,
+          "height": 1628,
+          "bytes": 131774,
+          "sha256": "0e450a9466a76716ac37e3069a415cfb97a00b90fcda236fbd9947718ceba9e2"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/mfanoffice/text2demo/main/docs/screenshots/cover.webp",
+          "alt": "文案转演示素材工作台 截图 3",
+          "width": 2880,
+          "height": 1628,
+          "bytes": 149466,
+          "sha256": "4a89889f6adb26d252ff485949a7f7ec866f08690d5eb31e5eb090abdf3de169"
+        }
+      ],
+      "category": "content",
+      "version": "1.0.14",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/mfanoffice/text2demo/releases/download/v1.0.14/text2demo.tgz",
+        "sha256": "0a8fa8b5871b328a05c1594fca0a5043df0b9184b01f3eec023a0d0040404783",
+        "bytes": 67073,
+        "version": "1.0.14"
+      },
+      "sourceCommit": "e69cd2f61ab0b2ee366a3294e3842ea0152a7c44",
+      "updatedAt": "2026-11-24T13:22:12.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 1,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 776,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "oil-oil/dsh-oil-creator",
+      "workbenchId": "wb-oil-oil-dsh-oil-creator",
+      "owner": "oil-oil",
+      "repository": "dsh-oil-creator",
+      "url": "https://github.com/oil-oil/dsh-oil-creator",
+      "name": "Oil 内容创作工作台",
+      "description": {
+        "zh": "管理本地视频内容、脚本、字幕、封面和发布状态，通过原生会话推进创作流程。",
+        "en": "Manage local video projects, scripts, subtitles, covers, and publishing status through native creator conversations."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/oil-oil/dsh-oil-creator/main/docs/images/workbench-overview.jpg",
+          "alt": "Oil 内容创作工作台 截图 1",
+          "width": 2614,
+          "height": 1696,
+          "bytes": 233081,
+          "sha256": "c589f06e8cfc29e0a88339eee02260baa6ec2a0c5383519d1de15fe88793399e"
+        }
+      ],
+      "category": "content",
+      "version": "0.2.1",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/oil-oil/dsh-oil-creator/releases/download/v0.2.1/dsh-oil-creator.tgz",
+        "sha256": "420ee8fe588bca4c60c1eda74e2a0d0c05e9e0efd885f933a8eed04945b7fb98",
+        "bytes": 714753,
+        "version": "0.2.1"
+      },
+      "sourceCommit": "6c944b23f9d8f022313fae3703b62a147727cfac",
+      "updatedAt": "2026-11-25T03:19:11.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 221,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 1525,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "oliverliy/projecthub",
+      "workbenchId": "wb-oliverliy-projecthub",
+      "owner": "OliverLiy",
+      "repository": "projectHub",
+      "url": "https://github.com/OliverLiy/projectHub",
+      "name": "项目总控台",
+      "description": {
+        "zh": "把同时在跑的多个项目按模块集中管理：状态、进度、待跟进与 DDL 风险一屏看完，内置概览、模块看板、状态看板、列表、日历、时间线、待跟进七个看板维度，并支持用自然语言增删改查项目——增删改先生成可读的变更清单，确认后才写入，且可一步撤销。",
+        "en": "Manage multiple parallel projects by module, with status, progress, follow-ups and deadline risk in one view. Includes overview, module board, status board, list, calendar, timeline and follow-up dashboards, plus natural-language create/update/delete/query that always previews a readable change list for confirmation before writing, with one-step undo."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/OliverLiy/projectHub/master/docs/images/overview.png",
+          "alt": "项目总控台 截图 1",
+          "width": 2882,
+          "height": 1960,
+          "bytes": 340844,
+          "sha256": "b1141be4586ffdc07d1c8fb86f856dc9be42915d53aa5023b319716ac1b5634e"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/OliverLiy/projectHub/master/docs/images/kanban.png",
+          "alt": "项目总控台 截图 2",
+          "width": 2882,
+          "height": 1960,
+          "bytes": 270437,
+          "sha256": "4aa41ee74a13b34f6fb9416092f5e87a1c5e2d94494e150ac866dc360324ae31"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/OliverLiy/projectHub/master/docs/images/calendar.png",
+          "alt": "项目总控台 截图 3",
+          "width": 2882,
+          "height": 1960,
+          "bytes": 307775,
+          "sha256": "3d12848665ffffcd7da552b4fa443bb76a2fa023155f2911ec56c5190e5508ba"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/OliverLiy/projectHub/master/docs/images/timeline.png",
+          "alt": "项目总控台 截图 4",
+          "width": 2882,
+          "height": 1960,
+          "bytes": 254342,
+          "sha256": "635af7a601bfb2178bfe7624b7c857a36ff2137a82e1961f2b580a00ceedbb03"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/OliverLiy/projectHub/master/docs/images/ai-fill.png",
+          "alt": "项目总控台 截图 5",
+          "width": 2882,
+          "height": 1960,
+          "bytes": 409767,
+          "sha256": "9fa2a3cd885e638cbe4b7a3dac7ca1af1396207e1edd64630534be3f7e1c0568"
+        }
+      ],
+      "category": "productivity",
+      "version": "1.0.1",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/OliverLiy/projectHub/releases/download/v1.0.1/dsh-workbench-project-console.tgz",
+        "sha256": "9419cc0a7d4f283ba2ac245bae856c88e2927fff4a094e9ded7e290cc729b126",
+        "bytes": 88084,
+        "version": "1.0.1"
+      },
+      "sourceCommit": "c7d4c4d49880916a91c9b57fd6c655a6689001a4",
+      "updatedAt": "2026-10-12T13:11:54.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 8,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 2084,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "sara2398/xiaohongshu-note-workbench",
+      "workbenchId": "wb-sara2398-xiaohongshu-note-workbench",
+      "owner": "sara2398",
+      "repository": "xiaohongshu-note-workbench",
+      "url": "https://github.com/sara2398/xiaohongshu-note-workbench",
+      "name": "小红书笔记创作",
+      "nameEn": "Xiaohongshu Note Studio",
+      "description": {
+        "zh": "根据主题和素材生成小红书笔记的标题、正文与话题标签，并支持编辑、保存和复制定稿。",
+        "en": "Turn topics and source material into Xiaohongshu note titles, body copy, and hashtags, with editing, local saving, and copy-ready drafts."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/sara2398/xiaohongshu-note-workbench/main/docs/images/overview.png",
+          "alt": "小红书笔记创作 截图 1",
+          "width": 1920,
+          "height": 1020,
+          "bytes": 240250,
+          "sha256": "c87502e55b802f6fc5cabf539b314effe214a8aaee13ebcfa1b9ad3f847b3ab6"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/sara2398/xiaohongshu-note-workbench/main/docs/images/result.png",
+          "alt": "小红书笔记创作 截图 2",
+          "width": 1489,
+          "height": 959,
+          "bytes": 215951,
+          "sha256": "5b791f99745306c0583f7d82deafbb349535ee370a788a60f53f097ac716dbf7"
+        }
+      ],
+      "category": "content",
+      "version": "0.1.1",
+      "distribution": {
+        "type": "github-source",
+        "url": "https://github.com/sara2398/xiaohongshu-note-workbench",
+        "commit": "60e0de77c58f92e6319212df33ad2ece53898726",
+        "version": "0.1.1"
+      },
+      "sourceCommit": "60e0de77c58f92e6319212df33ad2ece53898726",
+      "updatedAt": "2026-10-14T09:29:25.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 0,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        }
+      }
+    },
+    {
+      "id": "wisdomqin/product-update-tracker",
+      "workbenchId": "wb-wisdomqin-product-update-tracker",
+      "owner": "wisdomqin",
+      "repository": "product-update-tracker",
+      "url": "https://github.com/wisdomqin/product-update-tracker",
+      "name": "产品更新追踪",
+      "nameEn": "Product Update Tracker",
+      "description": {
+        "zh": "每天追踪 GitHub 仓库和公开网页的内容变化，以月历和中文日报集中呈现多个产品的更新。",
+        "en": "Track daily changes across GitHub repositories and public web pages, with a monthly calendar and Chinese update reports."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/wisdomqin/product-update-tracker/main/docs/images/overview.webp",
+          "alt": "产品更新追踪 截图 1",
+          "width": 1683,
+          "height": 947,
+          "bytes": 28154,
+          "sha256": "cee00667569da263354fec02d2a7888c5b4d75319d47e69f6aab543c2bd82049"
+        }
+      ],
+      "category": "research",
+      "version": "0.5.0",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/wisdomqin/product-update-tracker/releases/download/v0.5.0/product-update-tracker.tgz",
+        "sha256": "260adfcc214d307db67fb3cf52361ef5448ee92018c78100318e0bf7765e8b56",
+        "bytes": 48373,
+        "version": "0.5.0"
+      },
+      "sourceCommit": "cbdaae22e853a2c99791f78fde60b8d03f647f42",
+      "updatedAt": "2026-12-01T12:53:48.000Z",
+      "license": "Apache-2.0",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 4,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 736,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "id": "xyb-openharness-dsh-plugins/find-museum",
+      "workbenchId": "wb-xyb-openharness-dsh-plugins-find-museum",
+      "owner": "xyb-openharness-dsh-plugins",
+      "repository": "find-museum",
+      "url": "https://github.com/xyb-openharness-dsh-plugins/find-museum",
+      "name": "寻馆",
+      "nameEn": "Museum Atlas",
+      "description": {
+        "zh": "发现目的地及周边博物馆，收藏美食与景点，编排多日路线，导出路书或交给原生 Agent 继续完善。",
+        "en": "Discover museums near a destination, collect places, arrange multi-day itineraries, and export travel guides or refine them with the native Agent."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/xyb-openharness-dsh-plugins/find-museum/24d2aa7de6659c3341b2a708ef70a4c43e048236/demo/full/overview-0.2.4.jpg",
+          "alt": "寻馆 截图 1",
+          "width": 1958,
+          "height": 1101,
+          "bytes": 143188,
+          "sha256": "ff5668fcd359e2921cf1f92b99f0cd2357623bc507b4b844a777bab87fad27a1"
+        }
+      ],
+      "category": "other",
+      "version": "0.2.9",
+      "distribution": {
+        "type": "github-source",
+        "url": "https://github.com/xyb-openharness-dsh-plugins/find-museum",
+        "commit": "cb15e07ccc4c0a83790d72cb9940d70e1b16d1c3",
+        "version": "0.2.9"
+      },
+      "sourceCommit": "cb15e07ccc4c0a83790d72cb9940d70e1b16d1c3",
+      "updatedAt": "2026-11-12T20:09:03.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 0,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        }
+      }
+    },
+    {
+      "id": "zhaoweicmd/lawdesktop",
+      "workbenchId": "wb-zhaoweicmd-lawdesktop",
+      "owner": "zhaoweicmd",
+      "repository": "lawdesktop",
+      "url": "https://github.com/zhaoweicmd/lawdesktop",
+      "name": "律案工作台",
+      "nameEn": "LawCase Workbench",
+      "description": {
+        "zh": "把法律材料整理成可追溯的台账：材料版本、事实出处、条款级审核意见、五道验收与交付包，法律判断仍由律师作出。",
+        "en": "Turns case files into a traceable ledger of material versions, fact sources, clause-level opinions, five-gate checks and delivery packages, while leaving legal judgment to the lawyer."
+      },
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/zhaoweicmd/lawdesktop/main/docs/images/01-overview.png",
+          "alt": "律案工作台 截图 1",
+          "width": 1600,
+          "height": 900,
+          "bytes": 326033,
+          "sha256": "90d7e0b9805259e9566fb07df227cc3bc316bd67a933d30cb0bd40aa709c6ccd"
+        }
+      ],
+      "category": "productivity",
+      "version": "2.58.1",
+      "distribution": {
+        "type": "github-release",
+        "url": "https://github.com/zhaoweicmd/lawdesktop/releases/download/v2.58.1/lawcase-workbench.tgz",
+        "sha256": "eef7e649430dd4bb8c94af40021e4a6a9626237389aa1785d350ba5aa003ad28",
+        "bytes": 341888,
+        "version": "2.58.1"
+      },
+      "sourceCommit": "8fa508f893cdb591cc9701e5695957ca67266eea",
+      "updatedAt": "2026-11-02T02:15:14.000Z",
+      "license": "MIT",
+      "probe": {
+        "status": "ok"
+      },
+      "metrics": {
+        "githubStars": {
+          "value": 2,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        },
+        "npmDownloads30d": {
+          "value": null,
+          "checkedAt": null,
+          "status": "not_applicable"
+        },
+        "githubReleaseDownloads": {
+          "value": 177,
+          "checkedAt": "2026-12-07T13:41:19.360Z",
+          "status": "ok"
+        }
+      }
+    }
+  ]
+}

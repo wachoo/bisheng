@@ -56,6 +56,7 @@ const CompanyBoardPage = lazy(() => import("@/pages/CompanyBoards/CompanyBoardPa
 const TenantPage = lazy(() => import("@/pages/TenantPage"));
 const TenantSelect = lazy(() => import("@/pages/LoginPage/TenantSelect"));
 const DshPage = lazy(() => import("@/pages/DshPage"));
+const ClientDownloadPage = lazy(() => import("@/pages/ClientDownload/ClientDownloadPage").then((module) => ({ default: module.ClientDownloadPage })));
 
 const baseConfig = {
   //@ts-ignore
@@ -105,6 +106,9 @@ const RedirectWorkspaceToClient = () => {
 };
 
 const privateRouter = [
+  // F029 public download page; registered here too because a logged-in visitor
+  // is routed through this table, not publicRouter.
+  { path: "/zh/enterprise", element: <ClientDownloadPage />, errorElement: <RouteErrorBoundary /> },
   { path: "/desktop-login", element: <DshLogin />, errorElement: <RouteErrorBoundary /> },
   { path: "/oauth-consent", element: <OAuthConsent />, errorElement: <RouteErrorBoundary /> },
   { path: "/", element: <RedirectToExternalLink /> },
@@ -299,6 +303,8 @@ export const getAdminRouter = () => {
 }
 
 export const publicRouter = createBrowserRouter([
+  // F029: the login-free download page must be visible before authentication.
+  { path: "/zh/enterprise", element: <ClientDownloadPage />, errorElement: <RouteErrorBoundary /> },
   { path: "/desktop-login", element: <DshLogin />, errorElement: <RouteErrorBoundary /> },
   { path: "/oauth-consent", element: <OAuthConsent />, errorElement: <RouteErrorBoundary /> },
   { path: "/", element: <LoginPage />, errorElement: <RouteErrorBoundary /> },

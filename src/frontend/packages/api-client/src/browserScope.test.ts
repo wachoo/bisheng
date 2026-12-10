@@ -22,7 +22,8 @@ it('keeps session establishment and independent namespaces out of the bootstrap 
     '/api/v1/admin/request-scope', '/api/v1/admin/request-scope/bootstrap',
     '/api/v1/admin/tenant-scope', '/api/v1/dsh/browser-config', '/api/v1/dsh/token',
     '/api/v1/dsh/market/plugins', '/api/v2/workflow/invoke', '/api/oauth2/list',
-    '/api/v1/public/workflow/one/run', '/assets/bisheng/config.js',
+    '/api/v1/public/workflow/one/run', '/api/v1/client-packages',
+    '/api/v1/client-packages/abc/download', '/assets/bisheng/config.js',
     'https://other.test/api/v1/future-feature', '//other.test/api/v1/future-feature'])
     expect(needsBrowserScope('POST', path, 'http://localhost')).toBe(false);
   expect(hasIndependentScope({'Share-Token': 'synthetic-link'})).toBe(true);

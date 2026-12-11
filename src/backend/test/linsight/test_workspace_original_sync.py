@@ -144,3 +144,46 @@ async def test_previous_deliverable_reaches_executor_and_baseline(tmp_path):
     local = tmp_path / "output" / "report.xlsx"
     assert local.read_bytes() == objects[f"workspace/{SVID}/output/report.xlsx"]
     assert str(local) in {os.path.normpath(p) for p in task._baseline_files}
+
+
+async def test_ppt_project_restores_assets_without_overwriting_local_edits(tmp_path):
+    edited_page = tmp_path / "scratch/deck/pages/01.page"
+    edited_page.parent.mkdir(parents=True)
+    edited_page.write_bytes(b"updated in this turn")
+    files = {
+        "scratch/deck/deck.pptd": b"version: v2\n",
+        "scratch/deck/pages/01.page": b"old page",
+        "scratch/deck/assets/background.png": b"\x89PNG\r\n\x1a\n",
+        "scratch/notes.txt": b"not part of the PPT project",
+        "scratch/deck-old/deck.pptd": b"another project",
+    }
+    task = _task(str(tmp_path))
+    minio = _minio({f"workspace/{SVID}/{path}": data for path, data in files.items()})
+
+    with patch("bisheng.linsight.domain.task_exec.get_minio_storage", AsyncMock(return_value=minio)):
+        await task._sync_workspace_originals(SimpleNamespace(id=SVID))
+
+    manifest = tmp_path / "scratch/deck/deck.pptd"
+    asset = tmp_path / "scratch/deck/assets/background.png"
+    assert manifest.read_bytes() == files["scratch/deck/deck.pptd"]
+    assert asset.read_bytes() == files["scratch/deck/assets/background.png"]
+    assert edited_page.read_bytes() == b"updated in this turn"
+    assert not (tmp_path / "scratch/notes.txt").exists()
+    assert not (tmp_path / "scratch/deck-old").exists()
+    assert {os.path.normpath(p) for p in task._baseline_files} == {str(manifest), str(asset)}
+
+
+async def test_incomplete_ppt_project_is_not_restored_without_its_manifest(tmp_path):
+    objects = {
+        f"workspace/{SVID}/scratch/deck/pages/01.page": b"orphan page",
+        f"workspace/{SVID}/scratch/deck-old/deck.pptd": b"another project",
+    }
+    task = _task(str(tmp_path))
+    minio = _minio(objects)
+
+    with patch("bisheng.linsight.domain.task_exec.get_minio_storage", AsyncMock(return_value=minio)):
+        await task._sync_workspace_originals(SimpleNamespace(id=SVID))
+
+    minio.get_object_sync.assert_not_called()
+    assert not (tmp_path / "scratch").exists()
+    assert task._baseline_files == {}

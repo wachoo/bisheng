@@ -282,3 +282,28 @@ async def test_resume_on_other_node_restores_files(make_env, monkeypatch: pytest
     # Before the code ran, output/ and the raw upload were fetched; the markdown
     # view and scratch/ stay in object storage.
     assert binder.executor.runs == [{"in_workspace": True, "files": ["output/earlier.csv", "uploads/data.xlsx"]}]
+
+
+async def test_continue_ppt_restores_the_previous_project_before_code(make_env, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
+    manifest = "version: v2\npages:\n  - pages/01.page\n"
+    env = make_env(
+        [
+            _call("write_file", {"file_path": "/scratch/deck/deck.pptd", "content": manifest}, "deck"),
+            _call("write_file", {"file_path": "/scratch/deck/pages/01.page", "content": "elements: []"}, "page"),
+            AIMessage(content="写好了第一页"),
+            RUN_CODE,
+            AIMessage(content="继续制作"),
+        ]
+    )
+    runner, binder = _real_assembly(env, monkeypatch)
+    first = await env.submit("先写 PPT 的第一页")
+    assert (await env.run(first, runner)).status == "finished"
+    assert env.store.objects[f"workspace/{CID}/scratch/deck/deck.pptd"] == manifest.encode()
+    assert not os.path.exists(env.file_dir)
+
+    second = await env.submit("继续")
+    second.tools = [CODE_PAYLOAD]
+    assert (await env.run(second, runner)).status == "finished"
+    assert binder.executor.runs == [
+        {"in_workspace": True, "files": ["scratch/deck/deck.pptd", "scratch/deck/pages/01.page"]}
+    ]

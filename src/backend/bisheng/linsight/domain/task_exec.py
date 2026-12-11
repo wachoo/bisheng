@@ -62,6 +62,7 @@ from bisheng.linsight.domain.services.workbench_impl import LinsightWorkbenchImp
 from bisheng.linsight.domain.services.workspace_backend import (
     LARGE_TOOL_RESULTS_DIR,
     OUTPUT_DIR,
+    SCRATCH_DIR,
     UPLOADS_DIR,
     copy_workspace_prefix,
     workspace_prefix_for,
@@ -96,6 +97,8 @@ class TaskAlreadyInProgressError(Exception):
 LINSIGHT_RUN_LOCK_KEY_PREFIX = "linsight:run_lock:"
 # Pause between attempts of a resume that found the driver lock still held.
 _RESUME_LOCK_RETRY_SECONDS = 1.0
+
+_PPTD_PROJECT_DIR = f"{SCRATCH_DIR}/deck"
 
 
 class ConversationBusyError(TaskAlreadyInProgressError):
@@ -2296,8 +2299,9 @@ class LinsightWorkflowTask:
         ``_init_file_directory`` prefetches originals from THIS turn's ``files``.
         A later round of the same session (``/workbench/continue`` or ask_user
         resume) deletes that local directory and creates an empty one. The
-        workspace in MinIO still holds ``output/``, ``uploads/`` and
-        ``large_tool_results/``. ``ls`` reads MinIO, so those paths look present,
+        workspace in MinIO still holds the saved files, including PPTD projects
+        whose manifest lives at ``scratch/deck/deck.pptd``.
+        ``ls`` reads MinIO, so those paths look present,
         but the code interpreter only copy-ins ``file_dir``. Without this step
         ``open('output/金额表.xlsx')`` raises FileNotFoundError.
 
@@ -2317,11 +2321,19 @@ class LinsightWorkflowTask:
                 (OUTPUT_DIR, False),
                 (UPLOADS_DIR, True),
                 (LARGE_TOOL_RESULTS_DIR, False),
+                (_PPTD_PROJECT_DIR, False),
             ):
                 ls_res = await backend.als(zone)
                 if getattr(ls_res, "error", None):
                     continue
-                for entry in ls_res.entries or []:
+                entries = ls_res.entries or []
+                # The bundled PPT skill keeps its resumable project in the temporary zone.
+                if zone == _PPTD_PROJECT_DIR and not any(
+                    not entry.get("is_dir") and entry.get("path") == f"/{zone}/deck.pptd"
+                    for entry in entries
+                ):
+                    continue
+                for entry in entries:
                     rel = str(entry.get("path") or "").lstrip("/")
                     if not rel.startswith(f"{zone}/"):
                         continue

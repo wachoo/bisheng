@@ -3618,8 +3618,8 @@ class LinsightWorkflowTask:
         frontend can render a localized, user-friendly card instead of the raw
         provider message. ``exc`` (the original exception) is preferred for
         precise classification; without it the message string is classified
-        best-effort. The raw provider text is kept in ``detail`` for the
-        "view details" disclosure. Vendor-agnostic — see ``llm_error_classifier``.
+        best-effort. For a gateway HTML 404, the classifier returns a short
+        user-facing message in place of the raw provider page.
         """
         classified = classify_for_event(exc if exc is not None else error_msg)
         if classified.error_type == ErrorType.CONTEXT_OVERFLOW.value:
@@ -3636,7 +3636,7 @@ class LinsightWorkflowTask:
         public_error = FailureContextAdapter.safe_detail(exc) if exc is not None else "Task execution failed."
         # With an exception, public_payload adds the redacted detail; a message-only
         # failure (e.g. the agent reported one) carries its redacted message instead.
-        message_detail = {} if exc is not None else {"detail": FailureContextAdapter.public_text(error_msg)}
+        message_detail = {} if exc is not None else {"detail": FailureContextAdapter.public_text(classified.detail)}
         session_model.output_result = (
             FailureContextAdapter.public_payload(
                 {
@@ -3658,8 +3658,7 @@ class LinsightWorkflowTask:
         # Converge every task row the run never finished
         await self._terminate_unfinished_tasks()
 
-        # error_message event: keep ``error`` for backward compatibility (old
-        # clients display it raw); new fields drive the classified friendly card.
+        # Keep the legacy ``error`` field for older clients.
         await self._state_manager.push_message(
             MessageData(
                 event_type=MessageEventType.ERROR_MESSAGE,

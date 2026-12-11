@@ -408,8 +408,9 @@ class ScheduleCenterProcess(Process):
                 session = await LinsightSessionVersionDao.get_by_id(session_version_id)
                 if session is None or session.status in _TERMINAL_SESSION_STATUSES:
                     return
+                error_message = f"Task aborted unexpectedly: {error}"
                 try:
-                    from bisheng.common.services.llm_error_classifier import classify_for_event
+                    from bisheng.common.services.llm_error_classifier import ErrorType, classify_for_event
 
                     classified = classify_for_event(error)
                     error_type, error_code, detail = (
@@ -417,11 +418,13 @@ class ScheduleCenterProcess(Process):
                         classified.error_code,
                         classified.detail,
                     )
+                    if error_type == ErrorType.UPSTREAM_BUSY.value:
+                        error_message = detail
                 except Exception:  # classification is a nicety, the terminal write is not
                     error_type, error_code, detail = "unknown", None, str(error)
                 session.status = SessionVersionStatusEnum.FAILED
                 session.output_result = {
-                    "error_message": f"Task aborted unexpectedly: {error}",
+                    "error_message": error_message,
                     "error_code": error_code,
                     "error_type": error_type,
                     "detail": detail,

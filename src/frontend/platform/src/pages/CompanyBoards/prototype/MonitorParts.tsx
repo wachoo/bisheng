@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useContext, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { userContext } from "@/contexts/userContext";
 import type { MonitorScope, OperationalAsset, OperationalKind } from "@/controllers/API/companyMonitoring";
 import type { PrototypeViewProps } from "./types";
@@ -50,6 +50,7 @@ export function useMonitorIdentity() {
 }
 export function useMonitorFilters(fixedTopic?: string) {
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
   const scope: MonitorScope = {
     topic: fixedTopic ?? params.get("om-topic") ?? "",
     scene: params.get("om-scene") ?? "",
@@ -66,7 +67,7 @@ export function useMonitorFilters(fixedTopic?: string) {
         if (key !== "page") next.delete("om-page");
         return next;
       },
-      { replace: true },
+      { replace: true, state },
     );
   }
   function setHealth(entry: string, value: string) {
@@ -78,7 +79,7 @@ export function useMonitorFilters(fixedTopic?: string) {
         next.delete("om-page");
         return next;
       },
-      { replace: true },
+      { replace: true, state },
     );
   }
   return { scope, change, params, setHealth };

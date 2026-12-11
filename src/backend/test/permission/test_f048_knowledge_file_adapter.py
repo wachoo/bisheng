@@ -159,7 +159,7 @@ async def test_file_loader_reads_version_and_mode_through_facade(
         update_time=None,
         user_id=7,
     )
-    knowledge_row = SimpleNamespace(id=11, type=0)
+    knowledge_row = SimpleNamespace(id=11, type=0, tenant_id=5)
     monkeypatch.setattr(
         permission_module.KnowledgeFileDao,
         "query_by_id",
@@ -225,7 +225,7 @@ async def test_batch_target_builder_reuses_business_rows_without_dao_reload(
     knowledge = SimpleNamespace(
         id=11,
         tenant_id=5,
-        type=KnowledgeTypeEnum.SPACE.value,
+        type=KnowledgeTypeEnum.SPACE.value, auth_type="approval",
     )
     reload_file = AsyncMock(side_effect=AssertionError("candidate rows must not be reloaded"))
     reload_knowledge = AsyncMock(side_effect=AssertionError("verified space must not be reloaded"))

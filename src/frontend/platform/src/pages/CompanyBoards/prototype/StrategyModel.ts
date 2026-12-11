@@ -32,7 +32,7 @@ export function releaseKind(release: LedgerRow): AssetKind | null {
 
 export function annualReleases(data: BoardOverview) {
   return data.ledger.filter(row => row.kind === "release" && row.effective_date &&
-    row.effective_date <= data.cutoff && Number(row.effective_date.slice(0, 4)) === data.year);
+    row.effective_date <= data.cutoff && (data.detail_range || Number(row.effective_date.slice(0, 4)) === data.year));
 }
 
 export function strategyRows(data: BoardOverview) {

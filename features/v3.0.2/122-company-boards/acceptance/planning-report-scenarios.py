@@ -21,11 +21,10 @@ PYTHONPATH and the config environment variable pointing to an empty YAML map.
 import json
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
@@ -240,36 +239,14 @@ class PlanningReportScenarios(unittest.IsolatedAsyncioTestCase):
         evidence("T03", departments=owners, first_published=first_day, built=plan["built"],
                  observed_runs=board["runtime"]["observed_runs"], trend_rows=month["rows"])
 
-    async def test_t10_monthly_research_revisions(self):
-        # Choose three consecutive observable months within one reporting year.
-        year, last = (self.year, self.today.month) if self.today.month >= 3 else (self.year - 1, 12)
-        first, second = last - 2, last - 1
-        subject = {"id": str(uuid4()), "name": "到货验收信息识别", "project": "供应链数字化",
-                   "ai": True, "start": date(year, 1, 1).isoformat()}
-
-        async def report(month, revision, projects, days, value):
-            return await self.request("PUT", "research-report", data={
-                "year": year, "month": month, "revision": revision, "subjects": [subject],
-                "metrics": {"projects": projects, "equivalent_days": days, "equivalent_value": value},
-            })
-
-        initial = await report(first, 0, 5, 3, "0.24")
-        following = await report(second, 0, 8, 5, "0.4")
-        self.assertEqual((initial["metrics"]["projects"], following["metrics"]["projects"]), (5, 8))
-        await report(first, 1, 5, 4, "0.32")
-        observed = []
-        for month, source_month, revision, projects in ((first, first, 2, 5), (second, second, 1, 8),
-                                                        (last, second, 0, 8)):
-            row = await self.request("GET", "research-report", params={"board": "lead", "year": year, "month": month})
-            self.assertEqual((row["source"], row["source_month"], row["revision"], row["metrics"]["projects"]),
-                             ("direct", source_month, revision, projects))
-            self.assertEqual(row["subjects"], [{**subject, "end": None}])
-            expected_history = [{"month": first, "equivalent_days": "4", "equivalent_value": "0.32"}]
-            if month >= second:
-                expected_history.append({"month": second, "equivalent_days": "5", "equivalent_value": "0.4"})
-            self.assertEqual(row["history"], expected_history)
-            observed.append(row)
-        evidence("T10", reports=observed)
+    async def test_t10_retired_research_routes(self):
+        for method, route in (
+            ("GET", "research-report"), ("PUT", "research-report"),
+            ("GET", "research-subjects"), ("PUT", "research-subjects"),
+        ):
+            with self.subTest(method=method, route=route):
+                response = await self.client.request(method, route, params={"year": self.year, "board": "lead"})
+                self.assertEqual(response.status_code, 404, response.text)
 
 
 if __name__ == "__main__":

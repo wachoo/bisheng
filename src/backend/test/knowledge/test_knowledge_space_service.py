@@ -71,6 +71,7 @@ def _make_space(
 ) -> Knowledge:
     return Knowledge(
         id=space_id,
+        tenant_id=1,
         user_id=user_id,
         name="Knowledge Space",
         type=KnowledgeTypeEnum.SPACE.value,

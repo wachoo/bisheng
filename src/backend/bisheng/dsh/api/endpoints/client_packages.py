@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.schemas.api import resp_200
 from bisheng.dsh.domain.models.client_package import DshClientPackage
-from bisheng.dsh.domain.services.client_package import DshClientPackageService
+from bisheng.dsh.domain.services.client_package import DEFAULT_ARCH, DshClientPackageService
 
 router = APIRouter()
 
@@ -27,6 +27,7 @@ def _view(row: DshClientPackage, *, admin: bool) -> dict:
     data = {
         "id": row.id,
         "platform": row.platform,
+        "arch": row.arch,
         "version": row.version,
         "file_name": row.file_name,
         "size": row.size,
@@ -105,6 +106,7 @@ async def admin_client_packages(
 async def admin_upload_client_package(
     platform: str = Form(...),
     version: str = Form(...),
+    arch: str = Form(DEFAULT_ARCH),
     file: UploadFile = File(...),
     user=Depends(UserPayload.get_admin_user),
     service: DshClientPackageService = Depends(client_package_service),
@@ -113,6 +115,7 @@ async def admin_upload_client_package(
         size = await _uploaded_size(file)
         row = await service.upload(
             platform=platform,
+            arch=arch,
             version=version,
             file_name=file.filename or "",
             size=size,

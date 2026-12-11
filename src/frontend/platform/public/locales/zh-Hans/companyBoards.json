@@ -1,4 +1,16 @@
 {
+  "assetDepartments": {
+    "field": "所属部门",
+    "skillContent": "Skill 内容",
+    "skillDescription": "说明",
+    "unassigned": "部门待归属",
+    "editAsset": "编辑 {{name}} 的所属部门",
+    "automatic": "按系统归属",
+    "automaticCurrent": "按系统归属（{{department}}）",
+    "save": "保存所属部门",
+    "saved": "所属部门已保存",
+    "search": "搜索"
+  },
   "range": {
     "launched": "已投产",
     "healthDefinition": "按统计范围内的执行成功率分级。",
@@ -366,19 +378,8 @@
   "loading": "正在读取看板数据…",
   "denied": "当前账号没有此看板的访问权限",
   "spaces": {
-    "directoryTitle": "空间目录",
-    "statusTitle": "空间状态",
-    "departmentSpaces": "部门知识空间",
-    "all": "全部空间",
-    "manage": "管理部门空间",
-    "scope": "空间范围",
     "name": "名称",
     "department": "所属部门",
-    "status": "运行状态",
-    "access": "访问方式",
-    "display": "工作台显示",
-    "hidden": "已隐藏",
-    "shown": "已显示",
     "empty": "暂无记录",
     "by": "按以下对象配置",
     "space": "知识空间",
@@ -388,18 +389,6 @@
     "category": "业务分类",
     "apply": "应用到所选 {{count}} 项",
     "inherit": "恢复继承",
-    "saved": "已更新 {{count}} 项",
-    "states": {
-      "0": "未发布",
-      "1": "可用",
-      "2": "复制中",
-      "3": "重建中",
-      "4": "失败"
-    },
-    "accessTypes": {
-      "public": "公开加入",
-      "private": "私有",
-      "approval": "审批加入"
-    }
+    "saved": "已更新 {{count}} 项"
   }
 }

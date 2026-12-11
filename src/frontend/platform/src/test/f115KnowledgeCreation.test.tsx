@@ -325,6 +325,7 @@ type LibraryKind = "space" | "qa";
 
 function renderLibraryForm(kind: LibraryKind, options: {
   editing?: boolean;
+  systemAdmin?: boolean;
   onOpenChange?: () => void;
   onLoadEnd?: () => void;
 } = {}) {
@@ -337,7 +338,7 @@ function renderLibraryForm(kind: LibraryKind, options: {
     onLoadEnd: options.onLoadEnd ?? vi.fn(),
   };
   return render(
-    <userContext.Provider value={{ user: { leaf_tenant_id: 60 } } as never}>
+    <userContext.Provider value={{ user: { leaf_tenant_id: 60, is_global_super: options.systemAdmin } } as never}>
       {kind === "space"
         ? <KnowledgeLibraryDialog {...props} scope={scope} api={api} />
         : <QaLibraryDialog {...props} />}
@@ -361,6 +362,25 @@ async function submitLibrary(buttonName: string | RegExp) {
   await waitFor(() => expect(submit).toBeEnabled());
   fireEvent.click(submit);
 }
+
+it.each((["space", "qa"] as const))("saves a department independently from existing %s settings", async kind => {
+  const assignment = "/api/v1/company-boards/asset-departments/knowledge%3A23";
+  const getContext = mock.request.get.getMockImplementation()!;
+  mock.request.get.mockImplementation((url: string) => url === assignment
+    ? Promise.resolve({
+        item: { id: "knowledge:23", name: "Library", kind: "knowledge", department_id: null, override_department_id: null, revision: 0 },
+        departments: [{ id: 9, name: "Finance", parent_id: null }],
+      })
+    : getContext(url));
+  renderLibraryForm(kind, { editing: true, systemAdmin: true });
+  fireEvent.click(await screen.findByRole("button", { name: "assetDepartments.editAsset" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Finance" }));
+  fireEvent.click(screen.getByRole("button", { name: "assetDepartments.save" }));
+  await waitFor(() => expect(mock.request.put).toHaveBeenCalledExactlyOnceWith(
+    assignment, { department_id: 9, revision: 0 }, undefined,
+  ));
+  expect(libraryUpdate(kind)).not.toHaveBeenCalled();
+});
 
 it.each((["space", "qa"] as const))('creates the library when both board fields are forbidden', async kind => {
   mock.request.get.mockRejectedValue(new ApiError({ status_code: 403 }, { message: 'Forbidden' }))

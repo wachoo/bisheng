@@ -556,9 +556,9 @@ test.each([
   expect(input.onSend).not.toHaveBeenCalled();
 });
 
-test('a configured knowledge base hidden from the composer has no tag and survives tag edits', () => {
-  const shown = { id: '1', name: 'Shown KB', type: 'org' };
-  const hidden = { id: '2', name: 'Hidden KB', type: 'org' };
+test('a configured space hidden from the composer has no chip and survives chip edits', () => {
+  const shown = { id: '1', name: 'Shown KB', type: 'space' };
+  const hidden = { id: '2', name: 'Hidden KB', type: 'space' };
   const input = {
     ...props(),
     bsConfig: { ...config, orgKbs: [{ id: 1, name: 'Shown KB' }, { id: 2, name: 'Hidden KB', show_in_composer: false }] },
@@ -569,8 +569,25 @@ test('a configured knowledge base hidden from the composer has no tag and surviv
   expect(screen.getByText('Shown KB')).toBeInTheDocument();
   expect(screen.queryByText('Hidden KB')).not.toBeInTheDocument();
 
-  document.querySelector('[data-composer-reference="space:org:1"]')!.remove();
+  document.querySelector('[data-composer-reference="space:space:1"]')!.remove();
   fireEvent.input(screen.getByRole('textbox'));
 
   expect(input.onSelectedOrgKbsChange).toHaveBeenLastCalledWith([hidden]);
+});
+
+test('shows a tag filter on a hidden configured space and lets the user remove it', () => {
+  const space = { id: '2', name: 'Hidden space', type: 'space' };
+  const input = {
+    ...props(),
+    bsConfig: { ...config, orgKbs: [{ id: 2, name: space.name, show_in_composer: false }] },
+    selectedOrgKbs: [{ ...space, tag: { id: 7, name: 'Reports' } }],
+  };
+  render(<AiChatInput {...input} />);
+
+  expect(screen.getByText(space.name)).toBeInTheDocument();
+  expect(screen.getByText('#Reports')).toBeInTheDocument();
+  document.querySelector('[data-composer-reference="space-tag:2:7"]')!.remove();
+  fireEvent.input(screen.getByRole('textbox'));
+
+  expect(input.onSelectedOrgKbsChange).toHaveBeenLastCalledWith([space]);
 });

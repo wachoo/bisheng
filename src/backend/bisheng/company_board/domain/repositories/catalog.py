@@ -3,6 +3,10 @@ import json
 from sqlalchemy import case, func
 from sqlmodel import select
 
+from bisheng.company_board.domain.repositories.asset_departments import (
+    assignment_department_names,
+    department_overrides,
+)
 from bisheng.company_board.domain.repositories.planning_departments import board_departments
 from bisheng.company_board.domain.repositories.space_attribution import department_by_space
 from bisheng.company_board.domain.repositories.workbench_employees import workbench_assets
@@ -16,8 +20,11 @@ from bisheng.linsight.domain.models.linsight_skill import LinsightSkill
 from bisheng.tool.domain.const import ToolPresetType
 from bisheng.tool.domain.models.gpts_tools import GptsTools, GptsToolsType
 
-
 EXTERNAL_EXECUTION_OBSERVATION = "external"
+
+
+def personal_skill_name(ident: int) -> str:
+    return f"个人 Skill #{ident}"
 
 
 async def remote_dify_asset_keys(tenant_id: int, asset_keys) -> set[str]:
@@ -25,9 +32,7 @@ async def remote_dify_asset_keys(tenant_id: int, asset_keys) -> set[str]:
     if not app_ids:
         return set()
     async with get_async_db_session() as session:
-        query = select(App.id).where(
-            App.tenant_id == tenant_id, App.app_kind == "remote_dify", App.id.in_(app_ids)
-        )
+        query = select(App.id).where(App.tenant_id == tenant_id, App.app_kind == "remote_dify", App.id.in_(app_ids))
         return {f"app:{app_id}" for app_id in (await session.exec(query)).all()}
 
 
@@ -77,7 +82,8 @@ def employee_sources(tenant_id):
 
 async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tuple[list[dict], list[dict]]:
     """Project board-visible assets, creation dates and current reporting departments."""
-    sources = employee_sources(tenant_id) + [
+    sources = [
+        *employee_sources(tenant_id),
         (
             "knowledge",
             "knowledge",
@@ -100,11 +106,17 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
             "skill",
             select(
                 LinsightSkill.id,
-                func.coalesce(func.nullif(LinsightSkill.display_name, ""), LinsightSkill.name),
-                LinsightSkill.description,
+                case(
+                    (
+                        LinsightSkill.owner_user_id == 0,
+                        func.coalesce(func.nullif(LinsightSkill.display_name, ""), LinsightSkill.name),
+                    )
+                ),
+                case((LinsightSkill.owner_user_id == 0, LinsightSkill.description)),
                 LinsightSkill.create_time,
-                LinsightSkill.created_by,
-            ).where(LinsightSkill.tenant_id == tenant_id, LinsightSkill.owner_user_id == 0, LinsightSkill.enabled == 1),
+                case((LinsightSkill.owner_user_id != 0, LinsightSkill.owner_user_id), else_=LinsightSkill.created_by),
+                LinsightSkill.owner_user_id != 0,
+            ).where(LinsightSkill.tenant_id == tenant_id, LinsightSkill.enabled == 1),
         ),
         (
             "tool",
@@ -151,6 +163,9 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
                 asset["name"] = mcp_display_name(extra[1], name)
             if prefix == "knowledge":
                 asset["knowledge_type"] = extra[0]
+            if prefix == "skill" and extra[0]:
+                asset["name"] = personal_skill_name(ident)
+                asset["personal_skill"] = True
             if owner:
                 owners.setdefault(owner, []).append(asset)
             assets.append(asset)
@@ -158,7 +173,7 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
     ordered_owners = sorted(owners)
     for offset in range(0, len(ordered_owners), 500):
         query = (
-            select(UserDepartment.user_id, func.min(Department.id))
+            select(UserDepartment.user_id, func.min(Department.id), func.min(Department.name))
             .join(Department, Department.id == UserDepartment.department_id)
             .where(
                 Department.tenant_id == tenant_id,
@@ -169,9 +184,11 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
             .group_by(UserDepartment.user_id)
             .having(func.count(Department.id) == 1)
         )
-        for owner, department in (await session.exec(query)).all():
+        for owner, department, name in (await session.exec(query)).all():
             for asset in owners[owner]:
                 asset["department_id"] = departments.resolve(department)
+                if asset["kind"] == "skill":
+                    asset["department_name"] = name
     spaces = {
         int(asset["id"].partition(":")[2]): asset
         for asset in assets
@@ -184,6 +201,15 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
                 # when an administrator from another unit created or published it.
                 spaces[ident]["department_id"] = department
                 spaces[ident]["department_space"] = True
+    overrides = await department_overrides(session, tenant_id)
+    if overrides:
+        names = await assignment_department_names(session, tenant_id)
+        for asset in assets:
+            raw_department = overrides.get(asset["id"])
+            if raw_department is not None:
+                asset["department_id"] = departments.resolve(raw_department)
+                asset["department_name"] = names.get(raw_department)
+                asset["override_department_id"] = raw_department
     return departments.options, sorted(assets, key=lambda a: (a["kind"], a["name"], a["id"]))
 
 

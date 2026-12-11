@@ -1,4 +1,5 @@
 """Adapt authorized managed bundles to the assistant's native tool interface."""
+
 import asyncio
 import shutil
 from pathlib import Path, PurePosixPath
@@ -33,7 +34,7 @@ async def bind_skill_tools(rows, tools):
         except (FileNotFoundError, ValueError):
             return "Skill file unavailable"
         observation = current_observation.get()
-        if observation and row.owner_user_id == 0 and PurePosixPath(path.replace("\\", "/")) == PurePosixPath("SKILL.md"):
+        if observation and PurePosixPath(path.replace("\\", "/")) == PurePosixPath("SKILL.md"):
             observation.record("skill", row.id, "entered", f"skill:{row.id}")
         return instructions
 
@@ -55,9 +56,13 @@ async def bind_skill_tools(rows, tools):
         interpreter.executor.local_sync_path = workspace.name
         interpreter.executor.assistant_skill_outputs = True
 
-    tools.append(StructuredTool.from_function(
-        read_skill, name="read_assistant_skill",
-        description="Read SKILL.md before using a matching skill. Read referenced files by relative path. "
-                    "Use the code interpreter to create the requested file in this turn. Successful file_list outputs are attached to the final answer automatically. Do not transcribe signed URL parameters. Available skills:\n" + catalog,
-    ))
+    tools.append(
+        StructuredTool.from_function(
+            read_skill,
+            name="read_assistant_skill",
+            description="Read SKILL.md before using a matching skill. Read referenced files by relative path. "
+            "Use the code interpreter to create the requested file in this turn. Successful file_list outputs are attached to the final answer automatically. Do not transcribe signed URL parameters. Available skills:\n"
+            + catalog,
+        )
+    )
     return workspace

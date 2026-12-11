@@ -1,4 +1,5 @@
 import { AssetContextFields, type AssetContextHandle } from "@/pages/CompanyBoards/AssetContextFields";
+import { AssetDepartmentSetting } from "@/pages/CompanyBoards/AssetDepartment";
 import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
 import { Button, Input, Textarea, notification } from '@bisheng/ui';
 import { Outlined } from "bisheng-icons";
@@ -231,6 +232,13 @@ export function QaLibraryDialog({ datalist, open, onOpenChange, onLoadEnd, mode 
                     </div>
                 </div>
                 <AssetContextFields knowledge ref={assetContext} assetKey={mode === "edit" && currentLib ? "knowledge:" + currentLib.id : undefined} />
+                {open && mode === "edit" && currentLib && user?.is_global_super === true && (
+                    <AssetDepartmentSetting
+                        assetId={`knowledge:${currentLib.id}`}
+                        assetName={currentLib.name}
+                        enabled={!isSubmitting}
+                    />
+                )}
                 <DialogFooter>
                     <DialogClose asChild>
                         <Button variant="outlined" color="default">{t('cancel')}</Button>

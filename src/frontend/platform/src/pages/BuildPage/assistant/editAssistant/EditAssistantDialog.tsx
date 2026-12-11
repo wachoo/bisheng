@@ -1,5 +1,6 @@
 // @ts-strict-ignore
 import { AssetContextFields, type AssetContextHandle } from "@/pages/CompanyBoards/AssetContextFields";
+import { AssetDepartmentSetting } from "@/pages/CompanyBoards/AssetDepartment";
 import { showApiError } from "@/controllers/request";
 import { Button, Input, Textarea, notification } from '@bisheng/ui';
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
@@ -130,6 +131,7 @@ export default function EditAssistantDialog({ assetId, logo, viewLogo, name, des
                 {errors.desc && <p className="bisheng-tip mt-1">{errors.desc}</p>}
             </div>
             <AssetContextFields ref={assetContext} assetKey={"assistant:" + assetId} />
+            {assetId && <AssetDepartmentSetting assetId={"assistant:" + assetId} assetName={name} />}
         </div>
         <DialogFooter>
             <DialogClose asChild>

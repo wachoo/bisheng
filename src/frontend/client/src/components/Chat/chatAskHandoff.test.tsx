@@ -39,7 +39,7 @@ function useLanding({ cid = 'new', ready = true, catalog = models, task = false 
     selectModel, onModelUnavailable: rejected, onTake,
   });
 }
-const question: ChatAsk = { text: 'Count entries', modelId: 2, space: { id: 'space-1', name: 'Knowledge' } };
+const question: ChatAsk = { text: 'Count entries', modelId: 2, space: { id: '101', name: 'Knowledge' } };
 beforeEach(() => localStorage.clear());
 
 test('selects the conversation layout on the first render while the fresh chat and config are pending', () => {
@@ -100,7 +100,7 @@ test('a cached task conversation waits for the fresh daily chat and sends once w
   expect(send).toHaveBeenCalledTimes(0);
   view.rerender({ cid: 'new', ready: true, catalog: models, task: true });
   expect(send).toHaveBeenCalledTimes(1);
-  expect(send).toHaveBeenCalledWith({ text: 'Count entries', model: 2, kbs: [{ id: 'space-1', name: 'Knowledge', type: 'space' }], mode: 'daily' });
+  expect(send).toHaveBeenCalledWith({ text: 'Count entries', model: 2, kbs: [{ id: '101', name: 'Knowledge', type: 'space' }], mode: 'daily' });
   expect(readConversationModel('tester', 'daily', 'new')).toBe('2');
   act(() => mockActivate());
   expect(send).toHaveBeenCalledTimes(1);
@@ -138,12 +138,12 @@ test.each([1, 2])('a knowledge ask settles once with shared model %s and survive
   }, { wrapper: ({ children }) => <StrictMode><RecoilRoot>{children}</RecoilRoot></StrictMode> });
   expect(select).toHaveBeenCalledTimes(1);
   expect(send).toHaveBeenCalledTimes(1);
-  expect(send).toHaveBeenCalledWith({ text: 'Count entries', model: modelId, kbs: [{ id: 'space-1', name: 'Knowledge', type: 'space' }] });
+  expect(send).toHaveBeenCalledWith({ text: 'Count entries', model: modelId, kbs: [{ id: '101', name: 'Knowledge', type: 'space' }] });
   parkChatAsk({ ...question, text: 'Another question', modelId });
   act(() => mockActivate());
   expect(select).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenCalledTimes(2);
-  expect(send).toHaveBeenLastCalledWith({ text: 'Another question', model: modelId, kbs: [{ id: 'space-1', name: 'Knowledge', type: 'space' }] });
+  expect(send).toHaveBeenLastCalledWith({ text: 'Another question', model: modelId, kbs: [{ id: '101', name: 'Knowledge', type: 'space' }] });
   act(() => mockActivate());
   expect(send).toHaveBeenCalledTimes(2);
   view.unmount();

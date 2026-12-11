@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { writeSpaceAttribution } from "@/controllers/API/spaceAttribution";
-import DepartmentSpaces from "@/pages/KnowledgePage/DepartmentSpaces";
 import { SpaceAttribution } from "./SpaceAttribution";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({t: (key: string) => key}) }));
@@ -10,12 +9,6 @@ vi.mock("@/contexts/userContext", async () => {
   const {createContext} = await import("react");
   return {userContext: createContext({user:{user_id:1, tenant_id:1, is_child_admin:true}})};
 });
-vi.mock("@/controllers/API/departmentKnowledgeSpace", () => ({
-  getSpaceStatus: async (departmentOnly: boolean) => [
-    {id:1, name:"Team library", department_id:10, department_name:"Procurement", state:1, auth_type:"approval"},
-    ...departmentOnly ? [] : [{id:2, name:"Private space", state:1, auth_type:"private"}],
-  ],
-}));
 vi.mock("@/controllers/API/spaceAttribution", () => ({
   readSpaceAttribution: async () => ({
     departments: [{id:10,name:"Procurement"}, {id:11,name:"Planning"}],
@@ -26,15 +19,6 @@ vi.mock("@/controllers/API/spaceAttribution", () => ({
   writeSpaceAttribution: vi.fn().mockResolvedValue({changed:2}),
 }));
 vi.mock("@/controllers/request", () => ({showApiError:vi.fn()}));
-
-it("lets a tenant administrator see space status without file or global management actions", async () => {
-  render(<QueryClientProvider client={new QueryClient()}><DepartmentSpaces scope={{ identityKey: "user:1", tenantId: 1, managementTenantId: 1, view: "admin" }} /></QueryClientProvider>);
-  expect(await screen.findByText("Team library")).toBeTruthy();
-  expect(screen.queryByRole("button", {name:"spaces.manage"})).toBeNull();
-  fireEvent.change(screen.getByRole("combobox"), {target:{value:"all"}});
-  expect(await screen.findByText("Private space")).toBeTruthy();
-  expect(screen.queryByRole("link")).toBeNull();
-});
 
 it("saves two department rules together and clears selections when changing to spaces", async () => {
   render(<QueryClientProvider client={new QueryClient()}><SpaceAttribution /></QueryClientProvider>);

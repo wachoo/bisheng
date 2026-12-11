@@ -6,6 +6,7 @@ from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.schemas.api import resp_200
 from bisheng.company_board.domain.schemas.drilldown_range import DrilldownWindow
 from bisheng.company_board.domain.schemas.ledger import BoardKind, LedgerEdit, LedgerInput
+from bisheng.company_board.domain.services.asset_departments import can_assign_asset_department
 from bisheng.company_board.domain.services.boards import (
     board_access,
     board_request_scope,
@@ -19,6 +20,7 @@ from bisheng.company_board.domain.services.drilldown_range import resolve_drilld
 from bisheng.company_board.domain.services.publication_report import employee_construction
 
 from .asset_context import router as asset_context_router
+from .asset_departments import router as asset_departments_router
 from .drilldown_range import parse_detail_range
 from .feedback import router as feedback_router
 from .monitoring import router as monitoring_router
@@ -31,6 +33,7 @@ from .work_records import router as work_records_router
 
 router = APIRouter(prefix="/company-boards", tags=["Company boards"], dependencies=[Depends(board_request_scope)])
 router.include_router(asset_context_router)
+router.include_router(asset_departments_router)
 router.include_router(planning_router)
 router.include_router(representatives_router)
 router.include_router(feedback_router)
@@ -43,7 +46,8 @@ router.include_router(work_records_router)
 
 @router.get("/access")
 async def get_access(user: UserPayload = Depends(UserPayload.get_login_user)):
-    return resp_200(await board_access(user))
+    access = await board_access(user)
+    return resp_200({**access, "assign_asset_department": can_assign_asset_department(user)})
 
 
 @router.get("/overview")

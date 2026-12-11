@@ -3,7 +3,6 @@ import { useConversationKnowledge } from './useConversationKnowledge';
 
 const k1 = [{ id: '101', name: 'K1', type: 'space' }];
 const k2 = [{ id: '202', name: 'K2', type: 'space' }];
-const org = [{ id: '303', name: 'Organization', type: 'org' }];
 beforeEach(() => localStorage.clear());
 
 it('isolates accounts and restores saved selections across remounts', () => {
@@ -21,14 +20,14 @@ it('isolates accounts and restores saved selections across remounts', () => {
 });
 
 it('applies defaults to new chats and preserves explicit clears', () => {
-  const chat = renderHook(({ cid }) => useConversationKnowledge('u1', cid, org), {
-    initialProps: { cid: 'new' },
+  const chat = renderHook(({ cid, defaults }) => useConversationKnowledge('u1', cid, defaults), {
+    initialProps: { cid: 'new', defaults: k1 },
   });
-  expect(chat.result.current.selectedOrgKbs).toEqual(org);
+  expect(chat.result.current.selectedOrgKbs).toEqual(k1);
   act(() => chat.result.current.setSelectedOrgKbs([]));
-  chat.rerender({ cid: 'c1' });
+  chat.rerender({ cid: 'c1', defaults: k2 });
   expect(chat.result.current.selectedOrgKbs).toEqual([]);
-  chat.rerender({ cid: 'new' });
+  chat.rerender({ cid: 'new', defaults: k2 });
   expect(chat.result.current.selectedOrgKbs).toEqual([]);
 });
 
@@ -56,19 +55,25 @@ it('binds retained callbacks to their original conversation', () => {
 it('keeps main-chat and subscription drafts separate', () => {
   const main = renderHook(() => useConversationKnowledge('u1', 'new'));
   act(() => main.result.current.setSelectedOrgKbs(k1));
-  const dock = renderHook(() => useConversationKnowledge('u1', 'new', [], true, 'subscription'));
+  const dock = renderHook(() => useConversationKnowledge('u1', 'new', [], 'subscription'));
   expect(dock.result.current.selectedOrgKbs).toEqual([]);
   act(() => dock.result.current.setSelectedOrgKbs(k2));
   expect(main.result.current.selectedOrgKbs).toEqual(k1);
 });
 
-it('keeps knowledge spaces when organization knowledge is disabled', () => {
-  const chat = renderHook(({ enabled }) => useConversationKnowledge('u1', 'c1', [], enabled), {
-    initialProps: { enabled: true },
-  });
-  act(() => chat.result.current.setSelectedOrgKbs([...org, ...k1]));
-  chat.rerender({ enabled: false });
-  expect(chat.result.current.selectedOrgKbs).toEqual(k1);
+it('restores legacy IDs in their first position using the tagged space when present', () => {
+  const tagged = { ...k1[0], tag: { id: 7, name: 'Reports' } };
+  const storageKey = 'bs-conversation:u1:knowledge:c1';
+  localStorage.setItem(storageKey, JSON.stringify([
+    { id: '0101', name: 'Old name', type: 'org' }, ...k2, tagged,
+    { id: '303', name: 'Migrated', type: 'org' }, { id: 'bad', name: 'Invalid', type: 'org' },
+    { id: '404', name: 'Unsupported', type: 'qa' },
+  ]));
+  const { result } = renderHook(() => useConversationKnowledge('u1', 'c1'));
+  const selection = [tagged, ...k2, { id: '303', name: 'Migrated', type: 'space' }];
+  expect(result.current.selectedOrgKbs).toEqual(selection);
+  act(() => result.current.setSelectedOrgKbs((current) => current.filter((item) => item.id !== '202')));
+  expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([selection[0], selection[2]]);
 });
 
 it('retains mounted selections when persistent storage is unavailable', () => {

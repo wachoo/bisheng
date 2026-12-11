@@ -37,6 +37,7 @@ import {
 } from "@/controllers/hooks/knowledge";
 import { showApiError } from "@/controllers/request";
 import { AssetContextFields, type AssetContextHandle } from "@/pages/CompanyBoards/AssetContextFields";
+import { AssetDepartmentSetting } from "@/pages/CompanyBoards/AssetDepartment";
 import {
   parseSpaceTags,
   spaceSettingsDraft,
@@ -307,6 +308,13 @@ function SettingsEditor({
                 managementTenantId={scope.managementTenantId}
                 disabled={busy}
                 onDirtyChange={setAssetContextDirty}
+              />
+            )}
+            {canEdit && (
+              <AssetDepartmentSetting
+                assetId={`knowledge:${spaceId}`}
+                assetName={original.name}
+                enabled={!busy}
               />
             )}
           </div>

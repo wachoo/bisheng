@@ -93,9 +93,20 @@ async def test_used_apps_filter_with_visible_before_pagination():
             "flow_type": FlowType.ASSISTANT.value,
             "logo": "",
         },
+        {"id": "dify-1", "flow_type": FlowType.REMOTE_DIFY.value, "logo": ""},
+        {"id": "dify-hidden", "flow_type": FlowType.REMOTE_DIFY.value, "logo": ""},
     ]
-    visible = [candidates[0]]
-    filter_by_action = AsyncMock(return_value=visible)
+    visible_ids = {"wf-1", "dify-1"}
+
+    def filter_visible(_user, rows, action):
+        assert action == "visible"
+        return [row for row in rows if row["id"] in visible_ids]
+
+    filter_by_action = AsyncMock(side_effect=filter_visible)
+    remote_links = [
+        SimpleNamespace(type_detail=remote_id, update_time=last_used_at)
+        for remote_id in ("dify-1", "dify-hidden")
+    ]
 
     with (
         patch.object(
@@ -111,7 +122,7 @@ async def test_used_apps_filter_with_visible_before_pagination():
         patch.object(
             apps_mod.UserLinkDao,
             "get_user_link",
-            return_value=[],
+            side_effect=[remote_links, []],
         ),
         patch.object(
             apps_mod.FlowDao,
@@ -155,8 +166,8 @@ async def test_used_apps_filter_with_visible_before_pagination():
         candidates,
         "visible",
     )
-    assert result.data["total"] == 1
-    assert [item["id"] for item in result.data["list"]] == ["wf-1"]
+    assert result.data["total"] == 2
+    assert [item["id"] for item in result.data["list"]] == ["wf-1", "dify-1"]
 
 
 async def test_pin_used_app_requires_visible_action():

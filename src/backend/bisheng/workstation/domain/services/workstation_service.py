@@ -695,6 +695,33 @@ class WorkStationService(BaseService):
         )
         return data.model_copy(update={"tools": [*(data.tools or []), *added]})
 
+    @staticmethod
+    async def anormalize_legacy_knowledge_selection(
+        selection: UseKnowledgeBaseParam | None,
+    ) -> UseKnowledgeBaseParam | None:
+        """Route spaces from the legacy organization picker to space authorization."""
+        if selection is None or not selection.organization_knowledge_ids:
+            return selection
+
+        from bisheng.knowledge.domain.repositories.knowledge_compatibility_repository import (
+            KnowledgeCompatibilityRepository,
+        )
+
+        org_ids = selection.organization_knowledge_ids
+        resource_types = await KnowledgeCompatibilityRepository().aresource_types(org_ids)
+        space_ids = [ident for ident in org_ids if resource_types.get(ident) == "knowledge_space"]
+        if not space_ids:
+            return selection
+
+        moved_ids = set(space_ids)
+        return UseKnowledgeBaseParam.model_validate(
+            {
+                **selection.model_dump(),
+                "organization_knowledge_ids": [ident for ident in org_ids if ident not in moved_ids],
+                "knowledge_space_ids": list(dict.fromkeys([*(selection.knowledge_space_ids or []), *space_ids])),
+            }
+        )
+
     @classmethod
     async def afilter_org_kbs_by_visible_permission(
         cls,

@@ -18,6 +18,7 @@ from bisheng.company_board.domain.repositories.supplement import list_supplement
 from bisheng.company_board.domain.schemas.supplement import SupplementInput
 from bisheng.company_board.domain.services import supplement
 from bisheng.core.context.tenant import current_tenant_id, set_current_tenant_id
+from bisheng.linsight.domain.models.linsight_skill import LinsightSkill
 
 
 def form(kind, *, day="2026-01-01", parent=None, **fields):
@@ -91,6 +92,24 @@ class SupplementTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(later[0]["fields"], {"direction": "财务"})
         with self.assertRaises(BoardLedgerInvalidError):
             await self.write(form("asset-profile", parent="tool:outside", direction="采购"))
+
+    async def test_personal_skill_profiles_are_omitted_from_registers(self):
+        async with self.engine.begin() as conn:
+            await conn.run_sync(LinsightSkill.__table__.create)
+        async with self.session() as db:
+            db.add_all(
+                [
+                    LinsightSkill(
+                        tenant_id=3, id=1, owner_user_id=15, name="personal", description="私有", object_path="private"
+                    ),
+                    LinsightSkill(tenant_id=3, id=2, name="shared", description="公用", object_path="shared"),
+                ]
+            )
+            await db.commit()
+        for key in ("skill:1", "skill:2", "skill:3", "skill:invalid"):
+            await save_supplement(3, 15, form("asset-profile", parent=key, description="旧资料"), {key})
+        rows = await list_supplements(3, None, ["asset-profile"])
+        self.assertEqual([row["parent_id"] for row in rows], ["skill:2"])
 
     def test_schema_rejects_invalid_classification_dates_amount_and_empty_profile(self):
         for factory in (

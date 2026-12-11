@@ -471,6 +471,10 @@ class LinsightSkillDao:
                 .where(col(LinsightSkill.owner_user_id) == owner_user_id)
                 .values(enabled=enabled, update_time=datetime.now())
             )
+            if enabled:
+                statement = statement.execution_options(
+                    catalog_publication=("personal-skill", tid, skill_id, owner_user_id)
+                )
             result = await session.exec(statement)
             await session.commit()
             return result.rowcount > 0

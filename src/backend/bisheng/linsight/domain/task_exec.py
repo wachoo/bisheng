@@ -62,6 +62,7 @@ from bisheng.linsight.domain.services.workbench_impl import LinsightWorkbenchImp
 from bisheng.linsight.domain.services.workspace_backend import (
     LARGE_TOOL_RESULTS_DIR,
     OUTPUT_DIR,
+    SCRATCH_DIR,
     UPLOADS_DIR,
     copy_workspace_prefix,
     workspace_prefix_for,
@@ -96,6 +97,8 @@ class TaskAlreadyInProgressError(Exception):
 LINSIGHT_RUN_LOCK_KEY_PREFIX = "linsight:run_lock:"
 # Pause between attempts of a resume that found the driver lock still held.
 _RESUME_LOCK_RETRY_SECONDS = 1.0
+
+_PPTD_PROJECT_DIR = f"{SCRATCH_DIR}/deck"
 
 
 class ConversationBusyError(TaskAlreadyInProgressError):
@@ -2296,8 +2299,9 @@ class LinsightWorkflowTask:
         ``_init_file_directory`` prefetches originals from THIS turn's ``files``.
         A later round of the same session (``/workbench/continue`` or ask_user
         resume) deletes that local directory and creates an empty one. The
-        workspace in MinIO still holds ``output/``, ``uploads/`` and
-        ``large_tool_results/``. ``ls`` reads MinIO, so those paths look present,
+        workspace in MinIO still holds the saved files, including PPTD projects
+        whose manifest lives at ``scratch/deck/deck.pptd``.
+        ``ls`` reads MinIO, so those paths look present,
         but the code interpreter only copy-ins ``file_dir``. Without this step
         ``open('output/金额表.xlsx')`` raises FileNotFoundError.
 
@@ -2317,11 +2321,19 @@ class LinsightWorkflowTask:
                 (OUTPUT_DIR, False),
                 (UPLOADS_DIR, True),
                 (LARGE_TOOL_RESULTS_DIR, False),
+                (_PPTD_PROJECT_DIR, False),
             ):
                 ls_res = await backend.als(zone)
                 if getattr(ls_res, "error", None):
                     continue
-                for entry in ls_res.entries or []:
+                entries = ls_res.entries or []
+                # The bundled PPT skill keeps its resumable project in the temporary zone.
+                if zone == _PPTD_PROJECT_DIR and not any(
+                    not entry.get("is_dir") and entry.get("path") == f"/{zone}/deck.pptd"
+                    for entry in entries
+                ):
+                    continue
+                for entry in entries:
                     rel = str(entry.get("path") or "").lstrip("/")
                     if not rel.startswith(f"{zone}/"):
                         continue
@@ -3618,8 +3630,8 @@ class LinsightWorkflowTask:
         frontend can render a localized, user-friendly card instead of the raw
         provider message. ``exc`` (the original exception) is preferred for
         precise classification; without it the message string is classified
-        best-effort. The raw provider text is kept in ``detail`` for the
-        "view details" disclosure. Vendor-agnostic — see ``llm_error_classifier``.
+        best-effort. For a gateway HTML 404, the classifier returns a short
+        user-facing message in place of the raw provider page.
         """
         classified = classify_for_event(exc if exc is not None else error_msg)
         if classified.error_type == ErrorType.CONTEXT_OVERFLOW.value:
@@ -3636,7 +3648,7 @@ class LinsightWorkflowTask:
         public_error = FailureContextAdapter.safe_detail(exc) if exc is not None else "Task execution failed."
         # With an exception, public_payload adds the redacted detail; a message-only
         # failure (e.g. the agent reported one) carries its redacted message instead.
-        message_detail = {} if exc is not None else {"detail": FailureContextAdapter.public_text(error_msg)}
+        message_detail = {} if exc is not None else {"detail": FailureContextAdapter.public_text(classified.detail)}
         session_model.output_result = (
             FailureContextAdapter.public_payload(
                 {
@@ -3658,8 +3670,7 @@ class LinsightWorkflowTask:
         # Converge every task row the run never finished
         await self._terminate_unfinished_tasks()
 
-        # error_message event: keep ``error`` for backward compatibility (old
-        # clients display it raw); new fields drive the classified friendly card.
+        # Keep the legacy ``error`` field for older clients.
         await self._state_manager.push_message(
             MessageData(
                 event_type=MessageEventType.ERROR_MESSAGE,

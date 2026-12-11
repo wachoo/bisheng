@@ -140,8 +140,8 @@ Root 租户的技能不会下放给子租户，每个租户都要各导一份。
 - 包里的二进制资产（模板 .pptx、字体、图片）**不能被 `read_file` 读**（会被二进制守卫拦下），
   只能由代码执行器打开。
 - `output/` 是唯一交付区（每次运行自动创建）；`skills/`、`scratch/`、`uploads/` 都不会被当作交付物。
-  `scratch/` **从不**自动创建，要自己 `os.makedirs`。跨轮追问时服务端只把上一轮的 `output/` 与 `uploads/`
-  拷进新会话，**`scratch/` 跨轮即丢**。
+  写入新的 `scratch/` 子目录前先用 `os.makedirs` 创建。跨轮执行会回填 `output/`、`uploads/` 原件和
+  `large_tool_results/`。当前工作区已有 `scratch/deck/deck.pptd` 时，`scratch/deck/` 随 PPT 工程回填。
 - 交付物排序按文件类型（`linsight/domain/utils.py` 的 `_DELIVERABLE_TYPE_RANK`）：
   md/docx/pdf/html = 0，xlsx/csv = 1，pptx = 2，未知 = 3，图片 = 4，同档再按 mtime。
   这是**按类型**不是按轮次：只要 `output/` 里有一个 `.md`，它就**永远**压过 `.xlsx`/`.pptx` 成为用户看到的

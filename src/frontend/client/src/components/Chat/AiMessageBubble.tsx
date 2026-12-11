@@ -771,7 +771,11 @@ function AssistantBubble({
                 {/* Error state — replaces the body when nothing streamed in, and sits
                     below it when a partial answer did. */}
                 {!showWaiting && message.error && (
-                    isTransientError ? (
+                    resolvedErrorType === 'upstream_busy' ? (
+                        // A pending task row may still be here until its history reloads.
+                        // TaskTurnPanel supplies the retry that preserves task mode.
+                        <ChatErrorCard errorType={resolvedErrorType} />
+                    ) : isTransientError ? (
                         // Transient upstream hiccup (rate limit / busy): calm neutral
                         // notice + Retry (re-sends the last user message via regenerate),
                         // never the red error bubble.

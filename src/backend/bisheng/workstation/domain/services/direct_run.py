@@ -1495,7 +1495,7 @@ class DirectRunner:
         )
 
     async def _default_sync_workspace(self, ctx: DirectRunContext, backend: Any, file_dir: str) -> None:
-        """Fetch ``output/``, ``uploads/`` and ``large_tool_results/`` into the local cache.
+        """Restore the current conversation's workspace inputs for the interpreter.
 
         Reuses ``LinsightWorkflowTask._sync_workspace_originals``: the method reads
         only ``file_dir``, ``_baseline_files`` and ``_workspace_backend`` of its

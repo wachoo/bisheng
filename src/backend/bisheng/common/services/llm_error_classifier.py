@@ -41,6 +41,11 @@ from bisheng.common.errcode.linsight import (
     LinsightContextOverflowError,
     LinsightTaskExecutionError,
 )
+from bisheng.common.services.failure_context import (
+    UPSTREAM_BUSY_ERROR_TYPE,
+    UPSTREAM_BUSY_MESSAGE,
+    FailureContextAdapter,
+)
 
 
 class Behavior(str, enum.Enum):
@@ -70,6 +75,7 @@ class ErrorType(str, enum.Enum):
     AUTH_ERROR = "auth_error"
     RATE_LIMIT = "rate_limit"
     SERVICE_UNAVAILABLE = "service_unavailable"
+    UPSTREAM_BUSY = UPSTREAM_BUSY_ERROR_TYPE
     NETWORK_TIMEOUT = "network_timeout"
     TASK_ABORTED = "task_aborted"
     # F087: still over the model's context window after compression and a retry.
@@ -542,6 +548,23 @@ class ClassifiedError:
     detail: str
 
 
+def _is_upstream_html_404(error: BaseException | str) -> bool:
+    if isinstance(error, str):
+        page = error
+    else:
+        if _status_code(error) not in (None, 404):
+            return False
+        body = getattr(error, "body", None)
+        page = body if isinstance(body, str) and body else str(error)
+
+    page = page.lower().rstrip()
+    return (
+        "<html" in page
+        and page.endswith("</html>")
+        and ("<title>404 not found</title>" in page or "<h1>404 not found</h1>" in page)
+    )
+
+
 def classify_for_event(error: BaseException | str) -> ClassifiedError:
     """Unwrap → label → structured payload for ``_handle_task_failure``.
 
@@ -551,15 +574,17 @@ def classify_for_event(error: BaseException | str) -> ClassifiedError:
     which get their own codes so logs and Open API callers can tell them apart.
     The frontend still branches on ``error_type``.
     """
-    if isinstance(error, str):
+    cause = error if isinstance(error, str) else unwrap(error)
+    if _is_upstream_html_404(cause) and (isinstance(error, str) or _from_model_service(error)):
         return ClassifiedError(
-            error_type=label_text(error).value,
+            error_type=ErrorType.UPSTREAM_BUSY.value,
             error_code=LinsightBishengLLMError.Code,
-            detail=error,
+            detail=UPSTREAM_BUSY_MESSAGE,
         )
-    error_type = label_error(unwrap(error))
+
+    error_type = label_text(cause) if isinstance(cause, str) else label_error(cause)
     umbrella = LinsightBishengLLMError.Code
-    if error_type is ErrorType.UNKNOWN and not _from_model_service(error):
+    if error_type is ErrorType.UNKNOWN and isinstance(error, BaseException) and not _from_model_service(error):
         umbrella = LinsightTaskExecutionError.Code
     return ClassifiedError(
         error_type=error_type.value,
@@ -578,8 +603,6 @@ def _from_model_service(error: BaseException) -> bool:
     otherwise it is a platform failure (e.g. an AttributeError in quota code) and
     gets 11091.
     """
-    from bisheng.common.services.failure_context import FailureContextAdapter
-
     seen: set[int] = set()
     pending = [error]
     while pending and len(seen) < 64:

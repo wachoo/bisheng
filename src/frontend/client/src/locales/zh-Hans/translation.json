@@ -638,7 +638,8 @@
     "saveToKnowledgeSaving": "正在存入知识空间…",
     "saveToKnowledgeSuccess": "已存入知识空间：{{name}}",
     "saveToKnowledgePending": "已提交审批，通过后将存入知识空间",
-    "saveToKnowledgeFailed": "存入知识空间失败，请稍后重试"
+    "saveToKnowledgeFailed": "存入知识空间失败，请稍后重试",
+    "upstream_busy": "上游服务器繁忙，请稍后重试"
   },
   "com_message": {
     "document_preview": "文档预览",

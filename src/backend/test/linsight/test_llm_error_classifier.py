@@ -7,9 +7,14 @@ plus the order-sensitivity trap (quota must win over the 429 rate-limit branch)
 and the cross-vendor content-filter signatures.
 """
 
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import httpx
 import openai
 import pytest
 
+from bisheng.common.services.failure_context import FailureContextAdapter
 from bisheng.common.services.llm_error_classifier import (
     Behavior,
     ErrorType,
@@ -34,6 +39,74 @@ def make_exc(cls, *, message="", code=None, body=None, status_code=None):
     if status_code is not None:
         exc.status_code = status_code
     return exc
+
+
+_GATEWAY_404_PAGE = (
+    "<html>\r\n<head><title>404 Not Found</title></head>\r\n"
+    "<body>\r\n<center><h1>404 Not Found</h1></center>\r\n"
+    "<hr><center>nginx</center>\r\n</body>\r\n</html>"
+)
+_UPSTREAM_BUSY_MESSAGE = "上游服务器繁忙，请稍后重试"  # noqa: RUF001
+
+
+def _gateway_404_error():
+    response = httpx.Response(
+        404,
+        text=_GATEWAY_404_PAGE,
+        request=httpx.Request("POST", "https://provider.example/v1/chat/completions"),
+    )
+    return openai.NotFoundError(
+        f"model=test-model: {_GATEWAY_404_PAGE}", response=response, body=_GATEWAY_404_PAGE
+    )
+
+
+def test_gateway_html_404_returns_friendly_task_error():
+    provider_error = _gateway_404_error()
+    task_error = RuntimeError(f"Agent task execution failed: {provider_error}")
+    task_error.__cause__ = provider_error
+
+    for error in (task_error, str(task_error)):
+        event = classify_for_event(error)
+        assert event.error_type == "upstream_busy"
+        assert event.detail == _UPSTREAM_BUSY_MESSAGE
+
+    assert classify_behavior(provider_error) is Behavior.DEGRADABLE
+
+
+@pytest.mark.parametrize("with_exception", [True, False])
+async def test_task_failure_persists_and_broadcasts_friendly_message(monkeypatch, with_exception):
+    from bisheng.linsight.domain import task_exec
+
+    task = task_exec.LinsightWorkflowTask()
+    task._state_manager = SimpleNamespace(set_session_version_info=AsyncMock(), push_message=AsyncMock())
+    task._terminate_unfinished_tasks = AsyncMock()
+    monkeypatch.setattr(task_exec.linsight_execute_utils, "persist_task_turn_message", AsyncMock())
+    monkeypatch.setattr(task_exec, "settings", SimpleNamespace(aget_all_config=AsyncMock(return_value={})))
+    session = SimpleNamespace(status=None, output_result=None)
+    error = _gateway_404_error()
+
+    await task._handle_task_failure(session, str(error), exc=error if with_exception else None)
+
+    assert session.output_result["error_message"] == _UPSTREAM_BUSY_MESSAGE
+    pushed = task._state_manager.push_message.await_args.args[0].data
+    assert pushed["error"] == pushed["detail"] == _UPSTREAM_BUSY_MESSAGE
+    public = FailureContextAdapter.public_payload(session.output_result)
+    assert public["error_message"] == public["detail"] == _UPSTREAM_BUSY_MESSAGE
+
+
+def test_json_model_not_found_retains_provider_detail():
+    response = httpx.Response(
+        404,
+        request=httpx.Request("POST", "https://provider.example/v1/chat/completions"),
+    )
+    provider_error = openai.NotFoundError(
+        "The model does not exist", response=response, body={"code": "model_not_found"}
+    )
+
+    event = classify_for_event(provider_error)
+
+    assert event.error_type == "unknown"
+    assert event.detail == "The model does not exist"
 
 
 # --------------------------------------------------------------------------- #

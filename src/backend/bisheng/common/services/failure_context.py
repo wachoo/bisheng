@@ -19,6 +19,9 @@ from loguru import logger
 
 from bisheng.common.schemas.failure import FailureCategory, FailureContext, FailureInfo, FailureReason
 
+UPSTREAM_BUSY_ERROR_TYPE = "upstream_busy"
+UPSTREAM_BUSY_MESSAGE = "上游服务器繁忙，请稍后重试"  # noqa: RUF001
+
 _CONTEXT = "_bisheng_failure_context"
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _SERVICE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
@@ -394,21 +397,24 @@ class FailureContextAdapter:
         clean.pop("failure_info", None)
         for key in ("exception", "detail"):
             clean.pop(key, None)
+        public_message = UPSTREAM_BUSY_MESSAGE if clean.get("error_type") == UPSTREAM_BUSY_ERROR_TYPE else None
         for key in ("files", "file_list"):
             if isinstance(clean.get(key), list):
                 clean[key] = [cls.public_payload(item) if isinstance(item, dict) else item for item in clean[key]]
         for key in ("error", "error_message", "error_msg", "错误信息"):
             if key in clean and isinstance(clean[key], str):
-                clean[key] = cls.safe_detail(exc) if exc is not None else "Request failed."
+                clean[key] = public_message or (cls.safe_detail(exc) if exc is not None else "Request failed.")
         if info:
             clean["failure_info"] = info
         if exc is not None:
             # Redacted type + message for the card's "view details"; without a
             # dependency failure_id the card shows reference_id for support.
-            clean["detail"] = cls.public_detail(exc)
+            clean["detail"] = public_message or cls.public_detail(exc)
             # A registered business error code already tells the user what to do.
             if not info and not business:
                 clean["reference_id"] = cls.reference(exc)
+        elif public_message is not None:
+            clean["detail"] = public_message
         return clean
 
     @classmethod

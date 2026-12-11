@@ -15,6 +15,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
+import httpx
+import openai
 import pytest
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
@@ -263,6 +265,19 @@ async def test_run_failed_fields(monkeypatch: pytest.MonkeyPatch, tmp_path):
     # The detail is the redacted public text, not the raw exception string.
     assert "10.0.0.8" not in data["detail"]
     assert data["reference_id"]
+
+
+async def test_run_failed_hides_a_model_gateway_html_404(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    body = "<html><title>404 Not Found</title><body>nginx</body></html>"
+    request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
+    response = httpx.Response(404, request=request, text=body)
+    unavailable = openai.NotFoundError(body, response=response, body=body)
+
+    events, _legacy = await _run(monkeypatch, tmp_path, [unavailable])
+
+    assert events[-1]["type"] == "run_failed"
+    assert events[-1]["data"]["reason"] == "upstream_busy"
+    assert events[-1]["data"]["detail"] == "上游服务器繁忙，请稍后重试"  # noqa: RUF001
 
 
 async def test_interrupt_maps_to_ask_user(monkeypatch: pytest.MonkeyPatch, tmp_path):

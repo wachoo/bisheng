@@ -100,7 +100,8 @@ export function errorCopyKey(errorType?: string, surface?: 'chat'): string {
 // Transient upstream hiccups (throttling / timeout / 5xx) recover on their own, so
 // they get the calm neutral ServiceBusyNotice (+ optional retry) rather than the red
 // failure card — a rate limit is the model vendor's availability blip, not a fault.
-// Mirrors the classifier's RETRYABLE bucket.
+// The gateway HTML 404 gets the same manual retry affordance, while the backend
+// still classifies it as non-retryable for automatic model retries.
 //
 // `file_parse_busy` is deliberately NOT here despite being recoverable: the turn is
 // already lost (the attachment never made it into the prompt), so a Retry button
@@ -110,6 +111,7 @@ const TRANSIENT_TYPES = new Set([
     'rate_limit',
     'network_timeout',
     'service_unavailable',
+    'upstream_busy',
 ]);
 
 /** Would this failure render as the calm busy notice rather than the red card?
@@ -133,6 +135,17 @@ export function ChatErrorCard({
     surface,
 }: ChatErrorCardProps) {
     const localize = useLocalize();
+    if (errorType === 'upstream_busy') {
+        return (
+            <ServiceBusyNotice
+                desc={localize('com_linsight.upstream_busy')}
+                icon="attention"
+                onRetry={onRetry}
+                retrying={retrying}
+            />
+        );
+    }
+
     const failure = parseFailureInfo(failureInfo);
     // Preserve the release line's actionable credit/context feedback.
     const serviceFailure = ['credit_exhausted', 'context_overflow', 'context_compress_failed'].includes(errorType ?? '')

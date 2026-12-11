@@ -650,7 +650,8 @@
     "saveToKnowledgeSaving": "Saving to knowledge space…",
     "saveToKnowledgeSuccess": "Saved to knowledge space: {{name}}",
     "saveToKnowledgePending": "Submitted for approval; it will be saved to the knowledge space once approved",
-    "saveToKnowledgeFailed": "Failed to save to knowledge space, please try again later"
+    "saveToKnowledgeFailed": "Failed to save to knowledge space, please try again later",
+    "upstream_busy": "The upstream server is busy. Please try again later."
   },
   "com_message": {
     "document_preview": "Document preview",

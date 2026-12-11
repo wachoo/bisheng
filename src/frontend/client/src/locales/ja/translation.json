@@ -635,7 +635,8 @@
     "saveToKnowledgeSaving": "ナレッジスペースに保存中…",
     "saveToKnowledgeSuccess": "ナレッジスペースに保存しました：{{name}}",
     "saveToKnowledgePending": "承認申請を送信しました。承認後にナレッジスペースへ保存されます",
-    "saveToKnowledgeFailed": "ナレッジスペースへの保存に失敗しました。後でもう一度お試しください"
+    "saveToKnowledgeFailed": "ナレッジスペースへの保存に失敗しました。後でもう一度お試しください",
+    "upstream_busy": "上流サーバーが混み合っています。しばらくしてからもう一度お試しください。"
   },
   "com_message": {
     "document_preview": "ドキュメントプレビュー",

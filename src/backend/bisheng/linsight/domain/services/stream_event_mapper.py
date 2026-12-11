@@ -1066,7 +1066,7 @@ class UnifiedEventOutput:
             data = run_events.RunFailedData(
                 code=classified.error_code,
                 reason=classified.error_type,
-                detail=FailureContextAdapter.public_text(error),
+                detail=FailureContextAdapter.public_text(classified.detail),
                 reference_id=None,
             )
         await self._emit_terminal(self._event(run_events.RUN_FAILED, data))

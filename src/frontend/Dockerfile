@@ -8,7 +8,7 @@ RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 # missing packages instead of the whole dependency graph.
 RUN pnpm config set store-dir /pnpm-store
 RUN --mount=type=cache,id=bisheng-pnpm-store,target=/pnpm-store \
-    cd /app && pnpm install --frozen-lockfile
+    cd /app && sh scripts/install-deps.sh --frozen-lockfile
 RUN cd /app && pnpm --filter bisheng build && pnpm --filter bishengchat build
 
 FROM nginx

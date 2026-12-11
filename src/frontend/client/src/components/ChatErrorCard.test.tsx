@@ -14,13 +14,34 @@ jest.mock("bisheng-icons", () => ({
   Outlined: new Proxy({}, { get: () => () => null }),
   Filled: new Proxy({}, { get: () => () => null }),
 }));
-jest.mock("~/components/ServiceBusyNotice", () => ({ ServiceBusyNotice: () => null }));
+jest.mock("~/components/ui/Button", () => ({
+  Button: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => (
+    <button type="button" onClick={onClick}>{children}</button>
+  ),
+}));
+jest.mock("~/utils", () => ({ cn: () => "" }));
 
 beforeAll(async () => {
   await mockI18n.init({ lng: "zh-Hans", resources: { "zh-Hans": { translation: { ...zh, api_errors: apiErrors } } } });
 });
 
 describe("ChatErrorCard", () => {
+  it("replaces the upstream HTML error with a retry message", () => {
+    const onRetry = jest.fn();
+    render(
+      <ChatErrorCard
+        errorType="upstream_busy"
+        detail="<html><title>404 Not Found</title></html>"
+        onRetry={onRetry}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("上游服务器繁忙，请稍后重试");
+    expect(screen.queryByText(zh.com_linsight_error_view_detail)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: zh.com_error_retry }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it("renders the dedicated copy for a truncated model output", () => {
     render(<ChatErrorCard errorType="output_truncated" />);
     expect(screen.getByText(zh.com_linsight_error_title_output_truncated)).toBeInTheDocument();

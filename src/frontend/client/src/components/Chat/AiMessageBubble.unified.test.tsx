@@ -48,7 +48,7 @@ jest.mock("~/components/ChatErrorCard", () => ({
     mockErrorCards.push(props);
     return null;
   },
-  isTransientErrorType: () => false,
+  isTransientErrorType: (errorType?: string) => errorType === "upstream_busy",
 }));
 jest.mock("~/components/Chat/MessageFeedbackButtons", () => ({ MessageFeedbackButtons: () => null }));
 jest.mock("~/api/apps", () => ({ likeChatApi: jest.fn(), disLikeCommentApi: jest.fn() }));
@@ -84,9 +84,9 @@ const taskRow = (extra: Partial<ChatMessage> = {}): ChatMessage => ({
   ...extra,
 });
 
-const renderBubble = (message: ChatMessage, runPage: boolean) => {
+const renderBubble = (message: ChatMessage, runPage: boolean, onRegenerate?: () => void) => {
   const wrap = (node: ReactNode) => <RunPageContext.Provider value={runPage}>{node}</RunPageContext.Provider>;
-  return render(wrap(<AiMessageBubble message={message} isLatest />));
+  return render(wrap(<AiMessageBubble message={message} isLatest onRegenerate={onRegenerate} />));
 };
 const emit = (event: Record<string, unknown>, id: string) =>
   act(() => {
@@ -245,6 +245,12 @@ describe("failed direct answer", () => {
     });
     // No generic line stands in for the detail.
     expect((mockErrorCards[0] as { fallbackMessage?: string }).fallbackMessage).toBeFalsy();
+  });
+
+  it("uses the upstream busy card when the unified run has an empty error text", () => {
+    const onRegenerate = jest.fn();
+    renderBubble(taskRow({ ...failed, errorCode: 11090, errorType: "upstream_busy", errorText: "" }), true, onRegenerate);
+    expect(mockErrorCards).toEqual([{ errorType: "upstream_busy" }]);
   });
 });
 

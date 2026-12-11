@@ -1,6 +1,6 @@
 {
   "title": "Feedback issues",
-  "scope": "Observed successful tasks first rated negatively in the selected period, grouped by status at the cutoff.",
+  "scope": "Successful tasks first rated negatively in the selected period, grouped by resolution status.",
   "pending": "Open",
   "closed": "Resolved",
   "retry": "Reload",

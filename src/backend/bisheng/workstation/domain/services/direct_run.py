@@ -927,6 +927,7 @@ class DirectRunner:
             if executor is not None and getattr(executor, "workspace_prefix", None):
                 # ``sync_to_workspace`` calls it for every file it mirrored.
                 executor.on_workspace_file = relay.synced
+                executor.on_workspace_publication = relay.synced
 
     async def _cleanup_local(self, ctx: DirectRunContext) -> None:
         """Remove the local cache of the workspace; object storage keeps the files (C8).
@@ -1072,6 +1073,8 @@ class DirectRunner:
         gate: _SafetyGate,
         intake: AttachmentIntake | None,
     ) -> str:
+        from bisheng.common.board_observation import BoardObservation, observe_workbench_skill_reads
+        from bisheng.company_board.domain.services.workbench_observation import direct_segment, personal_workbench
         from bisheng_langchain.linsight.event import NeedUserInput
 
         # The agent is built while the quota is checked. Admission is awaited in
@@ -1105,23 +1108,33 @@ class DirectRunner:
             },
             run_metrics.current(),
         )
+        workbench = (
+            None if ctx.unattended else await personal_workbench(ctx.tenant_id, ctx.user_id, ctx.conversation_id)
+        )
+        clock = None
+        if workbench:
+            clock = BoardObservation("workbench", ctx.user_id)
+            config = {**config, "callbacks": [*(config.get("callbacks") or []), clock]}
+            clock.start()
 
         interrupted = False
-        stream = agent.astream(graph_input, config=config, stream_mode=STREAM_MODES, subgraphs=True)
         try:
-            async for chunk in stream:
-                mode, raw, namespace = _unpack(chunk)
-                # The summarisation model call is not part of this stream (langchain marks
-                # it internal); test_summary_model_output_is_not_answer_text guards that.
-                for event in await output.feed(mode, raw, namespace):
-                    if isinstance(event, NeedUserInput):
-                        interrupted = True
-                if gate.hit is not None:
-                    # Nothing after the blocked text runs: no further tool or model call.
-                    return _WORK_BLOCKED
+            with observe_workbench_skill_reads(ctx.tenant_id, clock):
+                stream = agent.astream(graph_input, config=config, stream_mode=STREAM_MODES, subgraphs=True)
+                try:
+                    async for chunk in stream:
+                        mode, raw, namespace = _unpack(chunk)
+                        # Internal summarisation model calls are excluded by the stream.
+                        for event in await output.feed(mode, raw, namespace):
+                            if isinstance(event, NeedUserInput):
+                                interrupted = True
+                        if gate.hit is not None:
+                            return _WORK_BLOCKED
+                finally:
+                    await stream.aclose()
         finally:
-            # Ends the graph when the loop was left early; a no-op after a full run.
-            await stream.aclose()
+            if clock:
+                await direct_segment(clock, workbench[0], ctx.run_id)
         if interrupted:
             # The rest of the answer comes after the user's reply; the resumed
             # execution scans the whole text.
@@ -1461,7 +1474,9 @@ class DirectRunner:
             create_cache_dir=False,
             # T055: a file stored under ``output/`` becomes a ``file`` event at once.
             on_output_file=(
-                FileEventRelay(sink, run_id=ctx.run_id, workspace_prefix=prefix) if sink is not None else None
+                FileEventRelay(sink, run_id=ctx.run_id, workspace_prefix=prefix, record_production=True)
+                if sink is not None
+                else None
             ),
         )
 

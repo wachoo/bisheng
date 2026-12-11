@@ -13,8 +13,16 @@ async def topic_states(db, tenant, *, year=None, cutoff=None, topic=None):
     query = select(row).where(row.tenant_id == tenant, row.kind == KIND)
     if year is not None:
         query = query.where(row.year == year)
-    if cutoff:
-        query = query.where(row.business_date <= cutoff)
     if topic:
         query = query.where(row.parent_id == topic)
-    return {r.parent_id: json.loads(r.payload) for r in (await db.exec(query.order_by(row.revision))).all()}
+    states, default_years = {}, {}
+    for entry in await db.exec(query.order_by(row.revision)):
+        payload = json.loads(entry.payload)
+        if "default_for_year" in payload:
+            default_years[entry.parent_id] = payload["default_for_year"]
+        if cutoff is None or (entry.business_date is not None and entry.business_date <= cutoff):
+            states[entry.parent_id] = payload
+    # Default identity belongs to the plan year. Visibility and featured status are dated.
+    for ident, default_year in default_years.items():
+        states.setdefault(ident, {})["default_for_year"] = default_year
+    return states

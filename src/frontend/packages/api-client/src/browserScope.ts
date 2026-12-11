@@ -59,7 +59,8 @@ export function needsBrowserScope(method: string, raw: string, origin: string, b
   if (path.startsWith('/api/v1/user/profile/')) return false;
   // These namespaces establish their own public, device or external credential.
   if (/^\/api\/(?:auth|oauth2|share|dsh|v2|v3)(?:\/|$)/.test(path)) return false;
-  if (/^\/api\/v1\/(?:auth|public|internal|share_link)(?:\/|$)/.test(path)) return false;
+  // F029: the public installer list/download is credential-free and must work on the login-free page.
+  if (/^\/api\/v1\/(?:auth|public|internal|share_link|client-packages)(?:\/|$)/.test(path)) return false;
   if (method.toUpperCase() === 'GET' &&
       /^\/api\/v1\/dsh\/market\/admin\/(?:plugins|workbenches)(?:\/(?!imports(?:\/|$))[^/]+(?:\/versions\/[^/]+\/(?:artifact|screenshots\/[^/]+))?)?$/.test(path)) return true;
   if (method.toUpperCase() === 'POST' &&

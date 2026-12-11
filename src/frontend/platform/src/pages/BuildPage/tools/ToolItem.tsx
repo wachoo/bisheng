@@ -49,6 +49,7 @@ interface ToolItemProps {
     onEdit?: (id: number | string) => void;
     onSelect?: (tool: ToolChildItem) => void;
     onSetClick?: (() => void) | null;
+    onAssignDepartment?: (() => void) | null;
     onPermission?: ((tool: ToolGroupData) => void) | null;
     onHoverPermissions?: ((tool: ToolGroupData) => void) | null;
     permissionsLoading?: boolean;
@@ -65,6 +66,7 @@ export default function ToolItem({
     onEdit = () => { },
     onSelect,
     onSetClick = null,
+    onAssignDepartment = null,
     onPermission = null,
     onHoverPermissions = null,
     permissionsLoading = false,
@@ -74,6 +76,7 @@ export default function ToolItem({
     onSetPrice = null,
 }: ToolItemProps) {
     const { t } = useTranslation('tool');
+    const { t: tBoard } = useTranslation("companyBoards");
     const sortData = useMemo(() => {
         const { children, is_preset } = data;
         if (children) {
@@ -128,6 +131,11 @@ export default function ToolItem({
         </AccordionTrigger>
         <AccordionContent className="">
             <div className="px-6 pb-4 space-y-2">
+                {onAssignDepartment && <Button type="button" variant="outlined" size="small"
+                    aria-label={tBoard("assetDepartments.editAsset", { name: data.name })}
+                    onClick={onAssignDepartment}>
+                    {tBoard("assetDepartments.field")}
+                </Button>}
                 {sortData.map(api => {
                     const toolDisplayName = type ? api.name : t(`tools.${api.tool_key}.name`, { defaultValue: api.name });
                     const toolDesc = type ? api.name : t(`tools.${api.tool_key}.desc`, { defaultValue: api.description || '' });

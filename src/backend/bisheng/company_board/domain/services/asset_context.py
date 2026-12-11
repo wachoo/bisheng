@@ -14,12 +14,17 @@ from bisheng.company_board.domain.repositories.asset_context import (
     effective_topic,
     latest_bindings,
     legacy_assignments,
-    options_from_rows,
     write_binding,
 )
 from bisheng.company_board.domain.repositories.catalog import load_catalog
 from bisheng.company_board.domain.repositories.ledger import list_ledger
-from bisheng.company_board.domain.repositories.planning import knowledge_targets
+from bisheng.company_board.domain.repositories.planning import category_key, knowledge_targets
+from bisheng.company_board.domain.services.knowledge_progress import (
+    default_knowledge_category,
+    legacy_connections,
+    system_other_category_id,
+)
+from bisheng.company_board.domain.repositories.space_attribution import department_by_space, latest_rules, selected_binding
 from bisheng.core.database import get_async_db_session
 from bisheng.database.models.app import App
 from bisheng.database.models.assistant import Assistant
@@ -43,17 +48,23 @@ def today():
 
 
 async def category_options(tenant, year):
-    return [
+    targets = await knowledge_targets(tenant, year)
+    default = default_knowledge_category(tenant, targets)
+    categories = [
         {"id": c["id"], "name": c["name"]}
-        for c in await knowledge_targets(tenant, year)
-        if c.get("assignable", True)
+        for c in targets
+        if c.get("assignable", True) and (c["name"].strip() != default["name"].strip() or c["id"] == default["id"])
     ]
+    if not any(c["id"] == default["id"] for c in categories):
+        categories.append(default)
+    return {"categories": categories, "default_knowledge_category_id": default["id"]}
 
 
 async def options(tenant, year):
-    result = options_from_rows(tenant, year, await list_ledger(tenant, year))
+    result = await binding_options(tenant, year, await list_ledger(tenant, year))
     result.pop("scenes", None)
-    result["categories"] = await category_options(tenant, year)
+    result.pop("deleted")
+    result.update(await category_options(tenant, year))
     return result
 
 
@@ -89,6 +100,20 @@ async def require_asset_editor(user, tenant, asset_key):
 async def attach_asset_topics(tenant, year, cutoff, assets, rows):
     opts = await binding_options(tenant, year, rows, cutoff)
     by_key = await latest_bindings(tenant, cutoff)
+    if any(a.get("knowledge_type") == KnowledgeTypeEnum.SPACE.value for a in assets):
+        async with get_async_db_session() as db:
+            space_depts = await department_by_space(db, tenant)
+            rules = await latest_rules(db, tenant, cutoff)
+        for asset in assets:
+            if asset.get("knowledge_type") == KnowledgeTypeEnum.SPACE.value:
+                key = asset["id"]
+                ident = int(key.split(":")[1])
+                dept = space_depts.get(ident)
+                if ident in space_depts and asset.get("override_department_id") is None:
+                    asset["department_id"] = dept
+                selected = selected_binding(rules, ident, dept)
+                if selected:
+                    by_key[key] = selected
     old = await legacy_assignments(tenant, year, cutoff, rows)
     known = {r["id"] for r in rows if r["kind"] == "topic"}
     edited_assets = set()
@@ -97,15 +122,20 @@ async def attach_asset_topics(tenant, year, cutoff, assets, rows):
         if key in by_key:
             edited_assets.add(asset["id"])
         prior = old.get(asset["id"])
+        binding = by_key.get(key)
+        if asset.get("builtin_tool"):
+            # Built-in tools are governed together by the system topic policy.
+            prior = binding = None
+            edited_assets.add(asset["id"])
         ident, name = (
             (prior["topic"], prior["topic_name"])
-            if key not in by_key and prior
-            else effective_topic(by_key.get(key), opts)
+            if binding is None and prior
+            else effective_topic(binding, opts)
         )
         asset["topic_id"] = ident
         if asset["kind"] == "knowledge" and key in by_key:
             asset["knowledge_category_id"] = json.loads(by_key[key].payload).get("knowledge_category_id")
-        if ident not in known:
+        if ident is not None and ident not in known:
             rows.append(
                 {
                     "kind": "topic",
@@ -149,24 +179,27 @@ async def read_asset_context(user, tenant, key, year):
     binding = (await latest_bindings(tenant, key=key)).get(key)
     prior = {} if binding else await legacy_context(tenant, key, year, plan)
     topic, name = (prior["topic"], prior["topic_name"]) if prior else effective_topic(binding, opts)
-    if all(t["id"] != topic for t in opts["topics"]):
+    if topic is not None and all(t["id"] != topic for t in opts["topics"]):
         opts["topics"].append({"id": topic, "name": name})
     meta = json.loads(binding.payload) if binding else {}
-    if key.startswith("knowledge:") and "knowledge_category_id" not in meta:
-        from bisheng.company_board.domain.repositories.planning import category_key
-        from bisheng.company_board.domain.services.knowledge_progress import legacy_connections
-
-        async with get_async_db_session() as db:
-            legacy = await legacy_connections(db, tenant, today(), asset_key=key)
-        if legacy:
-            name = legacy[-1][2]
-            meta.update(knowledge_category_id=category_key(tenant, name), knowledge_category_name=name)
+    knowledge_options = await category_options(tenant, year) if key.startswith("knowledge:") else {"categories": []}
+    if key.startswith("knowledge:"):
+        if "knowledge_category_id" not in meta:
+            async with get_async_db_session() as db:
+                legacy = await legacy_connections(db, tenant, today(), asset_key=key)
+            if legacy:
+                category_name = legacy[-1][2]
+                meta.update(knowledge_category_id=category_key(tenant, category_name), knowledge_category_name=category_name)
+        fallback_id = system_other_category_id(tenant)
+        if meta.get("knowledge_category_id", fallback_id) == fallback_id:
+            default_id = knowledge_options["default_knowledge_category_id"]
+            default = next(c for c in knowledge_options["categories"] if c["id"] == default_id)
+            meta.update(knowledge_category_id=default_id, knowledge_category_name=default["name"])
     return {
         "year": year,
         "default_topic": opts["default_topic"],
         "topics": opts["topics"],
-        "categories": await category_options(tenant, year)
-        if key.startswith("knowledge:") else [],
+        **knowledge_options,
         "revision": binding.revision if binding else 0,
         "topic": topic,
         "knowledge_category_id": meta.get("knowledge_category_id"),
@@ -190,7 +223,7 @@ async def save_asset_context(user, tenant, key, data):
         old_topic, old_name = prior["topic"], prior["topic_name"]
     if (old or prior) and old_topic == topic:
         name = name or old_name
-    if not name:
+    if topic is not None and not name:
         raise BoardLedgerInvalidError(msg="请选择当前年度中已有的专题")
     category_id = str(data.knowledge_category_id) if data.knowledge_category_id else None
     if category_id and not key.startswith("knowledge:"):
@@ -199,8 +232,8 @@ async def save_asset_context(user, tenant, key, data):
         "scenes": prior.get("scenes", []), "case_name": prior.get("case_name", ""), "case_fields": prior.get("case_fields", {})
     }
     if category_id:
-        categories = await category_options(tenant, day.year)
-        category = next((c for c in categories if c["id"] == category_id), None)
+        knowledge_options = await category_options(tenant, day.year)
+        category = next((c for c in knowledge_options["categories"] if c["id"] == category_id), None)
         if category:
             payload["knowledge_category_id"] = category_id
             payload["knowledge_category_name"] = category["name"]
@@ -211,6 +244,6 @@ async def save_asset_context(user, tenant, key, data):
         payload.pop("knowledge_category_name", None)
     if old_topic != topic:
         payload["scenes"] = []
-    payload.update(topic=topic, topic_name=name)
+    payload.update(topic=topic, topic_name=name or "")
     revision = await write_binding(tenant, key, user.user_id, data.revision, day, payload)
     return {"revision": revision}

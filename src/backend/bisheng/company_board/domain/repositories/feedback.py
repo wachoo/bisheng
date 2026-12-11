@@ -59,8 +59,9 @@ async def feedback_snapshot(
         select(issues.c.run_id, issues.c.asset_id, issues.c.opened_at, resolution.resolved_at, resolution.measure)
         .select_from(issues)
         .outerjoin(BoardIssueResolution.__table__, match)
-        .where(issues.c.opened_at >= start)
     )
+    if start is not None:
+        listing = listing.where(issues.c.opened_at >= start)
     comment_rating = BoardRating.__table__.alias("issue_comment")
     if details:
         listing = listing.outerjoin(
@@ -133,7 +134,8 @@ async def satisfaction(tenant_id, start, cutoff):
     final_rating = BoardRating.__table__.alias("final_rating")
     stmt = (
         select(
-            func.count(Run.id), func.count(Run.terminal_message_id), func.count(case((final_rating.c.rating == 2, 1)))
+            func.count(Run.id), func.count(Run.terminal_message_id), func.count(case((final_rating.c.rating == 2, 1))),
+            func.count(case((Run.output_category == "shared-reply", 1))),
         )
         .select_from(Run)
         .outerjoin(latest, and_(latest.c.message_id == Run.terminal_message_id, latest.c.user_id == Run.user_id))
@@ -144,15 +146,17 @@ async def satisfaction(tenant_id, start, cutoff):
             Run.tenant_id == tenant_id,
             Run.kind == "employee",
             Run.status == "success",
-            Run.occurred_at >= start,
             Run.occurred_at < cutoff,
         )
     )
+    if start is not None:
+        stmt = stmt.where(Run.occurred_at >= start)
     async with get_async_db_session() as session:
-        total, linked, negative = (await session.exec(stmt)).one()
+        total, linked, negative, shared = (await session.exec(stmt)).one()
+    evaluable = total - shared
     return {
         "successful": total,
         "linked": linked,
         "negative": negative,
-        "positive_rate": (total - negative) / total if total and linked == total else None,
+        "positive_rate": (evaluable - negative) / evaluable if evaluable and linked == evaluable else None,
     }

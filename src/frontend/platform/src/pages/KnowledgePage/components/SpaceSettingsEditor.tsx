@@ -36,6 +36,8 @@ import {
   type KnowledgeQueryScope,
 } from "@/controllers/hooks/knowledge";
 import { showApiError } from "@/controllers/request";
+import { AssetContextFields, type AssetContextHandle } from "@/pages/CompanyBoards/AssetContextFields";
+import { AssetDepartmentSetting } from "@/pages/CompanyBoards/AssetDepartment";
 import {
   parseSpaceTags,
   spaceSettingsDraft,
@@ -73,6 +75,8 @@ function SettingsEditor({
   const [savedDraft, setSavedDraft] = useState<SpaceSettingsDraft | null>(null);
   const [partialSave, setPartialSave] = useState(false);
   const [busy, setBusy] = useState(false);
+  const assetContext = useRef<AssetContextHandle>(null);
+  const [assetContextDirty, setAssetContextDirty] = useState(false);
   const [tagsTouched, setTagsTouched] = useState(false);
   const [original, setOriginal] =
     useState<Awaited<ReturnType<typeof knowledgeSpaceApi.getSpaceInfo>>>();
@@ -218,7 +222,7 @@ function SettingsEditor({
     !isEqual(basicPayload, spaceSettingsPayload(savedDraft, original, canShare, saveTags));
   const canSave =
     canEdit &&
-    (basicChanged || processing.dirty) &&
+    (basicChanged || processing.dirty || assetContextDirty) &&
     (!basicChanged || (draft && validSpaceSettings(draft, saveTags, original?.name))) &&
     (!processing.dirty || processing.valid);
   const handleSave = async () => {
@@ -246,6 +250,10 @@ function SettingsEditor({
         setTagsTouched(false);
       }
       savedProcessingOnly = false;
+      if (assetContextDirty) {
+        await assetContext.current?.persist("knowledge", async () => spaceId);
+        if (!active.current) return;
+      }
       setPartialSave(false);
       toast.show({ type: "success", message: t("detail.saved") });
       await onSaved();
@@ -282,7 +290,7 @@ function SettingsEditor({
             kind="basic"
             title={t("settings_ext.basic")}
           />
-          <div className="px-6 max-[768px]:px-0">
+          <div className="space-y-4 px-6 max-[768px]:px-0">
             <SpaceBasicFields
               originalName={original?.name}
               mode="settings"
@@ -293,6 +301,22 @@ function SettingsEditor({
               onNameChange={(value) => update("name", value)}
               onDescriptionChange={(value) => update("description", value)}
             />
+            {canEdit && (
+              <AssetContextFields
+                ref={assetContext} knowledge
+                assetKey={`knowledge:${spaceId}`}
+                managementTenantId={scope.managementTenantId}
+                disabled={busy}
+                onDirtyChange={setAssetContextDirty}
+              />
+            )}
+            {canEdit && (
+              <AssetDepartmentSetting
+                assetId={`knowledge:${spaceId}`}
+                assetName={original.name}
+                enabled={!busy}
+              />
+            )}
           </div>
         </fieldset>
       ) : (

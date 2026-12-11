@@ -1,11 +1,14 @@
+import json
 import unittest
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import create_async_engine
+from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from bisheng.common.errcode.company_board import BoardLedgerConflictError, BoardLedgerInvalidError
@@ -15,6 +18,7 @@ from bisheng.company_board.domain.repositories.supplement import list_supplement
 from bisheng.company_board.domain.schemas.supplement import SupplementInput
 from bisheng.company_board.domain.services import supplement
 from bisheng.core.context.tenant import current_tenant_id, set_current_tenant_id
+from bisheng.linsight.domain.models.linsight_skill import LinsightSkill
 
 
 def form(kind, *, day="2026-01-01", parent=None, **fields):
@@ -36,6 +40,7 @@ class SupplementTest(unittest.IsolatedAsyncioTestCase):
             async with AsyncSession(self.engine, expire_on_commit=False) as db:
                 yield db
 
+        self.session = session
         self.patch = patch("bisheng.company_board.domain.repositories.supplement.get_async_db_session", session)
         self.patch.start()
 
@@ -88,9 +93,28 @@ class SupplementTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(BoardLedgerInvalidError):
             await self.write(form("asset-profile", parent="tool:outside", direction="采购"))
 
+    async def test_personal_skill_profiles_are_omitted_from_registers(self):
+        async with self.engine.begin() as conn:
+            await conn.run_sync(LinsightSkill.__table__.create)
+        async with self.session() as db:
+            db.add_all(
+                [
+                    LinsightSkill(
+                        tenant_id=3, id=1, owner_user_id=15, name="personal", description="私有", object_path="private"
+                    ),
+                    LinsightSkill(tenant_id=3, id=2, name="shared", description="公用", object_path="shared"),
+                ]
+            )
+            await db.commit()
+        for key in ("skill:1", "skill:2", "skill:3", "skill:invalid"):
+            await save_supplement(3, 15, form("asset-profile", parent=key, description="旧资料"), {key})
+        rows = await list_supplements(3, None, ["asset-profile"])
+        self.assertEqual([row["parent_id"] for row in rows], ["skill:2"])
+
     def test_schema_rejects_invalid_classification_dates_amount_and_empty_profile(self):
         for factory in (
-            lambda: form("value-rate", category="other", unit="task", hours="2", hourly="5"),
+            lambda: form("value-rate", category="other", unit="file", hours="2", hourly="5"),
+            lambda: form("subject", parent="project", ai="yes"),
             lambda: form("project", ai="yes", end="2025-11-12"),
             lambda: form("expense", parent="project", amount="NaN"),
             lambda: form("receipt", parent="node", amount="-1"),
@@ -101,9 +125,41 @@ class SupplementTest(unittest.IsolatedAsyncioTestCase):
                 factory()
         self.assertEqual(form("expense", parent="project", amount="-20").fields["amount"], "-20")
 
-    def test_case_table_preserves_legacy_text_and_checks_dimensions(self):
-        import json
+    async def test_lead_register_preserves_scene_estimate_and_hides_retired_metric_records(self):
+        estimate = {"hours": "5", "hourly": "50", "saving": "100"}
+        archived_subject_kinds = ("research-report", "research-annual", "research-subject", "subject")
+        async with self.session() as db:
+            db.add_all(
+                BoardSupplement(
+                    tenant_id=3,
+                    id=str(uuid4()),
+                    revision=1,
+                    year=2025,
+                    name=kind,
+                    kind=kind,
+                    parent_id="scene" if kind == "estimate" else None,
+                    business_date=date(2025, 5, 1),
+                    operator_id=15,
+                    recorded_at=datetime(2025, 5, 1),
+                    payload=json.dumps(fields),
+                )
+                for kind, fields in (
+                    ("value-rate", {"category": "other", "unit": "file", "hours": "5", "hourly": "50"}),
+                    ("project", {"ai": "yes"}),
+                    ("expense", {"amount": "10"}),
+                    ("estimate", estimate),
+                    *((kind, {}) for kind in archived_subject_kinds),
+                )
+            )
+            await db.commit()
+        rows = await supplement.read(SimpleNamespace(tenant_id=3, is_admin=lambda: True), "lead", 2025, 5)
+        self.assertEqual([(r["kind"], r["parent_id"], r["fields"]) for r in rows], [("estimate", "scene", estimate)])
+        self.assertEqual(await list_supplements(3, None, archived_subject_kinds), [])
+        async with self.session() as db:
+            kinds = (await db.exec(select(BoardSupplement.kind))).all()
+        self.assertEqual(set(kinds), {"value-rate", "project", "expense", "estimate", *archived_subject_kinds})
 
+    def test_case_table_preserves_legacy_text_and_checks_dimensions(self):
         def case(**fields):
             return form("case", parent="topic", scene="scene", **fields)
 

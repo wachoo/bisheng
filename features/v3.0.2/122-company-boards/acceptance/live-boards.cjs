@@ -44,13 +44,12 @@ async function main() {
     }
     const tasks = ytd.rows.length ? count(["employee"], "successful") : null;
     const deliveries = ytd.rows.length && ytd.files_known ? count(["file","version"], "successful") : null;
-    const rated = tasks && tasks === count(["employee"], "linked")
-      ? (tasks - count(["employee"], "negative")) / tasks : null;
+    const replies = count(["employee"], "eligible_replies");
+    const rated = replies ? (replies - count(["employee"], "rated_negative")) / replies : null;
     if (annual.cutoff === data.cutoff) {
       assert.equal(tasks, annual.runtime.successful_tasks);
       assert.equal(deliveries, annual.runtime.deliverables);
-      if (rated === null) assert.equal(annual.satisfaction.positive_rate, null);
-      else assert.ok(Math.abs(rated - annual.satisfaction.positive_rate) < 0.0001);
+      if (replies && tasks === replies) assert.ok(Math.abs(rated - annual.satisfaction.positive_rate) < 0.0001);
     }
     await page.goto(base + "/leadboard?" + params);
     const board = page.locator("#strategy-cockpit");

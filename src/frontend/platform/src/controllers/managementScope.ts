@@ -21,6 +21,13 @@ export function announceManagementScope(tenantId: number) {
 }
 
 export function requiresManagementScope(method: string, raw: string, baseURL?: string): boolean {
+  const url = new URL(raw, window.location.origin);
+  // Approval flows carry their own reviewer identity; they do not act as the
+  // browser's selected management tenant.
+  if (url.searchParams.get("purpose") === "approval") return false;
+  const path = url.pathname.replace(/\/$/, "");
+  // The user-facing workbench launch uses its own request scope.
+  if (/^\/api\/v1\/workbench\/remote-dify\/[^/]+\/launch$/.test(path)) return false;
   return needsBrowserScope(method, raw, window.location.origin, baseURL);
 }
 

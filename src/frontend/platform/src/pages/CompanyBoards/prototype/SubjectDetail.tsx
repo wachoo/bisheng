@@ -1,7 +1,10 @@
+import { rangeDays } from "../drilldownRange";
+import { BoardLayerContext, useLayerPage } from "../BoardLayerContext";
 import { Fragment, useContext, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { userContext } from "@/contexts/userContext";
+import { isExecutionApplicable } from "@/controllers/API/companyBoards";
 import {
   getAssetActivity,
   type SubjectRun,
@@ -12,18 +15,13 @@ import {
   kinds,
   kindNames,
   pct,
-  useBoardTrends,
+  useDetailTrends,
 } from "./ActivityData";
 import { Link, Panel, Table } from "./ActivityWidgets";
 import { annualReleases, releaseKind } from "./StrategyModel";
 import { stamp } from "./MonitorParts";
 import type { PrototypeDetailProps } from "./types";
 
-const windows = [
-  ["month", "所选月份"],
-  ["year", "年度累计"],
-  ["90", "近 90 天"],
-];
 const results: Record<string, string> = {
   success: "成功",
   failed: "失败",
@@ -68,7 +66,7 @@ function Trend({
         const good = skill ? (d.entered ?? 0) : d.success,
           all = good + d.failed,
           label =
-            i % Math.ceil(series.length / 12) === 0 ? d.date.slice(5) : "";
+            i % Math.ceil(series.length / 8) === 0 ? d.date : "";
         return worker ? (
           <div
             key={d.date}
@@ -150,22 +148,13 @@ function Asset(
   const { data, id, params, open } = props,
     asset = data.assets.find((a) => a.id === id);
   const { t } = useTranslation("activityCharts");
-  const [span, setSpan] = useState(
-    windows.some(([k]) => k === params.get("window"))
-      ? params.get("window")!
-      : "month",
-  );
+  const { t: tBoard } = useTranslation("companyBoards");
+  const { active } = useContext(BoardLayerContext);
+  const { t: tMonitor } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
   const [status, setStatus] = useState(""),
     [search, setSearch] = useState(""),
-    [page, setPage] = useState(1);
-  const dep = params.get("department") || "",
-    requestedMonth = Number(params.get("month"));
-  const month =
-    span === "month" &&
-    requestedMonth >= 1 &&
-    requestedMonth <= (data.month || 12)
-      ? requestedMonth
-      : data.month || 12;
+    [page, setPage] = useLayerPage();
+  const dep = params.get("department") || "";
   const depName = (key: string | number | null) =>
     data.departments.find((d) => String(d.id) === String(key))?.name ||
     "部门待归属";
@@ -179,8 +168,7 @@ function Asset(
       props.board,
       id,
       props.period,
-      month,
-      span,
+      props.range,
       dep,
       status,
       search,
@@ -191,36 +179,58 @@ function Asset(
         props.board,
         id,
         data.year,
-        month,
-        span,
+        data.month || 12,
+        "month",
         dep,
         status,
         search,
         page,
+        props.range,
       ),
-    enabled: !!asset,
+    enabled: !!asset && active && isExecutionApplicable(asset),
   });
-  const trends = useBoardTrends(data, props.board);
+  const trends = useDetailTrends(props.board, !!asset && isExecutionApplicable(asset));
   if (!asset) return <p className="al-empty">当前资产目录中未找到此资产。</p>;
-  const period =
-    span === "month"
-      ? trends.data?.months[month - 1]
-      : span === "year"
-        ? trends.data?.year
-        : trends.data?.last90;
+  const owner = asset.department_id;
+  const reportingOwner = data.departments.find(department => department.id === owner);
+  const ownerName = asset.department_name ?? reportingOwner?.name ?? tBoard("assetDepartments.unassigned");
+  const ownerField = reportingOwner && ownerName === reportingOwner.name
+    ? <Link to={"department:" + owner + "?view=published"} open={open} title={ownerName} />
+    : ownerName;
+  const ownerLabel = tBoard("assetDepartments.field");
+  const skill = asset.kind === "skill";
+  const profile = props.registers
+    .filter((r) => r.kind === "asset-profile" && r.parent_id === id)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  const description = profile?.fields.description || asset.description || "—";
+  const skillContent = skill && <Card title={tBoard("assetDepartments.skillContent")}>
+    <Definitions rows={[
+      [ownerLabel, ownerField],
+      [tBoard("assetDepartments.skillDescription"), asset.personal_skill ? "—" : (asset.description || "—")],
+    ]} />
+  </Card>;
+  if (!isExecutionApplicable(asset)) {
+    return <Panel title={asset.name}>
+      <Definitions rows={[[ownerLabel, ownerField]]} />
+      <p className="al-empty">{tMonitor("externalObservation")}</p>
+    </Panel>;
+  }
+  const period = trends.data?.total;
   const m = aggregation(period, id, dep || "all"),
     snap = query.data;
   if (query.isError)
     return (
-      <p className="al-empty">
-        <button className="al-link" onClick={() => void query.refetch()}>
-          运行明细读取失败 · 重试
-        </button>
-      </p>
+      <>
+        {skill ? skillContent : <Definitions rows={[[ownerLabel, ownerField]]} />}
+        <p className="al-empty">
+          <button className="al-link" onClick={() => void query.refetch()}>
+            运行明细读取失败 · 重试
+          </button>
+        </p>
+      </>
     );
   const dates = snap?.series ?? [],
     known = !!snap?.known,
-    skill = asset.kind === "skill",
     worker = asset.kind === "employee",
     kb = asset.kind === "knowledge";
   const success = dates.reduce(
@@ -242,58 +252,19 @@ function Asset(
         : failed / total > 0.05
           ? "异常"
           : "正常";
-  const range =
-    (span === "month"
-      ? data.year + " 年 " + month + " 月"
-      : windows.find(([k]) => k === span)?.[1]) +
-    " · " +
-    (dep ? depName(dep) : "全部使用部门");
-  const cutoff =
-    month === data.month
-      ? data.cutoff
-      : new Date(Date.UTC(data.year, month, 0)).toISOString().slice(0, 10);
-  const days = dates.length
-    ? Math.max(
-        1,
-        (Date.parse(cutoff) - Date.parse(dates[0].date)) / 86400000 + 1,
-      )
-    : 0;
-  const profile = props.registers
-    .filter((r) => r.kind === "asset-profile" && r.parent_id === id)
-    .sort((a, b) => b.date.localeCompare(a.date))[0];
-  const owner = asset.department_id;
+  const range = dep ? depName(dep) : t("全部使用部门");
+  const days = rangeDays(props.range, data.cutoff, dates[0]?.date);
   const controls = (
     <div className="al-toolbar">
-      <label className="al-revision-select">
-        统计时期{" "}
-        <select
-          className="al-select"
-          value={span}
-          onChange={(e) => {
-            setSpan(e.target.value);
-            setPage(1);
-          }}
-        >
-          {windows.map(([k, n]) => (
-            <option key={k} value={k}>
-              {n}
-            </option>
-          ))}
-        </select>
-      </label>
-      <span className="al-caption">
-        {kindNames[asset.kind]} · {range}
-      </span>
-      {owner != null && (
-        <Link
-          to={"department:" + owner + "?view=published"}
-          open={open}
-          title={depName(owner)}
-        />
+      {!skill && (
+        <span className="al-caption">
+          {kindNames[asset.kind]} · {range}
+        </span>
       )}
+      {!skill && <span className="inline-flex flex-wrap items-center gap-2">{ownerLabel} {ownerField}</span>}
       {dep && (
         <Link
-          to={"department:" + dep + "?view=usage&window=" + span}
+          to={"department:" + dep + "?view=usage"}
           open={open}
           title={depName(dep) + " · 资产使用"}
         />
@@ -384,7 +355,7 @@ function Asset(
               fmt(m.hours),
               "成功及失败任务的主动工时（小时）",
             )}
-            {wmKpi("好评率", pct(m.rating), "已关联评价的执行")}
+            {wmKpi("好评率", pct(m.rating), fmt(period ? m.ratings : null) + " " + t("条回复"))}
             {wmKpi(
               "执行成功率",
               pct(total ? success / total : null),
@@ -520,7 +491,6 @@ function Asset(
     <>
       {controls}
       <section className="va" data-va-single>
-        {skill && <p className="al-caption">{t("skillUsageScope")}</p>}
         <div className="va-kpis">
           {kpi(
             skill ? "使用次数" : "有效" + verb,
@@ -559,20 +529,12 @@ function Asset(
             </Card>
           )}
         </div>
-        {(kb || skill || profile || asset.description) && (
-          <Card title={skill ? "Skill 内容" : "业务说明"}>
+        {skill ? skillContent : (kb || profile || asset.description) && (
+          <Card title="业务说明">
             <Definitions
               rows={[
                 kb ? ["业务分类", asset.knowledge_category_name || "未归类"] : ["业务方向", profile?.fields.direction || "尚未登记"],
-                ["说明", profile?.fields.description || asset.description || "—"],
-                ...(skill
-                  ? [
-                      ["规则", profile?.fields.rules || "尚未登记"] as [
-                        string,
-                        string,
-                      ],
-                    ]
-                  : []),
+                ["说明", description],
               ]}
             />
           </Card>
@@ -597,23 +559,18 @@ function Department(
   const [tab, setTab] = useState(params.get("view") || "usage"),
     [kind, setKind] = useState("all"),
     [search, setSearch] = useState("");
-  const [span, setSpan] = useState(params.get("window") || "month");
-  const trends = useBoardTrends(data, props.board),
-    usage = tab === "usage",
-    month = data.month || 12;
-  const point =
-    span === "year"
-      ? trends.data?.year
-      : span === "90"
-        ? trends.data?.last90
-        : trends.data?.months[month - 1];
+  const trends = useDetailTrends(props.board);
+  const usage = tab === "usage";
+  const point = trends.data?.total;
+  const { t } = useTranslation("companyBoards");
   const owner = (n: number | null) =>
     n == null
       ? "部门待归属"
       : data.departments.find((d) => d.id === n)?.name || "部门待归属";
   const catalog = new Map(data.assets.map(a => [a.id, a]));
-  const pool = tab === "year" && props.board === "lead"
-    ? annualReleases(data).filter(row => row.department_id?.toString() === id).map(row => ({
+  const additions = ["new", "year"].includes(tab);
+  const pool = additions && props.board === "monitor" ? data.assets.filter(a => a.published_in_range)
+    : additions ? annualReleases(data).filter(row => row.department_id?.toString() === id).map(row => ({
         id: row.asset_key ?? row.id, kind: releaseKind(row),
         name: (row.asset_key && catalog.get(row.asset_key)?.name) || row.name,
         department_id: row.department_id, published_at: row.effective_date,
@@ -636,12 +593,7 @@ function Department(
     .filter(({ a, used, failures }) =>
       usage
         ? !!used || failures > 0
-        : a.department_id?.toString() === id &&
-          (tab === "new"
-            ? a.published_at?.slice(0, 7) === props.period
-            : tab === "year"
-              ? a.published_at?.slice(0, 4) === String(data.year)
-              : true),
+        : a.department_id?.toString() === id,
     )
     .sort(
       (a, b) =>
@@ -652,44 +604,27 @@ function Department(
     <>
       <div className="al-toolbar">
         {[
-          ["new", "本月新增"],
+          ["new", t("range.fresh")],
           ["published", "累计发布"],
-          ["year", "年度沉淀"],
           ["usage", "资产使用"],
         ].map(([k, n]) => (
           <button
             key={k}
             className="al-button"
-            aria-pressed={tab === k}
+            aria-pressed={tab === k || (k === "new" && tab === "year")}
             onClick={() => setTab(k)}
           >
             {n}
           </button>
         ))}
-        {usage && (
-          <select
-            className="al-select"
-            aria-label="统计时期"
-            value={span}
-            onChange={(e) => setSpan(e.target.value)}
-          >
-            {windows.map(([k, n]) => (
-              <option key={k} value={k}>
-                {n}
-              </option>
-            ))}
-          </select>
-        )}
         {usage && <span className="al-caption">Token · {fmt(aggregation(point, undefined, id).tokens)}</span>}
       </div>
       <Panel
         title={
           (usage
             ? "使用资产"
-            : tab === "new"
-              ? "本月首次发布"
-              : tab === "year"
-                ? "年度首次发布"
+            : ["new", "year"].includes(tab)
+              ? t("range.fresh")
                 : "累计已发布") +
           " · " +
           items.length +
@@ -733,7 +668,7 @@ function Department(
               to={
                 "asset:" +
                 a.id +
-                (usage ? "?department=" + id + "&window=" + span : "")
+                (usage ? "?department=" + id : "")
               }
               title={a.name}
               open={open}

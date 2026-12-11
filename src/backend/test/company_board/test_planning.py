@@ -14,13 +14,19 @@ from bisheng.common.errcode.company_board import BoardLedgerConflictError, Board
 from bisheng.company_board.domain.models.ledger import BoardLedger
 from bisheng.company_board.domain.models.supplement import BoardSupplement
 from bisheng.company_board.domain.repositories import planning
-from bisheng.company_board.domain.repositories.ledger import save_ledger
-from bisheng.company_board.domain.repositories.scene_links import legacy_scene_assets, legacy_scene_links, managed_scene_assets
+from bisheng.company_board.domain.repositories.asset_context import binding_options, effective_topic
+from bisheng.company_board.domain.repositories.ledger import list_ledger, save_ledger
+from bisheng.company_board.domain.repositories.scene_links import (
+    legacy_scene_assets,
+    legacy_scene_links,
+    managed_scene_assets,
+)
 from bisheng.company_board.domain.repositories.supplement import list_supplements, save_supplement
-from bisheng.company_board.domain.schemas.planning import Collection, Scene, Targets, Topic
 from bisheng.company_board.domain.schemas.ledger import LedgerInput
+from bisheng.company_board.domain.schemas.planning import Collection, Scene, Targets, Topic
 from bisheng.company_board.domain.schemas.supplement import SupplementInput
 from bisheng.core.context.tenant import current_tenant_id, set_current_tenant_id
+from bisheng.database.models.audit_log import AuditLog
 from bisheng.database.models.department import Department
 
 
@@ -29,7 +35,7 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
         self.tenant = set_current_tenant_id(1)
         self.engine = create_async_engine("sqlite+aiosqlite://")
         async with self.engine.begin() as conn:
-            for table in (BoardSupplement, BoardLedger, Department):
+            for table in (BoardSupplement, BoardLedger, Department, AuditLog):
                 await conn.run_sync(table.__table__.create)
 
         @asynccontextmanager
@@ -60,7 +66,8 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
         return await planning.save_plan(1, 20, 2025, edit)
 
     async def item(self, kind):
-        return next(i for i in (await planning.read_plan(1, 2025))["items"] if i["kind"] == kind)
+        return next(i for i in (await planning.read_plan(1, 2025))["items"]
+                    if i["kind"] == kind and i["version"] is not None)
 
     async def test_topic_star_and_soft_delete(self):
         await self.save(Topic(kind="topic", name="采购"))
@@ -72,7 +79,7 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
         featured = await self.item("topic")
         self.assertTrue(featured["is_featured"])
         await self.save(Topic(**featured, delete=True))
-        self.assertFalse((await planning.read_plan(1, 2025))["items"])
+        self.assertNotIn(topic["id"], {i["id"] for i in (await planning.read_plan(1, 2025))["items"]})
         with self.assertRaises(BoardLedgerInvalidError):
             await self.save(Scene(kind="scene", name="报价", topic_id=topic["id"], department_id=1,
                                   planned_date="2025-02-01"))
@@ -83,17 +90,57 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(replacement["id"], topic["id"])
         self.assertFalse(replacement["is_featured"])
 
-    async def test_topics_with_scenes_and_default_are_protected(self):
+    async def test_topics_with_scenes_are_protected(self):
         await self.save(Topic(kind="topic", name="投标", is_featured=True))
         topic = await self.item("topic")
         await self.save(Scene(kind="scene", name="校核", topic_id=topic["id"], department_id=1,
                               planned_date="2025-03-01"))
         with self.assertRaises(BoardLedgerInvalidError):
             await self.save(Topic(**topic, delete=True))
-        await self.save(Topic(kind="topic", name="AI先锋行动", is_featured=True))
-        default = next(r for r in (await planning.read_plan(1, 2025))["items"] if r["name"] == "AI先锋行动")
+
+    async def test_virtual_default_can_be_edited_and_stays_the_default(self):
+        default, = (await planning.read_plan(1, 2025))["items"]
+        self.assertIsNone(default["version"])
+        await self.save(Topic(**{**default, "name": "数字化先锋行动"}))
+        updated, = (await planning.read_plan(1, 2025))["items"]
+        self.assertEqual((updated["id"], updated["name"]), (default["id"], "数字化先锋行动"))
+        options = await binding_options(1, 2025, await list_ledger(1, 2025))
+        self.assertEqual(effective_topic(None, options), (default["id"], updated["name"]))
+        await self.save(Topic(**updated, delete=True))
+        self.assertIsNone((await planning.read_plan(1, 2025))["default_topic"])
+
+    async def test_virtual_default_can_be_deleted_before_first_edit(self):
+        default, = (await planning.read_plan(1, 2025))["items"]
+        await self.save(Topic(**default, delete=True))
+        self.assertEqual((await planning.read_plan(1, 2025))["items"], [])
+        options = await binding_options(1, 2025, await list_ledger(1, 2025))
+        self.assertEqual(effective_topic(None, options), (None, ""))
+        self.assertEqual(options["topics"], [])
+        before = date(2025, 11, 1)
+        older = await binding_options(1, 2025, await list_ledger(1, 2025, before), before)
+        self.assertEqual(effective_topic(None, older), (default["id"], default["name"]))
+        self.assertIsNotNone((await planning.read_plan(1, 2026))["default_topic"])
+        await self.save(Topic(kind="topic", name=default["name"]))
+        replacement, = (await planning.read_plan(1, 2025))["items"]
+        self.assertNotEqual(replacement["id"], default["id"])
+        options = await binding_options(1, 2025, await list_ledger(1, 2025))
+        self.assertEqual(effective_topic(None, options), (None, ""))
+
+    async def test_renamed_legacy_default_retains_its_identity_in_earlier_months(self):
+        await self.save(Topic(kind="topic", name="AI 先锋行动", is_featured=True))
+        original, = (await planning.read_plan(1, 2025))["items"]
+        await self.save(Topic(**{**original, "name": "数字化先锋行动"}))
+        before = date(2025, 11, 1)
+        options = await binding_options(1, 2025, await list_ledger(1, 2025, before), before)
+        self.assertEqual(effective_topic(None, options)[0], original["id"])
+
+    async def test_scene_can_be_added_to_untouched_default(self):
+        default, = (await planning.read_plan(1, 2025))["items"]
+        await self.save(Scene(kind="scene", name="履约校核", topic_id=default["id"], department_id=1,
+                              planned_date="2025-03-01"))
+        self.assertEqual((await self.item("scene"))["topic_id"], default["id"])
         with self.assertRaises(BoardLedgerInvalidError):
-            await self.save(Topic(**default, delete=True))
+            await self.save(Topic(**(await self.item("topic")), delete=True))
 
     async def test_scenes_use_direct_company_departments_and_preserve_prior_assignments(self):
         plan = await planning.read_plan(1, 2025)
@@ -232,7 +279,6 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
             Scene(
                 **params,
                 supports=[{"department": 2, "start": "2025-03-01"}, {"department": 3, "start": "2025-03-02"}],
-                recognition=[{"start": "2025-06-01"}],
             )
         )
         scene = await self.item("scene")
@@ -242,12 +288,11 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(BoardLedgerInvalidError):
             await self.save(Scene(**{**scene, "supports": wrong, "name": "Should roll back"}))
         self.assertEqual((await self.item("scene"))["version"], scene["version"])
-        await self.save(Scene(**{**scene, "supports": [scene["supports"][0]], "recognition": []}))
+        await self.save(Scene(**{**scene, "supports": [scene["supports"][0]]}))
         with self.assertRaises(BoardLedgerConflictError):
             await self.save(stale)
         read = await list_supplements(1, date(2025, 12, 31))
         self.assertEqual(len([r for r in read if r["kind"] == "scene-team"]), 1)
-        self.assertFalse(any(r["kind"] == "recognition" for r in read))
         with self.assertRaises(ValidationError):
             Scene(**params, supports=[{"department": 1, "start": "2025-01-01"}])
         with self.assertRaises(BoardLedgerInvalidError):
@@ -259,8 +304,20 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
         topic = await self.item("topic")
         basic = dict(kind="scene", name="Invoicing", topic_id=topic["id"], department_id=1,
                      planned_date="2025-06-01")
-        await self.save(Scene(**basic, recognition=[{"start": "2025-06-01"}]))
+        with self.assertRaises(ValidationError):
+            Scene(**basic, recognition=[{"start": "2025-06-01"}])
+        await self.save(Scene(**basic))
         scene = await self.item("scene")
+        retired_id = str(uuid4())
+        async with self.session() as db:
+            db.add(BoardSupplement(
+                tenant_id=1, id=retired_id, revision=1, kind="recognition", year=2025,
+                name=scene["name"], parent_id=scene["id"], business_date=date(2025, 6, 1),
+                payload="{}", operator_id=20, recorded_at=datetime(2025, 6, 1),
+            ))
+            await db.commit()
+        self.assertEqual((await self.item("scene"))["version"], scene["version"])
+        self.assertEqual(await list_supplements(1, date(2025, 12, 31), ("recognition",)), [])
         second = {**basic, "id": scene["id"], "version": scene["version"]}
         catalog = {"assistant:1", "knowledge:2"}
         inherited = {"flow:retired"}
@@ -270,7 +327,9 @@ class PlanningTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scene["asset_keys"], ["assistant:1", "flow:retired"])
         self.assertEqual({(s["department"], s["start"], s["end"]) for s in scene["supports"]},
                          {(2, date(2025, 1, 1), None), (3, date(2025, 1, 1), None)})
-        self.assertEqual(len(scene["recognition"]), 1)
+        self.assertNotIn("recognition", scene)
+        async with self.session() as db:
+            self.assertIsNotNone(await db.get(BoardSupplement, (1, retired_id, 1)))
         self.assertEqual(await managed_scene_assets(1, date(2025, 1, 1)), {scene["id"]: scene["asset_keys"]})
         self.assertEqual(await managed_scene_assets(2, None), {})
         with self.assertRaises(BoardLedgerConflictError):

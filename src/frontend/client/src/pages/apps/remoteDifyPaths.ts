@@ -1,0 +1,12 @@
+import type { AppItem } from '~/@types/app';
+
+export const REMOTE_DIFY_FLOW_TYPE = 40;
+export const REMOTE_DIFY_ROUTE = 'apps/remote-dify/:appId';
+
+export function isRemoteDifyApp(app: Pick<AppItem, 'app_kind'> & { flow_type?: number | string }): boolean {
+  return app.app_kind === 'remote_dify' || Number(app.flow_type) === REMOTE_DIFY_FLOW_TYPE;
+}
+
+export function remoteDifyPath(appId: string): string {
+  return `/apps/remote-dify/${encodeURIComponent(appId)}`;
+}

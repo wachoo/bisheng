@@ -17,7 +17,8 @@ async def project_asset_rows(tenant, cutoff, kinds, records, bindings):
     _, assets = await load_catalog(tenant)
     by_key = defaultdict(list)
     for asset in assets:
-        by_key[asset.get("context_key") or asset["id"]].append(asset["id"])
+        if not asset.get("personal_skill"):
+            by_key[asset.get("context_key") or asset["id"]].append(asset["id"])
     history = await binding_history(tenant, day) if not kinds or "scene-asset" in kinds else []
     return project(bindings, opts, by_key, records, kinds, history)
 
@@ -82,7 +83,7 @@ def project(bindings, options, by_key, records, kinds, history):
                     }
                 )
         scenes = payload["scenes"]
-        if payload["case_name"] and (not kinds or "case" in kinds):
+        if topic is not None and payload["case_name"] and (not kinds or "case" in kinds):
             result.append(
                 {
                     **base,

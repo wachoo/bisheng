@@ -27,6 +27,8 @@ from bisheng.permission.domain.services.data_scope import DATA_SCOPE_ALL
 from bisheng.permission.domain.services.permission_action_service import PermissionActor, validate_permission_action
 
 _MAX_BATCH_CHECKS = 100
+# The owning service distinguishes libraries from restricted spaces and their descendants.
+_KNOWLEDGE_RESOURCES = {"knowledge_space", "knowledge_library", "folder", "knowledge_file"}
 
 
 def _tenant_admin_business_visibility(actor: PermissionActor, target: VerifiedPermissionTarget, action: str) -> bool:
@@ -36,6 +38,7 @@ def _tenant_admin_business_visibility(actor: PermissionActor, target: VerifiedPe
         and actor.data_scope == DATA_SCOPE_ALL
         and actor.current_tenant_id in actor.tenant_admin_tenant_ids
         and target.tenant_id == actor.current_tenant_id
+        and not target.requires_content_grant
     )
 
 
@@ -150,7 +153,7 @@ async def check_business_action(
         if is_public_published_resource(str(resource_id), resource_type):
             await ensure_guest_link_enabled(resource_type, str(resource_id))
             return True
-    if actor.super_admin and actor.data_scope == DATA_SCOPE_ALL:
+    if actor.super_admin and actor.data_scope == DATA_SCOPE_ALL and resource_type not in _KNOWLEDGE_RESOURCES:
         # The decision layer allows a super admin unconditionally, but only after
         # the target is resolved. Resolution runs business data-validity guards
         # (e.g. owner/tenant/status checks in the F048 resource adapter) that do
@@ -168,6 +171,11 @@ async def check_business_action(
         actor=actor,
         action=action,
     )
+    if resource_type in _KNOWLEDGE_RESOURCES and actor.super_admin and actor.data_scope == DATA_SCOPE_ALL:
+        if target.tenant_id != actor.current_tenant_id:
+            return False
+        if not target.requires_content_grant:
+            return True
     if _tenant_admin_business_visibility(actor, target, action):
         return True
     runtime = await get_f048_runtime()
@@ -222,6 +230,7 @@ async def batch_check_business_actions(
     resource_type: str,
     resource_ids: Iterable[str | int],
     actions: Iterable[str],
+    actor: PermissionActor | None = None,
 ) -> dict[str, frozenset[str]]:
     """Resolve a bounded candidate batch, then BatchCheck exact actions."""
 
@@ -237,8 +246,8 @@ async def batch_check_business_actions(
     if not normalized_ids:
         return {resource_id: frozenset() for resource_id in result}
     await _require_creation_ready(resource_type, normalized_ids)
-    actor = await resolve_permission_actor(login_user)
-    if actor.super_admin and actor.data_scope == DATA_SCOPE_ALL:
+    actor = actor or await resolve_permission_actor(login_user)
+    if actor.super_admin and actor.data_scope == DATA_SCOPE_ALL and resource_type not in _KNOWLEDGE_RESOURCES:
         # The decision layer already allows a super admin unconditionally, but it
         # only says so after every candidate has been resolved — several queries
         # each, per action. Listing a page of 100 candidates against 5 actions
@@ -281,6 +290,12 @@ async def batch_check_business_actions(
                 continue
             if isinstance(resolution, BaseException):
                 raise resolution
+            if resource_type in _KNOWLEDGE_RESOURCES and actor.super_admin and actor.data_scope == DATA_SCOPE_ALL:
+                if resolution.tenant_id != actor.current_tenant_id:
+                    continue
+                if not resolution.requires_content_grant:
+                    result[resource_id].add(action)
+                    continue
             if _tenant_admin_business_visibility(actor, resolution, action):
                 result[resource_id].add(action)
                 continue

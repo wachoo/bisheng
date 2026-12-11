@@ -51,6 +51,10 @@ export const changeAssistantStatusApi = async (id, status) => {
     return await axios.post(`/api/v1/assistant/status`, { id, status })
 };
 
+export async function updateAssistantBasicInfoApi(id: string, details: { name: string; desc: string; logo?: string }) {
+    return await axios.patch(`/api/v1/assistant/${id}/basic-info`, details);
+}
+
 // 保存助手
 export const saveAssistanttApi = async (
     data: Partial<Omit<AssistantDetail, 'id' | 'flow_list' | 'tool_list' | 'knowledge_list'>> & { id: string | number, flow_list: string[], tool_list: number[], knowledge_list: number[] }

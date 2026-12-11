@@ -57,6 +57,7 @@ vi.mock("@/pages/KnowledgePage/components/SpaceFileDetail", () => ({
 }));
 
 const scope = { identityKey: "user:5", tenantId: 60, managementTenantId: 60, view: "ordinary" } as const;
+const departmentPath = "/api/v1/company-boards/asset-departments/knowledge%3A7";
 const clients: QueryClient[] = [];
 function Location() {
   const location = useLocation();
@@ -102,6 +103,10 @@ beforeEach(() => {
   mock.permissions.mockResolvedValue({ actions: [] });
   mock.scope.mockReturnValue({ scopes: { ordinary: scope, admin: { ...scope, view: "admin" } }, canManage: true, isLoading: false, retry: vi.fn() });
   mock.get.mockImplementation(async (url: string, options?: { params?: { file_type?: number; parent_id?: number | null } }) => {
+    if (url === departmentPath) return {
+      item: { id: "knowledge:7", name: "Reports", kind: "knowledge", department_id: null, override_department_id: null, revision: 0 },
+      departments: [{ id: 9, name: "Finance", parent_id: null }],
+    };
     if (url.endsWith("/admin/list")) return { data: [{ id: 7, name: "Reports", tenant_id: 60, space_kind: "normal" }], total: 1 };
     if (url.endsWith("/copy/tasks")) return { data: [], total: 0 };
     if (url.endsWith("/mine")) return [{ id: 7, name: "Reports", tenant_id: 60 }];
@@ -144,6 +149,38 @@ it("opens deep folder links while preserving the independent QA and management t
   expect(await screen.findByTestId("files")).toHaveTextContent('"view":"admin"');
   expect(screen.getByRole("complementary")).toBeVisible();
   expect(screen.getByRole("region", { name: "sidebar.personal" })).toBeVisible();
+});
+
+it.each(["/filelib?view=admin", "/filelib?view=spaces", "/filelib?view=admin&section=status"])(
+  "opens the management directory directly from %s",
+  async (entry) => {
+    mount(entry);
+    expect(await screen.findByTestId("files")).toHaveTextContent('"view":"admin"');
+    expect(screen.getByRole("tab", { name: "f118.manage_spaces" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(screen.queryByRole("radio", { name: "companyBoards:spaces.statusTitle" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/filelib/7?view=admin");
+    expect(mock.get.mock.calls.some(([url]) => url.endsWith("/department/status"))).toBe(false);
+  },
+);
+
+it("opens department settings for a space without content edit permission from the management directory", async () => {
+  mount("/filelib/7?view=admin", { is_global_super: true });
+  const more = await screen.findByRole("button", { name: "more Reports" });
+  fireEvent.keyDown(more, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "assetDepartments.field" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "assetDepartments.editAsset" }));
+  expect(await dialog.findByRole("button", { name: "assetDepartments.editAsset" })).toBeVisible();
+  expect(mock.get).toHaveBeenCalledWith(departmentPath);
+  expect(screen.queryByText("settings-editor")).not.toBeInTheDocument();
+});
+
+it("leaves department settings unavailable to a tenant administrator", async () => {
+  mount("/filelib/7?view=admin", { is_child_admin: true });
+  const more = await screen.findByRole("button", { name: "more Reports" });
+  fireEvent.keyDown(more, { key: "ArrowDown" });
+  expect(within(await screen.findByRole("menu")).queryByRole("menuitem", { name: "assetDepartments.field" })).toBeNull();
+  expect(mock.get).not.toHaveBeenCalledWith(departmentPath);
 });
 
 it("rejects invalid directory links without loading their file content", async () => {

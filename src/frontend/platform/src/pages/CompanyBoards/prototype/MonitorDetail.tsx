@@ -1,4 +1,7 @@
+import { MonitorTrend } from "./MonitorTrend";
 import type { MonitorScope } from "@/controllers/API/companyMonitoring";
+import { isExecutionApplicable } from "@/controllers/API/companyBoards";
+import { useTranslation } from "react-i18next";
 import { useMonitoring } from "./Monitor";
 import { fmt as metric, pct } from "./ActivityData";
 import { FeedbackItem, FeedbackQueue, FeedbackRun } from "./MonitorFeedback";
@@ -27,10 +30,11 @@ const healthOrder = ["all", ...healthStates];
 function TopicSummary({ props, topic }: { props: PrototypeDetailProps; topic: string }) {
   const scoped = props.data.scene_usage?.filter(s => s.topic === topic) || [];
   const count = scoped.reduce((n,s)=>n+s.month,0);
+  const evaluable = scoped.reduce((n, s) => n + (s.month_evaluable ?? s.month), 0);
   const linked = scoped.reduce((n,s)=>n+s.month_linked,0);
   const negative = scoped.reduce((n,s)=>n+s.month_negative,0);
   const hours = scoped.some(s=>s.month_hours!=null) ? scoped.reduce((n,s)=>n+(s.month_hours||0),0) : null;
-  const totals = {success:count, hours, rating:count>0 && linked===count ? 1-negative/count : null};
+  const rating = evaluable > 0 && linked === evaluable ? 1 - negative / evaluable : null;
   return (
     <Panel
       title="数字员工作业与评价"
@@ -42,7 +46,7 @@ function TopicSummary({ props, topic }: { props: PrototypeDetailProps; topic: st
     >
       <DataTable
         headers={["有效使用次数", "作业工时（小时）", "好评率"]}
-        rows={[[metric(totals.success), metric(totals.hours), pct(totals.rating)]]}
+        rows={[[metric(count), metric(hours), pct(rating)]]}
       />
       <span className="al-caption">按执行当日可唯一归属的场景汇总。跨场景共用且归属未明的执行计入公司总量。</span>
     </Panel>
@@ -60,6 +64,7 @@ function Ledger({
   initialHealth: string;
   initialKind?: string;
 }) {
+  const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
   const controls = useMonitorFilters(topic);
   const page = Math.max(1, Number(controls.params.get("om-page")) || 1);
   const saved = controls.params.get("om-ledger-health");
@@ -90,7 +95,7 @@ function Ledger({
     );
   const scoped = snap.assets;
   const filtered = scoped
-    .filter((a) => selected === "all" || health(a) === selected)
+    .filter((a) => selected === "all" || (isExecutionApplicable(a) && health(a) === selected))
     .sort(
       (a, b) =>
         healthOrder.indexOf(health(a)) - healthOrder.indexOf(health(b)) ||
@@ -144,7 +149,7 @@ function Ledger({
             >
               <span className="al-stat-label">{status === "all" ? "纳入管理" : status}</span>
               <span className="al-stat-value">
-                {fmt(status === "all" ? scoped.length : scoped.filter((a) => health(a) === status).length)}
+                {fmt(status === "all" ? scoped.length : scoped.filter((a) => isExecutionApplicable(a) && health(a) === status).length)}
                 <small>项</small>
               </span>
             </button>
@@ -172,7 +177,7 @@ function Ledger({
               "最近运行",
             ]}
             rows={pageRows.map((row) => {
-              const label = health(row),
+              const label = isExecutionApplicable(row) ? health(row) : t("externalObservation"),
                 dept = depts.get(row.department_id ?? -1);
               return [
                 <>
@@ -207,19 +212,21 @@ function Ledger({
           />
           <Pager total={filtered.length} page={actualPage} setPage={setPage} />
         </Panel>
+        <MonitorTrend snapshot={snap} ranged period={props.period} cutoff={props.data.cutoff} open={props.open} />
       </div>
     </>
   );
 }
 
 function SceneAssets({props,id}:{props:PrototypeDetailProps;id:string}) {
+  const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
   const query=useMonitoring(props,{topic:"",scene:id,department:"",kind:""});
   if(!query.data)return <p className="al-empty">{query.isError?<button onClick={()=>void query.refetch()}>数据读取失败 · 重试</button>:"正在读取…"}</p>;
   const scene=query.data.filters.scenes.find(s=>s.id===id);
   const topic=query.data.filters.topics.find(t=>t.id===scene?.topic_id);
   return <Panel title="场景运行资产" extra={topic&&<button className="al-link" onClick={()=>props.open("topic-operations:"+topic.id,topic.name)}>{topic.name} ↗</button>}>
     <DataTable headers={["资产名称","类型","成功数","失败数","健康状态"]} rows={query.data.assets.map(a=>[
-      <button className="al-link" onClick={()=>props.open(assetTarget(a.id),a.name)}>{a.name} ↗</button>,kindNames[a.kind],a.monitored?a.success:"—",a.monitored?a.failed:"—",health(a)])}/></Panel>;
+      <button className="al-link" onClick={()=>props.open(assetTarget(a.id),a.name)}>{a.name} ↗</button>,kindNames[a.kind],a.monitored?a.success:"—",a.monitored?a.failed:"—",isExecutionApplicable(a) ? health(a) : t("externalObservation")])}/></Panel>;
 }
 
 export function MonitorDetail(props: PrototypeDetailProps) {

@@ -1,4 +1,5 @@
 import { AssetContextFields, type AssetContextHandle } from "@/pages/CompanyBoards/AssetContextFields";
+import { AssetDepartmentSetting } from "@/pages/CompanyBoards/AssetDepartment";
 import { Button, Input, Textarea, notification } from '@bisheng/ui';
 // F035: create / edit a tenant custom skill (form path — SKILL.md only).
 // Rendered as a right-side drawer on the same rail as the detail sheet, so
@@ -40,6 +41,7 @@ export function SkillFormDrawer({ open, editing, onOpenChange, onSaved }: SkillF
     const [content, setContent] = useState("");
     const [errors, setErrors] = useState<FieldErrors>({});
     const assetContext = useRef<AssetContextHandle>(null);
+    const savedDetails = useRef<{ displayName: string; description: string; content: string } | null>(null);
     const [saving, setSaving] = useState(false);
     // Once the admin edits the skill ID by hand, stop auto-suggesting.
     const idTouchedRef = useRef(false);
@@ -55,6 +57,7 @@ export function SkillFormDrawer({ open, editing, onOpenChange, onSaved }: SkillF
         idTouchedRef.current = false;
         setIdTouched(false);
         setErrors({});
+        savedDetails.current = null;
         if (editing) {
             setDisplayName(editing.display_name);
             setName(editing.name);
@@ -121,18 +124,26 @@ export function SkillFormDrawer({ open, editing, onOpenChange, onSaved }: SkillF
     const handleSave = async () => {
         if ((String((displayName) ?? '').length > 255) || (String((name) ?? '').length > 64) || (String((description) ?? '').length > 1024)) return;
 
-        if (!validate() || saving) return;
-        setSaving(true);
+        if (saving) return;
         const payload = {
             display_name: displayName.trim(),
             name: name.trim(),
             description: description.trim(),
             content,
         };
+        const previous = savedDetails.current;
+        const detailsChanged = !editing || displayName !== (previous?.displayName ?? editing.display_name) ||
+            description !== (previous?.description ?? editing.description) || content !== (previous?.content ?? editing.preview);
+        if (detailsChanged && !validate()) return;
+        setSaving(true);
         try {
             await assetContext.current!.persist("skill", async () => {
-                const detail = editing ? await skillApi.updateSkillForm(editing.name, payload) : await skillApi.createSkillForm(payload);
-                return detail.id;
+                if (!editing) return (await skillApi.createSkillForm(payload)).id;
+                if (detailsChanged) {
+                    await skillApi.updateSkillForm(editing.name, payload);
+                    savedDetails.current = { displayName, description, content };
+                }
+                return editing.id;
             });
             notification.open({ type: "success", description: String(t("skillManage.saved") ?? '') });
             onOpenChange(false);
@@ -210,6 +221,11 @@ export function SkillFormDrawer({ open, editing, onOpenChange, onSaved }: SkillF
                         {errors.content && <p className="text-xs text-red-500 mt-1">{errors.content}</p>}
                     </div>
                     <AssetContextFields ref={assetContext} assetKey={editing ? "skill:" + editing.id : undefined} />
+                    {open && editing && <AssetDepartmentSetting
+                        assetId={`skill:${editing.id}`}
+                        assetName={editing.display_name}
+                        enabled={!saving}
+                    />}
                 </div>
 
                 {/* footer — actions only */}

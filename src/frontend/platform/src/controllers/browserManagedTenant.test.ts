@@ -46,6 +46,14 @@ it('does not inherit a different account selection', async () => {
   expect(await t.request.get('/api/v1/example')).toEqual({tenant: 1});
 });
 
+it('reads a Dify app in the confirmed management tenant', async () => {
+  sessionStorage.setItem('bs:management-tenant:191', '65');
+  const t = await transport();
+  const {getRemoteDify} = await import('./API/remoteDify');
+  await getRemoteDify('app-a');
+  expect(t.seen.at(-1)).toEqual({path: '/api/v1/remote-dify-apps/app-a', tenant: '65'});
+});
+
 it('commits a successful switch locally, retains the old choice on failure, and clears on logout', async () => {
   const t = await transport();
   await t.request.get('/api/v1/example');

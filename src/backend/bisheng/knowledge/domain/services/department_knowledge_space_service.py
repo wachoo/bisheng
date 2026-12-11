@@ -15,14 +15,17 @@ from bisheng.common.models.space_channel_member import (
     SpaceChannelMemberDao,
     UserRoleEnum,
 )
+from bisheng.common.request_scope import get_admitted_request_scope
 from bisheng.core.context.tenant import bypass_tenant_filter, get_current_tenant_id, strict_tenant_filter
 from bisheng.database.models.department import DepartmentDao
 from bisheng.department.application.directory import organization_directory_scope, require_directory_department
+from bisheng.department.domain.schemas.directory_scope import current_directory_scope
 from bisheng.department.domain.services.department_service import DepartmentService
 from bisheng.knowledge.domain.models.department_knowledge_space import (
     DepartmentKnowledgeSpaceDao,
 )
 from bisheng.knowledge.domain.models.knowledge import AuthTypeEnum, KnowledgeDao, KnowledgeRead
+from bisheng.knowledge.domain.repositories.space_status import space_status
 from bisheng.knowledge.domain.schemas.knowledge_space_schema import (
     DepartmentKnowledgeSpaceBatchCreateReq,
     DepartmentKnowledgeSpaceVisibilityReq,
@@ -380,8 +383,10 @@ class DepartmentKnowledgeSpaceService:
                 msg=f"Department ids are duplicated in request: {sorted(dept_ids)}"
             )
 
+        tenant = get_current_tenant_id() or login_user.tenant_id
         dept_map = await cls._load_departments(dept_ids)
-        existing = await DepartmentKnowledgeSpaceDao.aget_by_department_ids(list(dept_map.keys()))
+        with strict_tenant_filter():
+            existing = await DepartmentKnowledgeSpaceDao.aget_by_department_ids(list(dept_map))
         if existing:
             raise DepartmentKnowledgeSpaceExistsError(
                 msg=f"Department knowledge space already exists: {sorted({row.department_id for row in existing})}"
@@ -400,7 +405,7 @@ class DepartmentKnowledgeSpaceService:
                 skip_user_limit=True,
             )
             await DepartmentKnowledgeSpaceDao.acreate(
-                tenant_id=get_current_tenant_id() or login_user.tenant_id,
+                tenant_id=tenant,
                 department_id=dept.id,
                 space_id=space.id,
                 created_by=login_user.user_id,
@@ -501,6 +506,18 @@ class DepartmentKnowledgeSpaceService:
         return await svc._format_basic_spaces(space_ids, order_by)
 
     @classmethod
+    async def management_status(
+        cls, login_user: UserPayload, department_only: bool = True, include_hidden: bool = True, order_by: str = "name"
+    ) -> list[dict]:
+        await cls._ensure_tenant_admin(login_user)
+        tenant = get_current_tenant_id() or login_user.tenant_id
+        async with organization_directory_scope():
+            directory = current_directory_scope.get()
+        return await space_status(
+            tenant, department_only=department_only, include_hidden=include_hidden, order_by=order_by, directory=directory
+        )
+
+    @classmethod
     async def get_all_department_spaces(
         cls,
         *,
@@ -515,24 +532,19 @@ class DepartmentKnowledgeSpaceService:
         are dropped) and True for the management dialog (which needs the hidden
         ones so they can be restored).
         """
-        from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
-
         await cls._ensure_tenant_admin(login_user)
         with strict_tenant_filter():
             bindings = await DepartmentKnowledgeSpaceDao.aget_all()
-        if not include_hidden:
-            bindings = [binding for binding in bindings if not binding.is_hidden]
-        if not bindings:
-            return []
-
-        spaces = await KnowledgeDao.async_get_spaces_by_ids(
-            [binding.space_id for binding in bindings],
-            order_by=order_by,
-        )
-        results = [KnowledgeSpaceInfoResp(**space.model_dump()) for space in spaces]
-        svc = KnowledgeSpaceService(request=request, login_user=login_user)
-        await svc._populate_root_file_counts(results)
-        return await svc._decorate_department_metadata(results)
+            space_ids = [binding.space_id for binding in bindings if include_hidden or not binding.is_hidden]
+            if not space_ids:
+                return []
+            spaces = await KnowledgeDao.async_get_spaces_by_ids(space_ids, order_by=order_by)
+            results = [KnowledgeSpaceInfoResp(**space.model_dump()) for space in spaces]
+            svc = KnowledgeSpaceService(request=request, login_user=login_user)
+            await svc._populate_root_file_counts(results)
+            admitted = get_admitted_request_scope()
+            directory_tenant_id = admitted.tenant_id if admitted is not None and admitted.kind == "tenant" else None
+            return await svc._decorate_department_metadata(results, directory_tenant_id=directory_tenant_id)
 
     @classmethod
     async def set_spaces_hidden(
@@ -556,4 +568,5 @@ class DepartmentKnowledgeSpaceService:
             return await DepartmentKnowledgeSpaceDao.aset_hidden_by_department_ids(
                 department_ids,
                 req.is_hidden,
+                tenant_id=get_current_tenant_id() or login_user.tenant_id,
             )

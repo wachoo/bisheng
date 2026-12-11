@@ -58,6 +58,12 @@ const scope = {
 let info: KnowledgeSpaceInfo;
 const settingsEndpoint = "/api/v1/knowledge/space/7";
 const processingEndpoint = `${settingsEndpoint}/processing-settings`;
+const boardContextEndpoint = "/api/v1/company-boards/asset-context/knowledge%3A7";
+const boardContext = {
+  year: 2026, revision: 2, topic: null, topics: [],
+  knowledge_category_id: null,
+  categories: [{ id: "policies", name: "Policies" }],
+};
 const processingSettings: ProcessingSettingsRead = {
   space_id: 7,
   config_version: 4,
@@ -116,13 +122,15 @@ beforeEach(() => {
     auto_tag_enabled: false,
   };
   let currentProcessing = processingSettings;
-  mocks.get.mockImplementation(async (path: string) =>
-    path === processingEndpoint ? mocks.getProcessing() : info,
-  );
+  mocks.get.mockImplementation(async (path: string) => {
+    if (path === boardContextEndpoint) return boardContext;
+    return path === processingEndpoint ? mocks.getProcessing() : info;
+  });
   mocks.getProcessing.mockImplementation(async () => currentProcessing);
-  mocks.put.mockImplementation(async (path: string, body: unknown) =>
-    path === processingEndpoint ? mocks.putProcessing(body) : mocks.putBasic(body),
-  );
+  mocks.put.mockImplementation(async (path: string, body: unknown) => {
+    if (path === boardContextEndpoint) return { revision: 3 };
+    return path === processingEndpoint ? mocks.putProcessing(body) : mocks.putBasic(body);
+  });
   mocks.putBasic.mockImplementation(async (body: Partial<KnowledgeSpaceInfo>) => {
     info = { ...info, ...body };
     return info;
@@ -261,12 +269,14 @@ it("keeps failed saves visible and allows retry without resetting user input", a
   fireEvent.click(screen.getByRole("button", { name: "confirm" }));
   await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(2));
 });
-it("limits pasted names and descriptions using the client full-width rules", async () => {
+it("validates fifty name characters while applying the full-width description limit", async () => {
   mount();
   const name = await screen.findByRole("textbox", { name: "f118.space_name" });
-  fireEvent.change(name, { target: { value: "a".repeat(21) } });
-  expect(name).toHaveValue("a".repeat(20));
-  expect(screen.getByText("10/10")).toBeVisible();
+  fireEvent.change(name, { target: { value: "a".repeat(51) } });
+  expect(name).toHaveValue("a".repeat(51));
+  expect(screen.getByText("51/50")).toBeVisible();
+  expect(confirm()).toBeDisabled();
+  fireEvent.change(name, { target: { value: "a".repeat(50) } });
   const description = screen.getByRole("textbox", {
     name: "f118.space_description",
   });
@@ -275,20 +285,23 @@ it("limits pasted names and descriptions using the client full-width rules", asy
   fireEvent.click(screen.getByRole("button", { name: "confirm" }));
   await waitFor(() => expect(mocks.put).toHaveBeenCalled());
   expect(mocks.put.mock.calls[0][1]).toMatchObject({
-    name: "a".repeat(20),
+    name: "a".repeat(50),
     description: "b".repeat(400),
   });
 });
-it("keeps IME composition intact and applies limits when composition finishes", async () => {
+it("preserves composed names and applies the description limit after IME composition", async () => {
   mount();
   const name = await screen.findByRole("textbox", { name: "f118.space_name" });
-  const value = ideograph.repeat(11);
+  const value = ideograph.repeat(51);
   fireEvent.compositionStart(name);
   fireEvent.change(name, { target: { value } });
   expect(name).toHaveValue(value);
   expect(screen.getByRole("button", { name: "confirm" })).toBeDisabled();
   fireEvent.compositionEnd(name, { data: ideograph });
-  expect(name).toHaveValue(ideograph.repeat(10));
+  expect(name).toHaveValue(value);
+  expect(confirm()).toBeDisabled();
+  fireEvent.change(name, { target: { value: ideograph.repeat(50) } });
+  expect(confirm()).toBeEnabled();
   const description = screen.getByRole("textbox", {
     name: "f118.space_description",
   });
@@ -297,6 +310,22 @@ it("keeps IME composition intact and applies limits when composition finishes", 
   expect(description).toHaveValue(ideograph.repeat(201));
   fireEvent.compositionEnd(description, { data: ideograph });
   expect(description).toHaveValue(ideograph.repeat(200));
+});
+
+it("saves a changed business category by itself under the opening management tenant", async () => {
+  const { saved } = mount();
+  const category = await screen.findByRole("combobox", { name: "assetContext.category" });
+  fireEvent.click(category);
+  fireEvent.click(await screen.findByRole("option", { name: "Policies" }));
+  fireEvent.click(confirm());
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(mocks.put).toHaveBeenCalledExactlyOnceWith(
+    boardContextEndpoint,
+    { year: 2026, revision: 2, topic: "", knowledge_category_id: "policies" },
+    { headers: { "X-Management-Tenant": "101" } },
+  );
+  expect(mocks.putBasic).not.toHaveBeenCalled();
+  expect(mocks.putProcessing).not.toHaveBeenCalled();
 });
 
 it("saves changed defaults before basic settings and uses the returned revision on the next save", async () => {

@@ -1,7 +1,9 @@
+import { BoardLayerContext } from "../BoardLayerContext";
 import { useTranslation } from "react-i18next";
 import { Segmented, StateView } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
+import { isExecutionApplicable } from "@/controllers/API/companyBoards";
 import { useQuery } from "@tanstack/react-query";
 import {
   getMonitoring,
@@ -30,9 +32,11 @@ export { MonitorDetail } from "./MonitorDetail";
 
 export function useMonitoring(props: PrototypeViewProps, scope: MonitorScope) {
   const user = useMonitorIdentity();
+  const { active, range } = useContext(BoardLayerContext);
   return useQuery({
-    queryKey: ["company-board-monitoring", ...user, props.board, props.period, scope],
-    queryFn: () => getMonitoring(props.board, props.period, scope),
+    queryKey: ["company-board-monitoring", ...user, props.board, props.period, range, scope],
+    queryFn: () => getMonitoring(props.board, props.period, scope, range),
+    enabled: active,
   });
 }
 
@@ -44,7 +48,8 @@ export function ManagementCards({
   open: PrototypeViewProps["open"];
 }) {
   const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
-  const monitored = assets.filter((a) => a.monitored),
+  const eligible = assets.filter(isExecutionApplicable);
+  const monitored = eligible.filter((a) => a.monitored),
     success = monitored.reduce((n, a) => n + a.success, 0),
     fail = monitored.reduce((n, a) => n + a.failed, 0);
   const abnormal = monitored.filter(a => health(a) === "异常").length;
@@ -74,17 +79,18 @@ export function ManagementCards({
       {metric("失败次数", monitored.length ? fmt(fail) : "—", monitored.length ? "次" : "",
         monitored.length ? fmt(monitored.filter(a => a.failed > 0).length) + " 项资产有失败记录" : t("noMonitoring"),
         <Outlined.FileSearch />, fail ? "danger" : "neutral")}
-      {metric("异常资产", monitored.length || !assets.length ? fmt(abnormal) : "—",
-        monitored.length || !assets.length ? "项" : "",
+      {metric("异常资产", monitored.length || !eligible.length ? fmt(abnormal) : "—",
+        monitored.length || !eligible.length ? "项" : "",
         monitored.length ? fmt(monitored.filter(a => health(a) === "关注").length) + " 项处于关注状态" : t("unknownHealth"),
         <Outlined.Info />, abnormal ? "danger" : "neutral", "异常")}
     </div>
   );
 }
 
-function HealthRing({ snapshot, open }: { snapshot: MonitorSnapshot; open: PrototypeViewProps["open"] }) {
+export function HealthRing({ snapshot, open }: { snapshot: MonitorSnapshot; open: PrototypeViewProps["open"] }) {
   const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
-  const { assets } = snapshot, total = assets.length;
+  const assets = snapshot.assets.filter(isExecutionApplicable);
+  const total = assets.length;
   const counts = healthStates.map((status) => assets.filter((a) => health(a) === status).length);
   let angle = 0;
   const gradient = healthStates
@@ -108,7 +114,7 @@ function HealthRing({ snapshot, open }: { snapshot: MonitorSnapshot; open: Proto
         >
           <div>
             <strong>{ratio(total - counts[4], total)}</strong>
-            <span>监测覆盖率</span>
+            <span title={t("coverageScope")}>监测覆盖率</span>
           </div>
         </div>
         <div className="om-legend">
@@ -299,11 +305,11 @@ export default function Monitor(props: PrototypeViewProps) {
           <div className="om-grid">
             <MonitorTrend snapshot={snap} period={props.period} cutoff={props.data.cutoff} open={props.open} />
             <HealthRing snapshot={snap} open={props.open} />
-            <Rankings props={props} assets={snap.assets} oneType={!!scope.kind} />
+            <Rankings props={props} assets={snap.assets.filter(isExecutionApplicable)} oneType={!!scope.kind} />
             <MonitorFeedback
               props={props}
               scope={scope}
-              hasEmployees={snap.assets.some((a) => a.kind === "employee")}
+              hasEmployees={snap.assets.some((a) => a.kind === "employee" && isExecutionApplicable(a))}
             />
           </div>
         </div>

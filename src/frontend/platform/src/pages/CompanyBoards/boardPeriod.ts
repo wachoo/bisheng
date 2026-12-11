@@ -16,3 +16,9 @@ export function resolveBoardMonth(raw: string | null, today = currentBoardMonth(
     ? raw
     : today;
 }
+
+export function formatBoardMonth(period: string, language?: string) {
+  return new Intl.DateTimeFormat(language, {
+    timeZone: "UTC", year: "numeric", month: "long",
+  }).format(new Date(period + "-01T00:00:00Z"));
+}

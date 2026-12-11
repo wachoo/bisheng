@@ -171,9 +171,6 @@ export default function MainLayout() {
                                 alt=""
                             />
                         </div>
-                        {location.pathname.replace(__APP_ENV__.BASE_URL, "").replace(/\/$/, "") === "/leadboard" && (
-                            <div id="leadboard-period-slot" />
-                        )}
                     </div>
                     <div>
                         <HeaderMenu />
@@ -428,7 +425,7 @@ export default function MainLayout() {
                                             >
                                                 <Link
                                                     className="m-0 flex h-full w-full flex-col items-center justify-center p-0"
-                                                    to={"https://m7a7tqsztt.feishu.cn/wiki/ZxW6wZyAJicX4WkG0NqcWsbynde"}
+                                                    to={"https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273"}
                                                     target="_blank"
                                                 >
                                                     <Outlined.BookOpenText className=" mx-auto w-5 h-5" />
@@ -472,7 +469,7 @@ export default function MainLayout() {
                                 <GithubIcon className="side-bar-button-size mx-auto" />
                                 Github
                             </a>
-                            <a href={"https://m7a7tqsztt.feishu.cn/wiki/ZxW6wZyAJicX4WkG0NqcWsbynde"} target="_blank">
+                            <a href={"https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273"} target="_blank">
                                 <Outlined.BookOpenText className="side-bar-button-size mx-auto" />{" "}
                                 {t("menu.onlineDocumentation")}
                             </a>

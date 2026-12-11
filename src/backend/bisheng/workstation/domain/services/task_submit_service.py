@@ -81,6 +81,13 @@ async def submit_task_turn(
         project_intent = {"project_id": data.project_id}
     consumed = await _consume_task_invite(login_user.user_id)
     submit_obj = _to_linsight_submit(data)
+    if submit_obj.organization_knowledge_ids or submit_obj.knowledge_space_ids:
+        from bisheng.knowledge.domain.services.selected_knowledge import selected_knowledge
+        from bisheng.permission.application.identity import resolve_permission_actor
+
+        actor = await resolve_permission_actor(login_user)
+        await selected_knowledge(login_user, submit_obj.organization_knowledge_ids, submit_obj.knowledge_space_ids, actor=actor)
+
     # Pass the original daily-shape files (filepath/type/file_id) so the user
     # question turn persists its attachments and they render after a refresh
     # (the submit schema's SubmitFileSchema drops the display fields).

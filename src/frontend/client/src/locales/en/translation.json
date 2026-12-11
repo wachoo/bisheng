@@ -1,4 +1,16 @@
 {
+  "apps": {
+    "remote_dify": {
+      "back": "Back to the workbench",
+      "retry": "Reload app",
+      "loading": "Opening app…",
+      "unavailable": "This app is unavailable.",
+      "stopped": "This app is offline.",
+      "review_title": "Dify WebApp URLs",
+      "submitted_url": "Submitted URL",
+      "previous_url": "URL in use at submission"
+    }
+  },
   "com_company_boards": "Company dashboards",
   "com_company_leadboard": "Leadership dashboard",
   "com_company_monitorboard": "Operations dashboard",
@@ -1583,6 +1595,8 @@
     "joined_by_me": "Joined by me",
     "joined_count_label": "Joined count:",
     "department_spaces": "Department Spaces",
+    "other_spaces": "Other knowledge spaces",
+    "selected_spaces": "Selected knowledge spaces",
     "department_badge": "Dept",
     "go_to_parent_folder": "Back to parent",
     "approval_enabled_badge": "Approval on",
@@ -3085,6 +3099,8 @@
     "modifiedColumn": "Modified",
     "addContext": "Add context",
     "selectKnowledge": "Select knowledge spaces",
+    "confirmKnowledge": "Confirm",
+    "selectedKnowledge": "{{count}} selected",
     "searchKnowledge": "Search knowledge spaces",
     "knowledgeLoadError": "Could not load knowledge spaces",
     "retryKnowledge": "Retry",

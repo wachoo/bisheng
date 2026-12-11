@@ -1,7 +1,19 @@
 {
+  "apps": {
+    "remote_dify": {
+      "back": "返回工作台",
+      "retry": "重新加载应用",
+      "loading": "正在打开应用…",
+      "unavailable": "此应用暂不可用。",
+      "stopped": "此应用已下线。",
+      "review_title": "Dify WebApp 地址",
+      "submitted_url": "本次申请地址",
+      "previous_url": "提交时的生效地址"
+    }
+  },
   "com_company_boards": "公司看板",
   "com_company_leadboard": "领导看板",
-  "com_company_monitorboard": "监控看板",
+  "com_company_monitorboard": "监控",
   "knowledgeProcessing": {
     "conflict": {
       "file_parsing": "该文件正在解析中，请等本次解析结束后再操作。解析完成前不能重新解析或重新切分。",
@@ -1511,6 +1523,8 @@
     "joined_by_me": "我加入的",
     "joined_count_label": "加入人数：",
     "department_spaces": "部门知识空间",
+    "other_spaces": "其他知识空间",
+    "selected_spaces": "已选知识空间",
     "department_badge": "部门",
     "go_to_parent_folder": "返回上一级",
     "approval_enabled_badge": "需审批",
@@ -3014,6 +3028,8 @@
     "modifiedColumn": "修改时间",
     "addContext": "添加上下文",
     "selectKnowledge": "选择知识空间",
+    "confirmKnowledge": "确认",
+    "selectedKnowledge": "已选 {{count}} 个",
     "searchKnowledge": "搜索知识空间",
     "knowledgeLoadError": "知识空间加载失败",
     "retryKnowledge": "重试",

@@ -1,7 +1,7 @@
+import { rangeDays } from "../drilldownRange";
+import { useLayerPage } from "../BoardLayerContext";
 import { useTranslation } from "react-i18next";
 import { Fragment, useState, type ReactNode } from "react";
-import { isReportView, ResearchReportDetail } from "./ResearchReportDetail";
-import { CaseOutput } from "../CaseOutput";
 import type { PrototypeDetailProps } from "./types";
 import {
   constructionAssetTarget,
@@ -12,20 +12,13 @@ import {
   strategyRows,
   strategyTopicAssets,
 } from "./StrategyModel";
-import { aggregation, fmt, pct, useBoardTrends } from "./ActivityData";
+import { aggregation, fmt, pct, useDetailTrends } from "./ActivityData";
 
 const sceneAttribution =
   "按执行当日数字员工唯一有效的场景关系统计。员工由多个场景共用且本次归属未确认时，该次执行仅计入公司总量。";
 const archives = [
   ["construction", "年度场景建设台账"],
-  ["plan", "专题计划资产台账"],
-  ["highvalue", "高价值场景认定"],
   ["candidates", "场景价值榜"],
-  ["research", "科研项目与课题"],
-  ["spending", "年度 AI 经费支出"],
-  ["budget", "在研项目预算"],
-  ["forecast", "预估年度 AI 产值"],
-  ["receivables", "合同本年度待收款"],
 ];
 function Table({
   heads,
@@ -36,7 +29,7 @@ function Table({
   rows: ReactNode[][];
   none?: string;
 }) {
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useLayerPage();
   const pages = Math.max(1, Math.ceil(rows.length / 12));
   const selected = Math.min(page, pages);
   return (
@@ -141,18 +134,21 @@ export function StrategyDetail(props: PrototypeDetailProps) {
   if (!props.target.startsWith("strategy:")) return null;
   return <DetailBody key={props.target} {...props} />;
 }
-function DetailBody({ data, registers, target, period, open, board }: PrototypeDetailProps) {
+function DetailBody({ data, registers, target, open, board, range }: PrototypeDetailProps) {
   const { t: serviceText } = useTranslation("companyBoards", { keyPrefix: "sceneService" });
+  const { t: boardText } = useTranslation("companyBoards");
   const { t: caseText } = useTranslation("topicExample");
   const { t: activityText } = useTranslation("activityCharts");
   const [, route, arg] = target.split(":");
-  const trend = useBoardTrends(data, board).data?.months.find((m) => m.month === data.month);
-  const { topics, scenes, plans, published, workers, depRanks, workerRanks } =
+  const trends = useDetailTrends(board, ["assets", "worker-ranking"].includes(route)).data;
+  const trend = trends?.total;
+  const days = rangeDays(range, data.cutoff, trends?.buckets[0]?.start_date);
+  const { topics, scenes, published, depRanks, workerRanks } =
     strategyRows(data);
   const [q, search] = useState("");
   const [topic, pickTopic] = useState("all");
   const [department, pickDept] = useState("all");
-  const [mode, setMode] = useState(route === "research" && arg === "subject" ? "subject" : "all");
+  const [mode, setMode] = useState("all");
   const [reverse, setReverse] = useState(false);
   const searchBox = (
     <input
@@ -217,52 +213,9 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
       </button>
     ));
   const scLink = (id: string, name: string) => jump("scene:" + id, name);
-  if (route === "topics")
-    return (
-      <Panel name="已登记专题">
-        <Table
-          heads={["专题", "建设场景", "代表案例", "已发布资产"]}
-          rows={topics.map((t) => [
-            jump("topic:" + t.id, t.name),
-            scenes.filter((s) => s.parent_id === t.id).length,
-            registers.filter((r) => r.kind === "case" && r.parent_id === t.id && r.date <= data.cutoff)
-              .length,
-            data.assets.filter((a) => strategyTopicAssets(data, registers, t.id).has(a.id)).length,
-          ])}
-        />
-      </Panel>
-    );
-  if (route === "goals")
-    return (
-      <Panel name="年度目标与建设进度" caption={data.cutoff}>
-        <Table
-          heads={["建设指标", "已完成", "年度目标", "完成率"]}
-          rows={[
-            [
-              jump("annual", "数字员工建设"),
-              data.strategy.employee_built,
-              data.strategy.employee_target ?? "—",
-              pct(
-                data.strategy.employee_target
-                  ? data.strategy.employee_built / data.strategy.employee_target
-                  : null,
-              ),
-            ],
-            [
-              jump("construction", "业务场景投产"),
-              data.strategy.scene_launched,
-              data.strategy.scene_target ?? "—",
-              pct(
-                data.strategy.scene_target ? data.strategy.scene_launched / data.strategy.scene_target : null,
-              ),
-            ],
-          ]}
-        />
-      </Panel>
-    );
   if (route === "special")
     return (
-      <Panel name="业务与经营明细">
+      <Panel name={activityText("sceneDevelopmentDetails")}>
         <div className="v4-archive">
           {archives.map(([key, name]) => (
             <button key={key} className="al-button" onClick={() => open("strategy:" + key, name)}>
@@ -272,31 +225,13 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
         </div>
       </Panel>
     );
-  if (isReportView(route))
-    return <ResearchReportDetail year={data.year} month={Number(period.slice(5, 7))} view={route} subjectTab={arg === "subject"} cutoff={data.cutoff} />;
-  if (route === "case") {
-    const c = registers.find((r) => r.kind === "case" && r.id === arg && r.date <= data.cutoff);
-    if (!c) return <Panel name="专题代表案例">当前期间未登记该案例</Panel>;
-    return (
-      <>
-        <Panel name={c.name} caption={c.date}>
-          {link("asset:" + c.fields.assets, assetName(c.fields.assets), caseText("viewEmployee"))}
-          {c.fields.summary && <p className="al-info">{c.fields.summary}</p>}
-          <div className="al-info">案例输入 · {c.fields.input || "尚未登记"}</div>
-        </Panel>
-        <Panel name={c.fields.sampleTitle || "案例输出"}>
-          <CaseOutput fields={c.fields} empty="尚未登记案例输出" />
-        </Panel>
-      </>
-    );
-  }
   if (route === "knowledge") {
     const { knowledge_categories = [], knowledge_verified, knowledge_planned } = data.strategy;
     return (
-      <Panel name="年度知识接入计划" caption={`已接入 ${knowledge_verified} 个 / 年度计划 ${knowledge_planned} 个`}>
+      <Panel name="年度知识接入计划" caption={boardText("range.connected") + " " + knowledge_verified + " / " + boardText("range.planned") + " " + knowledge_planned}>
         <Table
-          heads={["业务分类", "计划数", "已接入", "计划完成日期"]}
-          rows={knowledge_categories.map(row => [row.name, row.target, row.completed, row.planned_date || "—"])}
+          heads={[boardText("range.planYear"), "业务分类", boardText("range.planned"), boardText("range.connected"), "计划完成日期"]}
+          rows={knowledge_categories.map(row => [String(row.year ?? data.year), row.name, row.target, row.completed, row.planned_date || "—"])}
         />
       </Panel>
     );
@@ -325,22 +260,12 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
             ])}
             none={q.trim() ? serviceText("noMatches") : serviceText("empty")}
           />
-          <p className="al-chart-note">{serviceText("definition")}</p>
+          <p className="al-chart-note">{boardText("range.sceneDefinition")}</p>
         </Panel>
       </>
     );
   }
-  if (route === "construction" || route === "highvalue") {
-    const recognized = registers.filter(
-      (r) =>
-        r.kind === "recognition" &&
-        r.date &&
-        r.date <= data.cutoff &&
-        (!r.fields.end || r.fields.end >= data.cutoff),
-    );
-    const inYear = registers.filter(
-      (r) => r.kind === "recognition" && r.date?.startsWith(String(data.year)) && r.date <= data.cutoff,
-    );
+  if (route === "construction") {
     const rows = scenes.filter(
       (r) =>
         (topic === "all" || topic === r.parent_id) &&
@@ -352,56 +277,39 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
     );
     return (
       <>
-        {route === "highvalue" && (
-          <Stats
-            rows={[
-              ["有效认定", new Set(recognized.map((r) => r.parent_id)).size],
-              ["本年新增", new Set(inYear.map((r) => r.parent_id)).size],
-            ]}
-          />
-        )}
+        {(data.strategy.plans?.length ?? 0) > 0 && <Panel name={boardText("annualPlan")}>
+          <Table heads={[boardText("range.planYear"), boardText("range.planned"), boardText("range.launched")]}
+            rows={data.strategy.plans!.map(plan => [String(plan.year), fmt(plan.scene_target), fmt(plan.scene_launched)])} />
+        </Panel>}
         <div className="al-toolbar">
           {topicSelect}
-          {route === "construction" && (
-            <>
-              {depSelect}
-              <Options
-                label="建设责任"
-                current={mode}
-                set={setMode}
-                options={[
-                  ["all", "承建或支持"],
-                  ["owner", "承建单位"],
-                  ["support", "支持单位"],
-                ]}
-              />
-            </>
-          )}
+          {depSelect}
+          <Options
+            label="建设责任"
+            current={mode}
+            set={setMode}
+            options={[
+              ["all", "承建或支持"],
+              ["owner", "承建单位"],
+              ["support", "支持单位"],
+            ]}
+          />
           {searchBox}
         </div>
         <section className="al-panel">
-          {route === "construction" ? (
-            <Table
-              heads={["场景名称", "所属专题", "AI 资产数", "承建单位", "支持单位", "投产日期"]}
-              none={mode === "support" ? "尚未登记支持单位" : "没有匹配的记录"}
-              rows={rows.map((r) => [
-                scLink(r.id, r.name),
-                top(r.parent_id),
-                assetIds(r.id).length,
-                dept(r.department_id),
-                support(r.id, r.department_id).map(dept).join("、") || "—",
-                r.effective_date && r.effective_date <= data.cutoff ? r.effective_date : "待投产",
-              ])}
-            />
-          ) : (
-            <Table
-              heads={["场景名称", "所属专题", "AI 资产数", "价值认定"]}
-              rows={rows
-                .filter((r) => recognized.some((h) => h.parent_id === r.id))
-                .map((r) => [scLink(r.id, r.name), top(r.parent_id), assetIds(r.id).length, "认定有效"])}
-              none="暂无有效认定"
-            />
-          )}
+          <Table
+            heads={[boardText("range.planYear"), "场景名称", "所属专题", "AI 资产数", "承建单位", "支持单位", "投产日期"]}
+            none={mode === "support" ? "尚未登记支持单位" : "没有匹配的记录"}
+            rows={rows.map((r) => [
+              String(r.year),
+              scLink(r.id, r.name),
+              top(r.parent_id),
+              assetIds(r.id).length,
+              dept(r.department_id),
+              support(r.id, r.department_id).map(dept).join("、") || "—",
+              r.effective_date && r.effective_date <= data.cutoff ? r.effective_date : "待投产",
+            ])}
+          />
         </section>
       </>
     );
@@ -421,7 +329,7 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
     if (!s) return <Panel name="建设台账">未找到该场景</Panel>;
     const estimate = registers
       .filter(
-        (r) => r.kind === "estimate" && r.parent_id === s.id && r.year === data.year && r.date <= data.cutoff,
+        (r) => r.kind === "estimate" && r.parent_id === s.id && r.date <= data.cutoff,
       )
       .at(-1);
     return (
@@ -449,8 +357,8 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
         {usage && (
           <Panel name="场景使用情况">
             <Table
-              heads={["本年成功执行", "近 90 天成功执行", "近 90 天好评率", "最近使用"]}
-              rows={[[usage.year, usage.last90, pct(usage.positive_rate), usage.last_used || "—"]]}
+              heads={["runs", "rating", "lastUsed"].map(key => boardText("range." + key))}
+              rows={[[usage.month, pct(usage.month_positive_rate), usage.last_used || "—"]]}
             />
           </Panel>
         )}
@@ -484,66 +392,10 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
       </>
     );
   }
-  if (route === "plan") {
-    const scoped = plans.filter(
-      (r) => topic === "all" || scenes.some((s) => s.id === r.parent_id && s.parent_id === topic),
-    );
-    const done = scoped.filter((r) => published.some((p) => p.id === r.id)).length;
-    return (
-      <>
-        <Stats
-          rows={[
-            ["计划 AI 资产", scoped.length],
-            ["已完成 AI 资产", done],
-            ["完成率", scoped.length ? Math.round((100 * done) / scoped.length) + "%" : "—"],
-          ]}
-        />
-        <div className="al-toolbar">
-          {topicSelect}
-          <Options
-            label="上线状态"
-            current={mode}
-            set={setMode}
-            options={[
-              ["all", "全部状态"],
-              ["done", "已上线"],
-              ["waiting", "待上线"],
-            ]}
-          />
-        </div>
-        <Table
-          heads={["AI 资产名称", "类型", "所属场景", "所属专题", "上线状态"]}
-          rows={scoped.flatMap((r) => {
-            const s = scenes.find((x) => x.id === r.parent_id);
-            const ok = published.some((x) => x.id === r.id);
-            return mode === "all" || (mode === "done") === ok
-              ? [
-                  [
-                    link("asset:" + r.asset_key, assetName(r.asset_key)),
-                    kindLabel(r.asset_key),
-                    s ? scLink(s.id, s.name) : "—",
-                    top(s?.parent_id || null),
-                    ok ? "已上线" : "待上线",
-                  ],
-                ]
-              : [];
-          })}
-        />
-      </>
-    );
-  }
   if (route === "candidates") {
     const entries = rankedScenes(data.scene_usage || [], data.cutoff);
-    const start = new Date(data.cutoff + "T00:00:00Z");
-    start.setUTCDate(start.getUTCDate() - 89);
     return (
-      <Panel name="入榜场景" caption="近 90 个自然日 · 好评率达到 90%">
-        <div className="al-rank-period">
-          <span>近 90 天</span>
-          <span>
-            {start.toISOString().slice(0, 10)}—{data.cutoff}
-          </span>
-        </div>
+      <Panel name="入榜场景" caption={boardText("range.rating") + " ≥ 90%"}>
         <div className="al-rank-table">
           <Table
             heads={["场景", "使用次数", "好评率"]}
@@ -617,59 +469,13 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
       </>
     );
   }
-  if (route === "annual" || route === "month") {
-    const subset = workers.filter(
-      (r) =>
-        (route === "annual" || Number(r.effective_date?.slice(5, 7)) === Number(arg)) &&
-        (department === "all" || String(r.department_id) === department) &&
-        match(assetName(r.asset_key), dept(r.department_id)),
-    );
-    return (
-      <>
-        <div className="al-toolbar">
-          {depSelect}
-          {searchBox}
-        </div>
-        <Panel name={"资产清单 · " + subset.length + " 项"}>
-          <Table
-            heads={["资产名称", "类型", "归属部门", "首次投产 / 发布", "关联专题"]}
-            rows={subset.map((r) => [
-              link(
-                constructionAssetTarget(r.asset_key!, route === "month" ? arg : undefined),
-                assetName(r.asset_key),
-              ),
-              kindLabel(r.asset_key),
-              dept(r.department_id),
-              r.effective_date,
-              top(scenes.find((s) => s.id === r.parent_id)?.parent_id || null),
-            ])}
-          />
-        </Panel>
-        {route === "annual" && (
-          <Panel name="按投产月份查看">
-            {Array.from({ length: Number(period.slice(5, 7)) }, (_, i) => (
-              <span key={i}>
-                {link(
-                  "strategy:month:" + (i + 1),
-                  i + 1 + " 月新增数字员工",
-                  i +
-                    1 +
-                    "月 · " +
-                    workers.filter((w) => Number(w.effective_date?.slice(5, 7)) === i + 1).length +
-                    " 位",
-                )}
-                　
-              </span>
-            ))}
-          </Panel>
-        )}
-      </>
-    );
-  }
+  if (route !== "topic" && route !== "assets")
+    return <p className="al-empty">{boardText("navigation.unknownDetail")}</p>;
   const topicAssets = strategyTopicAssets(data, registers, arg);
+  const released = new Set(published.map(row => row.asset_key));
   const rows = data.assets.filter(
     (a) =>
-      (route === "topic" ? topicAssets.has(a.id) : arg === "all" || a.kind === arg) &&
+      (route === "topic" ? topicAssets.has(a.id) && released.has(a.id) : arg === "all" || a.kind === arg) &&
       (department === "all" || String(a.department_id) === department) &&
       match(a.name, dept(a.department_id)),
   );
@@ -690,7 +496,7 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
     const cases = registers.filter((r) => r.kind === "case" && r.parent_id === arg && r.date <= data.cutoff);
     return (
       <>
-        <Panel name="专题选录的已发布资产" caption={"截至 " + data.catalog_as_of}>
+        <Panel name="专题选录的已发布资产">
           {table}
         </Panel>
         <Panel name="专题代表案例">
@@ -771,7 +577,7 @@ function DetailBody({ data, registers, target, period, open, board }: PrototypeD
                   : [
                       [
                         "日均有效" + verb[type.kind],
-                        usage === null ? "—" : (usage / Number(data.cutoff.slice(8))).toFixed(1),
+                        usage === null || !days ? "—" : (usage / days).toFixed(1),
                         "次 / 日",
                       ],
                       ...(type.kind === "skill"

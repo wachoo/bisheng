@@ -223,7 +223,8 @@ export function DailyChatConfig({ scopeVersion = 0 }: DailyChatConfigProps) {
                         />
 
                         <ToggleSection
-                            title={t("chatConfig.knowledgeBase")}
+                            title={t("bench.defaultKnowledgeSpaces")}
+                            switchLabel={t("bench.includeInNewChats")}
                             enabled={formData.knowledgeBase.enabled}
                             onToggle={(enabled) => toggleFeature("knowledgeBase", enabled)}
                         >

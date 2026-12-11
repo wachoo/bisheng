@@ -1,13 +1,15 @@
-import { DropdownItem, DropdownSeparator, notification } from "@bisheng/ui";
+import { Button, DropdownItem, DropdownSeparator, notification } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
+import { Dialog } from "@/components/bs-ui/dialog";
 import { userContext } from "@/contexts/userContext";
 import { PermissionDialog } from "@/components/bs-comp/permission/PermissionDialog";
 import { useLazyResourceActions } from "@/components/bs-comp/permission/useResourceActions";
 import type { KnowledgeSpaceInfo } from "@/controllers/API/knowledgeSpace";
+import { AssetDepartmentSetting, useAssetDepartmentPermission } from "@/pages/CompanyBoards/AssetDepartment";
 import {
   knowledgeQueryKeys,
   type KnowledgeQueryScope,
@@ -15,6 +17,7 @@ import {
 import { useKnowledgeDeletion } from "./useKnowledgeDeletion";
 import { KnowledgeDeletionDialog } from "../components/KnowledgeDeletionDialog";
 import { SpaceCopyDialog } from "../components/SpaceCopyDialog";
+import { SpacePanelFrame } from "../components/SpacePanelFrame";
 
 const MENU_ACTIONS = ["delete", "manage_permission", "upload_file"];
 const ADMIN_MENU_ACTIONS = ["delete", "manage_permission", "edit"];
@@ -32,6 +35,7 @@ export function useSpaceActions(
 ) {
   const { t } = useTranslation("knowledge");
   const { user } = useContext(userContext);
+  const canAssignDepartment = useAssetDepartmentPermission() && scope.view === "admin";
   const client = useQueryClient();
   const menus = useLazyResourceActions(
     "knowledge_space",
@@ -39,6 +43,7 @@ export function useSpaceActions(
   );
   const [permission, setPermission] = useState<DialogTarget | null>(null);
   const [copy, setCopy] = useState<DialogTarget | null>(null);
+  const [department, setDepartment] = useState<DialogTarget | null>(null);
   const scopeKey = JSON.stringify([scope, user?.user_id]);
   const current = useRef<string | null>(scopeKey);
   current.current = scopeKey;
@@ -79,7 +84,7 @@ export function useSpaceActions(
             <LoadingState size="inline" label={t("knowledgeRowActions.loading", { ns: "permission" })} />
           </DropdownItem>
         )}
-        {onEdit && !loading && !canEdit && !canManage && !canDelete && (
+        {onEdit && !loading && !canEdit && !canManage && !canDelete && !canAssignDepartment && (
           <DropdownItem disabled>
             {t("knowledgeRowActions.empty", { ns: "permission" })}
           </DropdownItem>
@@ -92,6 +97,11 @@ export function useSpaceActions(
         {canEdit && (
           <DropdownItem icon={<Outlined.Edit aria-hidden />} onSelect={() => onEdit(row.id)}>
             {t("detail.settings")}
+          </DropdownItem>
+        )}
+        {canAssignDepartment && (
+          <DropdownItem icon={<Outlined.Setting aria-hidden />} onSelect={() => setDepartment({ row, scopeKey })}>
+            {t("assetDepartments.field", { ns: "companyBoards" })}
           </DropdownItem>
         )}
         {canCopy && (
@@ -112,7 +122,7 @@ export function useSpaceActions(
         )}
         {canDelete && (
           <>
-            {(!onEdit || canEdit || canManage) && <DropdownSeparator />}
+            {(!onEdit || canEdit || canManage || canAssignDepartment) && <DropdownSeparator />}
             <DropdownItem
               icon={<Outlined.Delete />}
               danger
@@ -166,6 +176,20 @@ export function useSpaceActions(
           onClose={() => setCopy(null)}
           onCreated={refresh}
         />
+      )}
+      {canAssignDepartment && department?.scopeKey === scopeKey && (
+        <Dialog open onOpenChange={(open) => { if (!open) setDepartment(null); }}>
+          <SpacePanelFrame
+            title={t("assetDepartments.editAsset", { ns: "companyBoards", name: department.row.name })}
+            footer={<Button type="button" variant="outlined" color="default" onClick={() => setDepartment(null)}>{t("close", { ns: "bs" })}</Button>}
+          >
+            <AssetDepartmentSetting
+              key={JSON.stringify([scopeKey, department.row.id])}
+              assetId={`knowledge:${department.row.id}`}
+              assetName={department.row.name}
+            />
+          </SpacePanelFrame>
+        </Dialog>
       )}
     </>
   );

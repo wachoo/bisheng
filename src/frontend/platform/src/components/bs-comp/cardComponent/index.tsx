@@ -39,7 +39,7 @@ interface IProps<T> {
   onAddTemp?: (data: T) => void,
   onCheckedChange?: (b: boolean, data: T) => Promise<any>
   onDelete?: (data: T) => void,
-  onSetting?: (data: T) => void,
+  onEditDetails?: (data: T) => void,
   onPermission?: (data: T) => void,
   onMenuOpen?: (data: T) => void,
   menuLoading?: boolean,
@@ -113,7 +113,7 @@ export default function CardComponent<T>({
   onDelete,
   onAddTemp,
   onCheckedChange,
-  onSetting,
+  onEditDetails,
   onPermission,
   onMenuOpen,
   menuLoading = false,
@@ -158,7 +158,7 @@ export default function CardComponent<T>({
   const showAddTemp = Boolean(canAddTemplate && (type === AppType.FLOW || type === AppType.ASSISTANT) && onAddTemp)
   const showCopyItem = Boolean(showCopy && onCopy)
   const showDelete = Boolean(!checked && onDelete)
-  const hasPlainActions = Boolean(onPermission) || showAddTemp || showCopyItem
+  const hasPlainActions = Boolean(onEditDetails || onPermission) || showAddTemp || showCopyItem
   const showDisabledDeleteItem = Boolean(onDelete && checked && deleteDisabledHint)
   const showActionBar = hasPlainActions || showDelete || showDisabledDeleteItem || Boolean(onMenuOpen)
   const creatorAvatar = currentUser?.user_id && String(creatorId) === String(currentUser.user_id)
@@ -166,11 +166,21 @@ export default function CardComponent<T>({
     : undefined
 
   // 新建小卡片（sheet）
-  if (!id && type === 'sheet') return <Card className="group w-[320px] cursor-pointer border-dashed border-[#BEC6D6] transition hover:border-primary hover:shadow-none bg-background-new" onClick={onClick}>
+  if (!id && type === 'sheet') return <Card
+    className="group w-[320px] cursor-pointer border-dashed border-[#BEC6D6] transition hover:border-primary hover:shadow-none bg-background-new focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+    role="button"
+    tabIndex={0}
+    onClick={onClick}
+    onKeyDown={(event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      onClick?.();
+    }}
+  >
     <CardHeader>
       <CardTitle>
         <div className="flex gap-2 items-center">
-          <div className="justify-between"><Outlined.Plus className="group-hover:text-primary transition-none" /></div>
+          <div className="justify-between">{logo || <Outlined.Plus className="group-hover:text-primary transition-none" />}</div>
           <span>{title}</span>
         </div>
       </CardTitle>
@@ -266,6 +276,11 @@ export default function CardComponent<T>({
               ) : <>
                 {!hasPlainActions && !showDelete && !showDisabledDeleteItem && (
                   <DropdownItem disabled>{t('knowledgeRowActions.empty', { ns: 'permission' })}</DropdownItem>
+                )}
+                {onEditDetails && (
+                  <DropdownItem icon={<Outlined.Edit />} onSelect={() => onEditDetails(data)}>
+                    {i18n.t('editBasicInfo', { ns: 'flow' })}
+                  </DropdownItem>
                 )}
                 {onPermission && (
                   <DropdownItem icon={<Shield />} onSelect={() => onPermission(data)}>

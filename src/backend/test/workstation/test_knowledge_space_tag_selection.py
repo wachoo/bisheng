@@ -208,15 +208,14 @@ async def test_daily_selection_preserves_fixed_tag_metadata(monkeypatch):
     validate = AsyncMock()
     monkeypatch.setattr(KnowledgeSpaceTagFilterService, "validate_selection", validate)
     monkeypatch.setattr(
-        module.KnowledgeDao,
-        "aget_list_by_ids",
+        "bisheng.knowledge.domain.services.selected_knowledge.selected_knowledge",
         AsyncMock(return_value=[SimpleNamespace(id=7, name="space", description="")]),
     )
     monkeypatch.setattr(KnowledgeFileDao, "aget_file_by_filters", AsyncMock(return_value=[]))
     result = await module._resolve_user_kb_selection(
         SimpleNamespace(
             use_knowledge_base=UseKnowledgeBaseParam(knowledge_space_ids=[7], knowledge_space_tag_filters={7: 11})
-        )
+        ), SimpleNamespace(user_id=1, tenant_id=1),
     )
     assert result[0]["selected_tag_id"] == 11 and result[0]["source"] == "space"
     validate.assert_awaited_once_with({7: 11})

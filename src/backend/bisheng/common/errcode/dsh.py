@@ -421,7 +421,40 @@ class DshModelPricingMissingError(BaseErrorCode):
     ErrorType: str = "service_unavailable_error"
 
 
+class DshClientPackageInvalidError(BaseErrorCode):
+    """F029: uploaded installer failed platform/version/file-name/type/size validation."""
+
+    Code: int = 26177
+    Msg: str = "Installer is not valid: check the platform, version, file type and size"
+    HttpStatus: int = 400
+    ClientCode: str = "client_package_invalid"
+    ErrorType: str = "invalid_request_error"
+
+
+class DshClientPackageConflictError(BaseErrorCode):
+    """F029: the same platform already has this version."""
+
+    Code: int = 26178
+    Msg: str = "This version already exists for the platform"
+    HttpStatus: int = 409
+    ClientCode: str = "client_package_conflict"
+    ErrorType: str = "conflict_error"
+
+
+class DshClientPackageNotFoundError(BaseErrorCode):
+    """F029: download target is missing, unpublished, or deleted."""
+
+    Code: int = 26179
+    Msg: str = "Installer not found or not published"
+    HttpStatus: int = 404
+    ClientCode: str = "client_package_not_found"
+    ErrorType: str = "invalid_request_error"
+
+
 DSH_ERROR_TYPES = (
+    DshClientPackageInvalidError,
+    DshClientPackageConflictError,
+    DshClientPackageNotFoundError,
     DshContentSafetyAuthError,
     DshContentSafetyInvalidEventError,
     DshContentSafetyConflictError,

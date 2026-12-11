@@ -9,7 +9,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import ArgsSchema, BaseTool
 from pydantic import Field, SkipValidation
 
-from bisheng.common.board_observation import current_observation
+from bisheng.common.board_observation import current_observation, current_workflow_deliveries
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum, BaseTelemetryTypeEnum, StatusEnum
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.schemas.telemetry.event_data_schema import ToolInvocationEventData
@@ -73,6 +73,8 @@ def _result_status(tool, result):
 
 
 def _observe_result(tool, kwargs, status, result):
+    if tool.tool_key == "bisheng_code_interpreter" and (workflow := current_workflow_deliveries.get()):
+        workflow.record_executor_result(result)
     observation = current_observation.get()
     if observation is None:
         return

@@ -1,4 +1,51 @@
 {
+  "assetDepartments": {
+    "field": "所属部門",
+    "skillContent": "Skill の内容",
+    "skillDescription": "説明",
+    "unassigned": "所属部門が未設定",
+    "editAsset": "{{name}} の所属部門を編集",
+    "automatic": "自動割り当てを使用",
+    "automaticCurrent": "自動割り当て（{{department}}）",
+    "save": "所属部門を保存",
+    "saved": "所属部門を保存しました",
+    "search": "検索"
+  },
+  "range": {
+    "launched": "稼働済み",
+    "healthDefinition": "集計期間の実行成功率に応じて分類します。",
+    "employeeRegister": "デジタル従業員構築台帳",
+    "trend": "実行推移",
+    "viewCounts": "期間ごとの件数を表示",
+    "operationalLedger": "資産運用台帳",
+    "sceneDefinition": "集計期間内に関連するデジタル従業員が成功したサービスを集計します。同一実行は複数のシナリオを通じて1回、同一利用者は複数の従業員を通じて1人と数えます。",
+    "label": "集計期間",
+    "all": "全期間",
+    "year": "今年",
+    "month": "月別",
+    "dates": "日付指定",
+    "apply": "適用",
+    "invalidDates": "有効な開始日と終了日を指定してください。",
+    "undated": "産出日時不明",
+    "period": "期間",
+    "department": "部署",
+    "allDepartments": "すべての部署",
+    "unassigned": "未所属",
+    "search": "名前、部署、テーマで検索",
+    "asset": "資産名",
+    "type": "種類",
+    "employee": "デジタル従業員",
+    "published": "初回公開日",
+    "topics": "関連テーマ",
+    "planYear": "年度",
+    "runs": "期間内の成功実行",
+    "rating": "高評価率",
+    "lastUsed": "最終利用",
+    "records": "利用明細",
+    "fresh": "新規資産",
+    "connected": "接続済み",
+    "planned": "計画数"
+  },
   "sceneService": {
     "uses": "本年の利用回数",
     "users": "利用者数",
@@ -13,6 +60,9 @@
     "definition": "関連するデジタル従業員の本年の成功した実行を集計します。複数のシナリオで共有する実行は1回、複数の従業員を利用した利用者は1人として数えます。「—」は確認できる実行記録がないことを示します。"
   },
   "monitorView": {
+    "dailyTrend": "日別実行推移",
+    "externalObservation": "利用統計の対象外",
+    "coverageScope": "監視カバレッジの分母は G-Work の監視対象である稼働中のアセットです。",
     "successDefinition": "成功回数 / 完了した実行回数",
     "noMonitoring": "監視記録はありません",
     "unknownHealth": "健全性を判定するデータがありません",
@@ -39,13 +89,13 @@
     "category": "業務分類",
     "chooseCategory": "業務分類を選択",
     "noCategories": "今年度の業務分類は未登録です",
-    "associationsTitle": "ダッシュボードとの関連付け（任意）",
     "direction": "業務分野",
     "description": "ダッシュボード用の説明",
     "useAssetDescription": "空欄の場合は資産の説明を使用",
     "rules": "Skill ルールの要約",
     "title": "ダッシュボードの所属と代表事例（任意）",
-    "topic": "所属テーマ（既定は AI先锋行动）",
+    "topic": "所属テーマ",
+    "unassignedTopic": "未割り当て",
     "scenes": "関連する計画シナリオ",
     "case": "代表事例名",
     "summary": "事例の概要",
@@ -54,15 +104,17 @@
     "sampleTitle": "成果名",
     "action": "ボタンの表示名",
     "table": "成果サンプル表",
-    "loading": "テーマとシナリオを読み込み中…",
-    "loadFailed": "テーマとシナリオを読み込めませんでした。",
+    "loading": "選択肢を読み込み中…",
+    "loadFailed": "選択肢を読み込めませんでした。再試行してください。",
+    "conflict": "割り当てが更新されました。選択内容を確認してから再度保存してください。",
+    "editFailed": "割り当てを保存できませんでした。再試行してください。",
     "saveFailed": "資産は保存済みです。業務情報の保存を再試行してください。"
   },
   "forms": {
     "annual": "年度整備計画",
     "knowledge": "ナレッジ接続計画",
-    "research": "研究・経営",
-    "assetMoved": "テーマ、関連シナリオ、事例は資産の作成・編集画面で登録できます。"
+    "assetMoved": "テーマ、関連シナリオ、事例は資産の作成・編集画面で登録できます。",
+    "spaceAttribution": "ナレッジスペースの分類"
   },
   "navigation": {
     "detail": "データ明細",
@@ -82,9 +134,7 @@
       "bytes": "24 KBを超えています。行数またはセルの内容を減らしてください。",
       "quote": "引用符付きのセルが正しく閉じられているか確認してください。"
     },
-    "labor": "換算人的作業量",
-    "budgetlink": "進行中のプロジェクト予算",
-    "title": "看板入力台帳",
+    "title": "ボード管理",
     "all": "すべての台帳",
     "denied": "台帳を管理する権限がありません。",
     "saved": "保存しました。対象期間の看板で確認できます。",
@@ -107,17 +157,14 @@
       "release": "テーマ別資産公開計画",
       "collection": "年度知識集接続計画",
       "project": "研究プロジェクト",
-      "subject": "研究課題",
       "expense": "研究費の支出・返金",
       "receivable": "契約の回収予定",
       "receipt": "入金消込",
       "estimate": "シナリオ年度価値見積",
-      "recognition": "高価値シナリオ認定",
       "case": "テーマ代表事例",
       "collection-meta": "知識集の業務分類",
       "asset-profile": "資産業務情報",
-      "scene-asset": "シナリオと資産の関連",
-      "value-rate": "成果物の価値換算係数"
+      "scene-asset": "シナリオと資産の関連"
     },
     "uses": {
       "scene-team": "支援部署と参加期間を登録し、年度計画を担当・支援部署別に絞り込みます。",
@@ -127,17 +174,14 @@
       "release": "資産の公開部署と初回公開日を登録し、年度構築数・月次増加・部署ランキングに反映します。",
       "collection": "計画知識集を登録し、知識ベースと検索検証日を入力すると接続済みに算入します。",
       "project": "年度件数・AI比率・進行中AI案件予算を集計し、課題・支出・債権を関連付けます。",
-      "subject": "プロジェクト別の研究課題とAI区分を登録し、AI課題比率を算出します。",
       "expense": "支出は正、返金は負で登録し、発生日に基づいて年度純支出を計算します。",
       "receivable": "契約の回収予定日と金額を登録し、消込後の年度未収額を計算します。",
       "receipt": "入金を回収予定に関連付け、入金日時点の残高を減らします。",
       "estimate": "年間削減時間に時間単価を掛け、その他の削減額を加算します。",
-      "recognition": "認定の有効期間を登録し、年度の新規認定と現時点で有効な認定を区別します。",
       "case": "戦略画面の代表事例・入力・出力・利用資産を設定します。",
       "collection-meta": "知識集の接続状況を購買・財務・法務などの業務分類別に集計します。",
       "asset-profile": "資産の業務分類・説明・Skillルールを設定します。",
-      "scene-asset": "有効期間付きでシナリオに資産を関連付け、テーマ別資産と明細に反映します。",
-      "value-rate": "成果物の種別・単位別に時間と単価を設定し、実行記録の成果量を価値に換算します。"
+      "scene-asset": "有効期間付きでシナリオに資産を関連付け、テーマ別資産と明細に反映します。"
     },
     "parents": {
       "asset": "資産",
@@ -186,17 +230,14 @@
     "dates": {
       "scene-team": "支援開始日",
       "project": "プロジェクト開始日",
-      "subject": "課題開始日",
       "expense": "支出／返金日",
       "receivable": "回収予定日",
       "receipt": "入金日",
       "estimate": "見積適用日",
-      "recognition": "認定開始日",
       "case": "事例登録日",
       "collection-meta": "分類適用日",
       "asset-profile": "資料適用日",
-      "scene-asset": "関連開始日",
-      "value-rate": "係数適用日"
+      "scene-asset": "関連開始日"
     }
   },
   "legacyGoal": "過去の目標（閲覧のみ）",
@@ -217,7 +258,7 @@
   "activity": "利用状況",
   "monitor": "実行監視",
   "feedback": "フィードバック",
-  "register": "台帳管理",
+  "register": "ボード管理",
   "employeeUses": "デジタル従業員の成功タスク",
   "knowledgeUses": "ナレッジ検索成功",
   "skillUses": "スキルの実呼び出し",
@@ -335,5 +376,19 @@
   "loadFailed": "データの読み込みに失敗しました",
   "retry": "再試行",
   "loading": "データを読み込んでいます…",
-  "denied": "このアカウントには閲覧権限がありません"
+  "denied": "このアカウントには閲覧権限がありません",
+  "spaces": {
+    "name": "名称",
+    "department": "所属部門",
+    "empty": "データがありません",
+    "by": "設定対象",
+    "space": "ナレッジスペース",
+    "search": "名称を検索",
+    "select": "選択",
+    "topic": "テーマ",
+    "category": "業務分類",
+    "apply": "選択した {{count}} 件に適用",
+    "inherit": "継承に戻す",
+    "saved": "{{count}} 件を更新しました"
+  }
 }

@@ -9,10 +9,14 @@ from sqlmodel import select
 from bisheng.common.errcode.company_board import BoardLedgerConflictError, BoardLedgerInvalidError
 from bisheng.company_board.domain.models.ledger import BoardLedger
 from bisheng.company_board.domain.models.supplement import BoardSupplement as Row
+from bisheng.company_board.domain.repositories.asset_departments import KIND as ASSET_DEPARTMENT_KIND
 from bisheng.company_board.domain.repositories.asset_projection import project_asset_rows
 from bisheng.company_board.domain.repositories.planning_departments import board_departments, validate_plan_departments
 from bisheng.company_board.domain.schemas.supplement import PARENTS
 from bisheng.core.database import get_async_db_session
+from bisheng.linsight.domain.models.linsight_skill import LinsightSkill
+
+ARCHIVED_REGISTER_KINDS = ("recognition", "research-report", "research-annual", "research-subject", "subject")
 
 
 def public(row):
@@ -29,14 +33,20 @@ def public(row):
 
 
 async def list_supplements(tenant, cutoff, kinds=None):
-    latest = select(Row.id, func.max(Row.revision).label("revision")).where(Row.tenant_id == tenant)
+    latest = select(Row.id, func.max(Row.revision).label("revision")).where(
+        Row.tenant_id == tenant, Row.kind.notin_((*ARCHIVED_REGISTER_KINDS, ASSET_DEPARTMENT_KIND))
+    )
     if kinds is not None:
         included = set(kinds)
         if included & {"case", "scene-asset", "asset-profile"}:
             included.add("asset-binding")
         latest = latest.where(Row.kind.in_(included))
     else:
-        latest = latest.where(Row.kind.notin_(("research-report", "research-subject", "publication-watch", "publication-legacy", "category-plan", "category-list", "scene-links")))
+        latest = latest.where(
+            Row.kind.notin_(
+                ("publication-watch", "publication-legacy", "category-plan", "category-list", "scene-links")
+            )
+        )
     if cutoff is not None:
         # The annual contract plan includes instalments due later in the reporting year.
         # Other records only take effect on their business date.
@@ -55,14 +65,35 @@ async def list_supplements(tenant, cutoff, kinds=None):
     async with get_async_db_session() as db:
         result = (await db.exec(statement.order_by(Row.business_date, Row.id))).all()
         records = [public(r) for r in result if r.kind != "asset-binding"]
-        records = [r for r in records if r["kind"] not in {"scene-team", "recognition"} or not r["fields"].get("_removed")]
+        records = [r for r in records if r["kind"] != "scene-team" or not r["fields"].get("_removed")]
+        skill_keys = {
+            r["parent_id"].removeprefix("skill:")
+            for r in records
+            if r["kind"] == "asset-profile" and (r["parent_id"] or "").startswith("skill:")
+        }
+        skill_ids = {int(key) for key in skill_keys if key.isascii() and key.isdecimal() and len(key) <= 10}
+        if skill_keys:
+            shared_profiles = set()
+            if skill_ids:
+                shared_skills = select(LinsightSkill.id).where(
+                    LinsightSkill.tenant_id == tenant,
+                    LinsightSkill.id.in_(skill_ids),
+                    LinsightSkill.owner_user_id == 0,
+                )
+                shared_profiles = {str(ident) for ident in (await db.exec(shared_skills)).all()}
+            hidden_profiles = {f"skill:{key}" for key in skill_keys - shared_profiles}
+            records = [r for r in records if r["kind"] != "asset-profile" or r["parent_id"] not in hidden_profiles]
         scenes = {row["parent_id"] for row in records if row["kind"] == "scene-team"}
         if scenes:
             departments = await board_departments(db, tenant)
             owners = {}
-            for scene, owner in (await db.exec(select(BoardLedger.id, BoardLedger.department_id).where(
-                BoardLedger.tenant_id == tenant, BoardLedger.id.in_(scenes), BoardLedger.kind == "scene"
-            ).order_by(BoardLedger.revision.desc()))).all():
+            for scene, owner in (
+                await db.exec(
+                    select(BoardLedger.id, BoardLedger.department_id)
+                    .where(BoardLedger.tenant_id == tenant, BoardLedger.id.in_(scenes), BoardLedger.kind == "scene")
+                    .order_by(BoardLedger.revision.desc())
+                )
+            ).all():
                 owners.setdefault(scene, departments.resolve(owner))
             visible = []
             for row in records:

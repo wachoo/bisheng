@@ -135,3 +135,24 @@ class ModelSharingIntentRepository:
             )
         self._check(session, context)
         return ids
+
+    async def alock_existing_children(self, session, *, child_ids):
+        """Lock attached recipients, including children that are temporarily disabled."""
+        context = self._context(session)
+        with session.no_autoflush, bypass_tenant_filter():
+            ids = tuple(
+                (
+                    await session.execute(
+                        select(Tenant.id)
+                        .where(
+                            Tenant.id.in_(child_ids),
+                            Tenant.parent_tenant_id == ROOT_TENANT_ID,
+                            Tenant.status.in_(("active", "disabled")),
+                        )
+                        .order_by(Tenant.id)
+                        .with_for_update()
+                    )
+                ).scalars()
+            )
+        self._check(session, context)
+        return ids

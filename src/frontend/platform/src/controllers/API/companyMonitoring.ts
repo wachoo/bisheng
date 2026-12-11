@@ -1,9 +1,9 @@
 import request from "@/controllers/request";
-import type { AssetKind, CompanyBoard } from "./companyBoards";
+import type { AssetKind, CompanyBoard, ExecutionObservation } from "./companyBoards";
 
 export type OperationalKind = Exclude<AssetKind, "skill">;
 export type MonitorScope = { topic: string; scene: string; department: string; kind: string };
-export type OperationalAsset = {
+export type OperationalAsset = ExecutionObservation & {
   id: string;
   kind: OperationalKind;
   name: string;
@@ -17,7 +17,7 @@ export type OperationalAsset = {
 export type MonitorSnapshot = {
   filters: { topics: { id: string; name: string }[]; scenes: { id: string; name: string; topic_id: string }[] };
   assets: OperationalAsset[];
-  days: { day: number; success: number; failed: number }[];
+  days: { day: number | string; success: number; failed: number }[];
 };
 export type MonitorIssue = {
   run_id: string;
@@ -44,12 +44,12 @@ export type RunReceipt = {
 };
 const root = "/api/v1/company-boards/monitoring";
 
-function periodParams(period: string) {
+function periodParams(period: string, detail_range?: string) {
   const [year, month] = period.split("-").map(Number);
-  return { year, month };
+  return detail_range ? { detail_range } : { year, month };
 }
-export function getMonitoring(board: CompanyBoard, period: string, scope: MonitorScope) {
-  return request.get<unknown, MonitorSnapshot>(root, { params: { board, ...periodParams(period), ...scope } });
+export function getMonitoring(board: CompanyBoard, period: string, scope: MonitorScope, detail_range?: string) {
+  return request.get<unknown, MonitorSnapshot>(root, { params: { board, ...periodParams(period, detail_range), ...scope } });
 }
 export function getMonitorIssues(
   period: string,
@@ -59,10 +59,11 @@ export function getMonitorIssues(
   limit: number,
   search = "",
   run_id = "",
+  detail_range?: string,
 ) {
   return request.get<unknown, IssueSnapshot>(root + "/feedback", {
     params: {
-      ...periodParams(period),
+      ...periodParams(period, detail_range),
       ...scope,
       stage,
       offset,
@@ -72,8 +73,8 @@ export function getMonitorIssues(
     },
   });
 }
-export function getMonitorRun(period: string, id: string) {
+export function getMonitorRun(period: string, id: string, detail_range?: string) {
   return request.get<unknown, RunReceipt>(root + "/runs/" + encodeURIComponent(id), {
-    params: periodParams(period),
+    params: periodParams(period, detail_range),
   });
 }

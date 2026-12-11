@@ -707,6 +707,8 @@ class AuditLogDao(AuditLogBase):
         operator_name: str | None = None,
         object_name: str | None = None,
         note: str | None = None,
+        *,
+        session=None,
     ) -> AuditLog:
         """Structured audit_log insert (v2.5.1 schema).
 
@@ -764,6 +766,10 @@ class AuditLogDao(AuditLogBase):
             note=note,
         )
         await astamp_audit_logs([entry])
+        if session is not None:
+            session.add(entry)
+            await session.flush()
+            return entry
         with bypass_tenant_filter():
             async with get_async_db_session() as session:
                 session.add(entry)

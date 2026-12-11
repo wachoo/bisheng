@@ -12,6 +12,8 @@ from bisheng.citation.domain.services.citation_prompt_helper import (
 )
 from bisheng.common.services.failure_context import FailureContextAdapter
 from bisheng.knowledge.domain.services.knowledge_utils import KnowledgeUtils
+from bisheng.permission.application.identity import reset_current_permission_actor, set_current_permission_actor
+from bisheng.permission.domain.services.permission_action_service import PermissionActor
 
 
 class ToolInput(BaseModel):
@@ -40,13 +42,10 @@ class SearchKnowledgeBase(BaseTool):
     response_format: Literal["content", "content_and_artifact"] = "content_and_artifact"
 
     # C4 permission isolation: the whitelist of knowledge ids the model may
-    # search — the user-visible KB ids plus this session's uploaded file ids,
-    # resolved at agent-assembly time. ``None`` disables gating (back-compat for
-    # callers that don't inject it). The prompt advertises these same ids, but a
-    # model can hallucinate or be coaxed into an arbitrary id; without this gate
-    # that id would reach ``KnowledgeDao.query_by_id`` directly and leak another
-    # tenant's / unauthorised KB content.
+    # search, resolved at agent-assembly time and advertised in the prompt.
     allowed_knowledge_ids: set[str] | None = None
+    # The live task principal can differ from the resource owner's login user.
+    knowledge_actor: PermissionActor | None = None
     # F069: per-run citation scope (LinsightCitationScope). Every registered hit is
     # reported so the completion audit can count sources seen in BOTH the main
     # graph and the researcher sub-graph (they share this tool instance). None
@@ -156,20 +155,37 @@ class SearchKnowledgeBase(BaseTool):
         """
         if self.login_user is None:
             raise Exception("search_knowledge_base has no user identity")
+        from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, KnowledgeTypeEnum
         from bisheng.workstation.domain.schemas.chat import UseKnowledgeBaseParam
         from bisheng.workstation.domain.services.workstation_service import WorkStationService
 
-        # queryChunksFromDB reads the actual type of each id, so a knowledge
-        # space id may sit in the organization list too.
-        _, documents, failures = await WorkStationService.queryChunksFromDB(
-            query,
-            UseKnowledgeBaseParam(organization_knowledge_ids=[knowledge_id]),
-            # No character cap (F028): ``limit`` bounds the result, and an
-            # oversized one is offloaded to the workspace.
-            None,
-            self.login_user,
-            sort_by_source_and_index=False,
-        )
+        token = set_current_permission_actor(self.knowledge_actor) if self.knowledge_actor is not None else None
+        knowledge = None
+        try:
+            selection = UseKnowledgeBaseParam(organization_knowledge_ids=[knowledge_id])
+            if self.knowledge_actor is not None:
+                from bisheng.knowledge.domain.services.selected_knowledge import selected_knowledge
+
+                knowledge = await KnowledgeDao.aquery_by_id(knowledge_id)
+                if getattr(knowledge, "type", None) == KnowledgeTypeEnum.SPACE.value:
+                    selection = UseKnowledgeBaseParam(knowledge_space_ids=[knowledge_id])
+                await selected_knowledge(
+                    self.login_user,
+                    selection.organization_knowledge_ids,
+                    selection.knowledge_space_ids,
+                    actor=self.knowledge_actor,
+                )
+            _, documents, failures = await WorkStationService.queryChunksFromDB(
+                query,
+                selection,
+                # F028 offloads oversized results to the workspace.
+                None,
+                self.login_user,
+                sort_by_source_and_index=False,
+            )
+        finally:
+            if token is not None:
+                reset_current_permission_actor(token)
         if not documents and failures:
             failure = failures[0]
             return json.dumps(
@@ -181,10 +197,7 @@ class SearchKnowledgeBase(BaseTool):
                 ensure_ascii=False,
             )
         documents = list(documents or [])[:limit]
-        knowledge_name = ""
-        if documents:
-            from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
-
+        if documents and knowledge is None:
             knowledge = await KnowledgeDao.aquery_by_id(knowledge_id)
-            knowledge_name = getattr(knowledge, "name", "") or ""
+        knowledge_name = getattr(knowledge, "name", "") or ""
         return await self.format_documents(documents, knowledge_id=knowledge_id, knowledge_name=knowledge_name)

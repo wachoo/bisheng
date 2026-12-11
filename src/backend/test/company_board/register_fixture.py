@@ -17,6 +17,7 @@ from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.company_board.api.router import router
 from bisheng.company_board.domain.models.feedback import BoardIssueResolution, BoardRating
 from bisheng.company_board.domain.models.ledger import BoardLedger
+from bisheng.database.models.assistant import Assistant
 from bisheng.database.models.audit_log import AuditLog
 from bisheng.company_board.domain.models.runtime_event import BoardRuntimeEvent
 from bisheng.company_board.domain.models.supplement import BoardSupplement
@@ -33,17 +34,20 @@ async def session():
         yield db
 
 
-async def catalog(_tenant):
+async def catalog(_tenant, *, employees_only=False):
     return (
         (await load_board_departments(_tenant)).options,
-        [{"id":"assistant:2","kind":"employee","name":"验证备选员工","department_id":None}] + [
-            {"id": prefix + ":1", "kind": kind, "department_id": None, "name": "验证" + name}
+        [{"id":"assistant:2","kind":"employee","name":"验证备选员工","department_id":None,
+          "created_at": datetime(2026, 1, 1)}] + [
+            {"id": prefix + ":1", "kind": kind, "department_id": None, "name": "验证" + name,
+             "created_at": datetime(2026, 1, 1)}
             for kind, prefix, name in [
                 ("employee", "assistant", "员工"),
                 ("knowledge", "knowledge", "知识库"),
                 ("skill", "skill", "技能"),
                 ("tool", "tool", "工具"),
             ]
+            if not employees_only or kind == "employee"
         ],
     )
 
@@ -73,7 +77,8 @@ async def lifespan(_app):
         if hasattr(module, "load_catalog"):
             module.load_catalog = catalog
     async with engine.begin() as conn:
-        for model in (BoardLedger, BoardRuntimeEvent, BoardRating, BoardIssueResolution, BoardSupplement, Department, AuditLog, Knowledge):
+        for model in (BoardLedger, BoardRuntimeEvent, BoardRating, BoardIssueResolution, BoardSupplement,
+                      Department, AuditLog, Knowledge, Assistant):
             await conn.run_sync(model.__table__.create)
     async with session() as db:
         db.add(Knowledge(id=1, name="验证知识库", user_id=9, tenant_id=1, type=0))

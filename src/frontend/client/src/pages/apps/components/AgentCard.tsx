@@ -15,6 +15,7 @@ import { Outlined } from "bisheng-icons";
 import { MoreVertical } from "lucide-react";
 import { useLazyAppSharePermission } from "../hooks/useLazyAppSharePermission";
 import { appCardSurfaceClassName } from "./appCardStyles";
+import { isRemoteDifyApp } from "../remoteDifyPaths";
 
 interface AgentCardProps {
   agent: AppItem;
@@ -39,7 +40,10 @@ export function AgentCard({
   const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
   const shouldUseHoverActions = !isMobileCard && canHover;
   const shouldUseHoverActionsInMobileCard = isMobileCard && canHover;
-  const { canShare: hasSharePermission, ensureSharePermission } = useLazyAppSharePermission(agent);
+  const remoteDify = isRemoteDifyApp(agent);
+  const { canShare: hasSharePermission, ensureSharePermission } = useLazyAppSharePermission(
+    remoteDify ? { ...agent, can_share: false } : agent,
+  );
   const canShare = !!onShare && hasSharePermission;
   // Only render pin affordances when a toggle handler is supplied.
   const showPin = typeof onTogglePin === "function";
@@ -47,7 +51,10 @@ export function AgentCard({
   // surface at `/apps/{slug}`. Their primary action says "enter app", not "start chat".
   const HOSTED_APP_FLOW_TYPE = 35;
   const primaryActionLabel =
-    openLabel ?? (agent.flow_type === HOSTED_APP_FLOW_TYPE ? localize("com_app_enter_app") : localize("com_app_start_chat"));
+    openLabel ??
+    (remoteDify || agent.flow_type === HOSTED_APP_FLOW_TYPE
+      ? localize("com_app_enter_app")
+      : localize("com_app_start_chat"));
 
   const handleShare = () => {
     onShare?.({ ...agent, can_share: true });

@@ -22,8 +22,10 @@ from bisheng.api.v1 import (
 )
 from bisheng.api.v1.storage import router as storage_router
 from bisheng.app_governance.api.router import router as runtime_audit_router
+from bisheng.app_publish.api.endpoints.remote_dify import router as remote_dify_publish_router
 from bisheng.app_publish.api.router import v1_router as app_publish_v1_router
 from bisheng.app_publish.api.router import v2_router as app_publish_v2_router
+from bisheng.app_runtime.api.endpoints.remote_dify import router as remote_dify_management_router
 from bisheng.app_runtime.api.router import router as app_runtime_router
 from bisheng.approval.api.router import router as approval_router
 from bisheng.brand.api.router import router as brand_router
@@ -97,7 +99,9 @@ from bisheng.tenant.api.router import router as tenant_router
 from bisheng.user.api.endpoints.platform_auth import router as platform_auth_router
 from bisheng.user.application.activity_policy import declare_platform_activity
 from bisheng.user_group.api.router import router as user_group_router
+from bisheng.workstation.api.endpoints.apps import workbench_apps_router
 from bisheng.workstation.api.endpoints.conversation_export import router as conversation_export_router
+from bisheng.workstation.api.endpoints.remote_dify import router as remote_dify_workbench_router
 
 # Mixed routers declare semantic exceptions once, by their actual endpoints.
 declare_platform_activity(
@@ -200,6 +204,7 @@ router.include_router(llm_pricing_router, request_scope=S.TENANT)
 router.include_router(workflow_router, request_scope=S.TENANT)
 router.include_router(mark_router, request_scope=S.TENANT)
 router.include_router(workstation_router, request_scope=S.TENANT)
+router.include_router(workbench_apps_router, request_scope=S.TENANT)
 router.include_router(conversation_export_router, request_scope=S.TENANT)
 router.include_router(skillcenter_router, request_scope=S.TENANT)
 router.include_router(flows_router, request_scope=S.TENANT)
@@ -245,6 +250,9 @@ router.include_router(storage_router, request_scope=S.PUBLIC)
 router.include_router(open_api_management_router, request_scope=S.TENANT)
 # F054: hosted application state actions, read side and the app-proxy hook.
 router.include_router(app_runtime_router, request_scope=S.TENANT)
+router.include_router(remote_dify_management_router, request_scope=S.TENANT)
+router.include_router(remote_dify_publish_router, prefix="/remote-dify-apps", request_scope=S.TENANT)
+router.include_router(remote_dify_workbench_router, request_scope=S.TENANT)
 router.include_router(runtime_audit_router, request_scope=S.TENANT)
 # F055: publish status + manual publish for the publish face (session auth).
 router.include_router(app_publish_v1_router, request_scope=S.TENANT)

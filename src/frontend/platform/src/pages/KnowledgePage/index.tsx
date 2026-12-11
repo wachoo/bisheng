@@ -2,7 +2,7 @@ import { Button, Tabs } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useKnowledgePageScope } from "@/hooks/useKnowledgePageScope";
 import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
 import { KnowledgeScopeUnavailable } from "./components/KnowledgeScopeUnavailable";
@@ -41,6 +41,11 @@ export default function KnowledgePage() {
   useEffect(() => {
     delete pageWindow.LibPage;
   }, []);
+  if (canManage && id === undefined && (
+    requested === "spaces" || (requested === "admin" && params.get("section") === "status")
+  )) {
+    return <Navigate to="/filelib?view=admin" replace />;
+  }
   const unavailable = isLoading ? (
     <LoadingState size="page" className="h-full" label={t("f118.loading_space")} />
   ) : (

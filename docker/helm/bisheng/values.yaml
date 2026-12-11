@@ -22,6 +22,7 @@ timezone: Asia/Shanghai
 publicUrl: http://localhost:3001
 nameOverride: ''
 fullnameOverride: ''
+remoteDifyOrigins: ""  # Space-separated HTTP or HTTPS origins with no path.
 imagePullSecrets: []
 config:
   existingConfigMap: ''

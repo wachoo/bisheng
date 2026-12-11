@@ -55,6 +55,68 @@ async def test_login_state_request_goes_to_the_unified_send_entry(patch_handlers
     assert call.kwargs == {"memory_register": register}
 
 
+@pytest.mark.parametrize("task_mode,explicit_spaces", [(False, [12]), (True, [12, 10])])
+async def test_workstation_accepts_knowledge_spaces_selected_in_the_legacy_library_picker(
+    monkeypatch, task_mode, explicit_spaces
+):
+    from bisheng.knowledge.domain.repositories.knowledge_compatibility_repository import (
+        KnowledgeCompatibilityRepository,
+    )
+    from bisheng.workstation.api.endpoints import chat
+    from bisheng.workstation.domain.schemas.chat import UseKnowledgeBaseParam
+
+    async def resource_types(_self, ids):
+        assert ids == [10, 11, 90]
+        return {10: "knowledge_space", 11: "knowledge_library"}
+
+    monkeypatch.setattr(KnowledgeCompatibilityRepository, "aresource_types", resource_types)
+    stream = AsyncMock()
+    monkeypatch.setattr(chat, "stream_chat_completion", stream)
+    data = _data(task_mode)
+    data.use_knowledge_base = UseKnowledgeBaseParam(
+        organization_knowledge_ids=[10, 11, 90],
+        knowledge_space_ids=explicit_spaces,
+        knowledge_space_tag_filters={12: 9},
+    )
+    data.skills = ["PPT 制作"]
+
+    await chat.chat_completions(MagicMock(), data, MagicMock())
+
+    sent = stream.await_args.args[1]
+    assert sent.use_knowledge_base.knowledge_space_ids == [12, 10]
+    assert sent.use_knowledge_base.organization_knowledge_ids == [11, 90]
+    assert sent.use_knowledge_base.knowledge_space_tag_filters == {12: 9}
+    assert sent.skills == data.skills
+    assert data.use_knowledge_base.organization_knowledge_ids == [10, 11, 90]
+
+
+async def test_workstation_validates_the_space_limit_after_legacy_routing(monkeypatch):
+    from fastapi.exceptions import RequestValidationError
+
+    from bisheng.knowledge.domain.repositories.knowledge_compatibility_repository import (
+        KnowledgeCompatibilityRepository,
+    )
+    from bisheng.workstation.api.endpoints import chat
+    from bisheng.workstation.domain.schemas.chat import UseKnowledgeBaseParam
+
+    monkeypatch.setattr(
+        KnowledgeCompatibilityRepository, "aresource_types", AsyncMock(return_value={10: "knowledge_space"})
+    )
+    stream = AsyncMock()
+    monkeypatch.setattr(chat, "stream_chat_completion", stream)
+    data = _data(task_mode=True)
+    data.use_knowledge_base = UseKnowledgeBaseParam(
+        organization_knowledge_ids=[10],
+        knowledge_space_ids=list(range(100, 150)),
+    )
+
+    with pytest.raises(RequestValidationError) as error:
+        await chat.chat_completions(MagicMock(), data, MagicMock())
+
+    assert error.value.errors()[0]["loc"] == ("body", "use_knowledge_base", "knowledge_space_ids")
+    stream.assert_not_awaited()
+
+
 async def test_open_api_request_goes_to_the_unified_send_entry_with_its_subject(patch_handlers):
     subject = MagicMock(name="session_subject")
 

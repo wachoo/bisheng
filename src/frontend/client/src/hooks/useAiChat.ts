@@ -30,7 +30,11 @@ import { taskModeSkillsState } from "~/store/linsight";
 import { isMediaAttachmentFile, type MediaParsingState } from "~/utils/mediaAttachmentUtils";
 import { useDesktopConversationActivity, useDesktopConversationRenamed } from "~/components/Chat/desktopConversationBridge";
 import { runningConversationIds } from "~/components/Chat/runningConversations";
-import { configuredKnowledgeDefaults } from "~/components/Chat/Input/composerKnowledge";
+import {
+    configuredKnowledgeDefaults,
+    MAX_CONVERSATION_KNOWLEDGE_SPACES,
+    normalizeConversationKnowledge,
+} from "~/components/Chat/Input/composerKnowledge";
 import { bindProjectChatCreation, captureProjectChatDraft } from "~/layouts/WorkbenchSidebar/projectChatCreation";
 import type { PreparedMobileHostSend } from "~/utils/mobileHostBridge";
 import { useUnifiedRun } from "~/hooks/useUnifiedRun";
@@ -196,8 +200,6 @@ export default function useAiChat(
     const [selectedAgentTools] = useRecoilState(store.selectedAgentTools);
     // Task-mode requests carry the explicit skill selection.
     const [dailyTaskSkills] = useRecoilState(taskModeSkillsState('new'));
-    // Admin-level org-KB toggle. Knowledge spaces remain available even when
-    // the org knowledge base feature is disabled, so we only strip org ids.
     const { data: bsConfig } = useGetBsConfig();
 
     // F004: the conversation page sends with `X-BS-Run-Protocol: 2` and reads
@@ -213,11 +215,9 @@ export default function useAiChat(
         sender: chatModel.name || "AI",
     });
     const { user } = useAuthContext();
-    // F005: every configured knowledge base starts selected; show_in_composer only decides its tag.
     const knowledgeDefaults = useMemo<SelectedOrgKb[]>(() => configuredKnowledgeDefaults(bsConfig), [bsConfig]);
     const { selectedOrgKbs: savedKnowledge, setSelectedOrgKbs, promoteSelection } = useConversationKnowledge(
         user?.id == null ? undefined : String(user.id), conversationId, knowledgeDefaults,
-        bsConfig?.knowledgeBase?.enabled !== false,
     );
 
     const {
@@ -447,7 +447,7 @@ export default function useAiChat(
             const hostDraft = opts?.hostDraft;
             const turnModel = hostDraft?.model ?? chatModel;
             const turnTools = hostDraft?.tools ?? selectedAgentTools;
-            const turnKnowledge = hostDraft?.knowledge ?? selectedOrgKbs;
+            const turnKnowledge = hostDraft ? normalizeConversationKnowledge(hostDraft.knowledge) : selectedOrgKbs;
             const turnSkills = hostDraft?.skills ?? dailyTaskSkills;
             // A share view only displays the conversation.
             if (shareToken || (!text.trim() && !(files?.length)) || isStreaming) return false;
@@ -459,6 +459,10 @@ export default function useAiChat(
                 if (!knowledgeAccessVerifying && knowledgeAccessMessage) {
                     showToast({ message: knowledgeAccessMessage, status: "warning" });
                 }
+                return false;
+            }
+            if (turnKnowledge.length > MAX_CONVERSATION_KNOWLEDGE_SPACES) {
+                showToast({ message: localize("dshChat.knowledgeLimit"), status: "warning" });
                 return false;
             }
             if (opts?.taskMode && turnKnowledge.some(item => item.type === 'space' && item.tag)) {
@@ -574,16 +578,7 @@ export default function useAiChat(
                 : [...turnMessages, userMessage, { ...initialResponse, liveRunId: "" }];
             setMessages(updatedMessages);
 
-            // Build the send payload (same structure as useChatFunctions.ask).
-            // Backend expects List[int] for both id fields; selections hold strings
-            // so we coerce via Number here.
-            const orgKbDisabled = (bsConfig as any)?.knowledgeBase?.enabled === false;
-            const orgKbs = orgKbDisabled
-                ? []
-                : turnKnowledge.filter((kb) => kb.type === 'org').map((kb) => Number(kb.id));
-            const spaceKbs = turnKnowledge
-                .filter((kb) => kb.type === 'space')
-                .map((kb) => Number(kb.id));
+            const spaceKbs = turnKnowledge.map((kb) => Number(kb.id));
             const payload = {
                 text: userMessage.text,
                 clientTimestamp: userMessage.clientTimestamp,
@@ -595,7 +590,7 @@ export default function useAiChat(
                 model: turnModel.id + "",
                 use_knowledge_base: {
                     personal_knowledge_enabled: false,
-                    organization_knowledge_ids: orgKbs,
+                    organization_knowledge_ids: [],
                     knowledge_space_ids: spaceKbs,
                     knowledge_space_tag_filters: knowledgeSpaceTagFilters(turnKnowledge),
                 },

@@ -58,7 +58,7 @@ from bisheng.common.errcode.tenant_fga import PermissionBackendUnavailableError
 from bisheng.common.services.config_service import settings
 from bisheng.core.context.tenant import bypass_tenant_filter, set_current_tenant_id, tenant_execution_scope
 from bisheng.core.database import get_async_db_session
-from bisheng.database.models.app import App, AppDao
+from bisheng.database.models.app import APP_KIND_HOSTED, App, AppDao
 from bisheng.permission.application.business_authorization import check_business_action
 from bisheng.utils.http_middleware import (
     _check_is_global_super,
@@ -465,7 +465,8 @@ async def _load_app_by_slug(slug: str) -> App | None:
     # the authoritative tenant for everything after it.
     with bypass_tenant_filter():
         async with get_async_db_session() as session:
-            return await AppDao.aget_by_slug(session, slug)
+            app = await AppDao.aget_by_slug(session, slug)
+    return app if getattr(app, "app_kind", APP_KIND_HOSTED) == APP_KIND_HOSTED else None
 
 
 async def _owner_name(app: App) -> str | None:

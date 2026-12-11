@@ -62,6 +62,7 @@ def test_env_exposes_only_normalized_workflow_auto_rerun_switch(monkeypatch):
         open_platform=SimpleNamespace(enabled=False),
         open_api=OpenApiConf(),
         app_runtime=SimpleNamespace(enabled=False),
+        remote_dify=SimpleNamespace(sources=[]),
         get_workflow_conf=lambda: WorkflowConf(auto_rerun_on_open=True),
     )
     monkeypatch.setattr(endpoints, "bisheng_settings", fake_settings)
@@ -86,6 +87,7 @@ def test_env_fails_closed_when_workflow_config_cannot_be_loaded(monkeypatch):
         open_platform=SimpleNamespace(enabled=False),
         open_api=OpenApiConf(),
         app_runtime=SimpleNamespace(enabled=False),
+        remote_dify=SimpleNamespace(sources=[]),
         get_workflow_conf=raise_invalid_config,
     )
     monkeypatch.setattr(endpoints, "bisheng_settings", fake_settings)

@@ -4,7 +4,6 @@ import { resolveUserAvatarUrl } from '@bisheng/identity';
 import { notification, Button, Dropdown, DropdownChevron, DropdownItem, DropdownSeparator, Select, UserAvatar } from '@bisheng/ui';
 import { LoadingIcon } from "@/components/bs-icons/loading";
 
-import { GithubIcon } from "@/components/bs-icons";
 import { Outlined } from "bisheng-icons";
 
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
@@ -386,31 +385,9 @@ export default function MainLayout() {
                                 </>
                             )}
                         </nav>
-                        {!appConfig.noFace && (
+                        {!appConfig.noFace && appConfig.helpDocUrl && (
                             <div className="absolute left-0 bottom-0 w-[180px] p-2">
                                 <div className="help flex items-between my-2">
-                                    <TooltipProvider>
-                                        <Tooltip
-                                            content={
-                                                <>
-                                                    <p>{t("menu.github")}</p>
-                                                </>
-                                            }
-                                        >
-                                            <span
-                                                tabIndex={0}
-                                                className="h-[72px] w-[78px] cursor-pointer bg-background-tip rounded-lg hover:bg-[#1b1f23] hover:text-[white] transition-all dark:hover:bg-background-tip-darkhover"
-                                            >
-                                                <Link className="flex h-full w-full flex-col items-center justify-center" to={"https://github.com/dataelement/bisheng"} target="_blank">
-                                                    <GithubIcon className="side-bar-button-size mx-auto w-5 h-5 " />
-                                                    <span className="block text-[12px] mt-[8px] font-bold">
-                                                        {t("menu.github")}
-                                                    </span>
-                                                </Link>
-                                            </span>
-                                        </Tooltip>
-                                    </TooltipProvider>
-                                    <Separator className="mx-1" orientation="vertical" />
                                     <TooltipProvider>
                                         <Tooltip
                                             content={
@@ -425,7 +402,7 @@ export default function MainLayout() {
                                             >
                                                 <Link
                                                     className="m-0 flex h-full w-full flex-col items-center justify-center p-0"
-                                                    to={"https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273"}
+                                                    to={appConfig.helpDocUrl}
                                                     target="_blank"
                                                 >
                                                     <Outlined.BookOpenText className=" mx-auto w-5 h-5" />
@@ -463,13 +440,9 @@ export default function MainLayout() {
             <div className="fixed w-full h-full top-0 left-0 bg-[rgba(0,0,0,0.4)] sm:hidden text-sm z-50">
                 <div className="w-10/12 bg-gray-50 mx-auto mt-[30%] rounded-xl px-4 py-10">
                     <p className=" text-sm text-center">{t("menu.forBestExperience")}</p>
-                    {!appConfig.noFace && (
+                    {!appConfig.noFace && appConfig.helpDocUrl && (
                         <div className="flex mt-8 justify-center gap-4">
-                            <a href={"https://github.com/dataelement/bisheng"} target="_blank">
-                                <GithubIcon className="side-bar-button-size mx-auto" />
-                                Github
-                            </a>
-                            <a href={"https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273"} target="_blank">
+                            <a href={appConfig.helpDocUrl} target="_blank">
                                 <Outlined.BookOpenText className="side-bar-button-size mx-auto" />{" "}
                                 {t("menu.onlineDocumentation")}
                             </a>

@@ -4,7 +4,6 @@ import { LoadingIcon } from "@/components/bs-icons/loading";
 import { Checkbox } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
 
-import { GithubIcon } from "@/components/bs-icons/github";
 
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -416,19 +415,12 @@ export const LoginPage = ({ forceLocal = false }: LoginPageProps) => {
                     </div>
                     <div className="row-start-3 flex flex-wrap items-center justify-end gap-x-6 gap-y-2 self-end px-4 pb-4 pt-2 md:pt-4">
                             <span className="text-sm text-gray-400">v{json.version}</span>
-                            {!appConfig.noFace && (
+                            {!appConfig.noFace && appConfig.helpDocUrl && (
                                 <div className="flex gap-2">
-                                    <Tooltip content={t("menu.github")}>
-                                        <Button asChild size="medium" color="default" variant="outlined" iconOnly>
-                                            <a href="https://github.com/dataelement/bisheng" target="_blank" rel="noopener noreferrer" aria-label={t("menu.github")}>
-                                                <GithubIcon aria-hidden="true" />
-                                            </a>
-                                        </Button>
-                                    </Tooltip>
                                     <Tooltip content={t("menu.bookopen")}>
                                         <Button asChild size="medium" color="default" variant="outlined" iconOnly>
                                             <a
-                                                href="https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273"
+                                                href={appConfig.helpDocUrl}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                                 aria-label={t("menu.bookopen")}

@@ -11,7 +11,8 @@ from bisheng.citation.domain.services.citation_prompt_helper import (
     collect_rag_citation_registry_items,
 )
 from bisheng.knowledge.domain.knowledge_rag import KnowledgeRag
-from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
+from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, KnowledgeTypeEnum
+from bisheng.permission.domain.services.permission_action_service import PermissionActor
 from bisheng.knowledge.domain.services.knowledge_utils import KnowledgeUtils
 from bisheng.llm.domain.share_fallback import (
     get_model_by_id_with_share_fallback,
@@ -49,6 +50,7 @@ class SearchKnowledgeBase(BaseTool):
     # that id would reach ``KnowledgeDao.query_by_id`` directly and leak another
     # tenant's / unauthorised KB content.
     allowed_knowledge_ids: set[str] | None = None
+    knowledge_actor: PermissionActor | None = None
     # F069: per-run citation scope (LinsightCitationScope). Every registered hit is
     # reported so the completion audit can count sources seen in BOTH the main
     # graph and the researcher sub-graph (they share this tool instance). None
@@ -99,7 +101,21 @@ class SearchKnowledgeBase(BaseTool):
     async def base_search(self, vector_client, query: str, k: int, **kwargs) -> str:
         knowledge_id = kwargs.pop("knowledge_id", None)
         knowledge_name = kwargs.pop("knowledge_name", "") or ""
+        filter_space = kwargs.pop("filter_space", False)
         documents = await vector_client.asimilarity_search(query, k=k, **kwargs)
+        if documents and filter_space:
+            from bisheng.knowledge.domain.services.knowledge_file_visibility_service import KnowledgeFileVisibilityService
+            from bisheng.permission.application.identity import set_current_permission_actor, reset_current_permission_actor
+
+            token = set_current_permission_actor(self.knowledge_actor)
+            try:
+                files = KnowledgeFileVisibilityService(request=None, login_user=self.knowledge_actor)
+                ids = [int(doc.metadata["document_id"]) for doc in documents if str(doc.metadata.get("document_id", "")).isdecimal()]
+                allowed = await files.post_filter_retrievable_files(knowledge_id, ids)
+                documents = [doc for doc in documents if str(doc.metadata.get("document_id", "")).isdecimal()
+                             and int(doc.metadata["document_id"]) in allowed]
+            finally:
+                reset_current_permission_actor(token)
         if not documents:
             # "没有找到相关的知识内容"
             return '{"状态": "无结果", "错误信息":"没有找到相关的知识内容"}'
@@ -143,6 +159,13 @@ class SearchKnowledgeBase(BaseTool):
         knowledge_info = KnowledgeDao.query_by_id(knowledge_id)
         if not knowledge_info:
             raise Exception("Knowledgebase does not exist or has been deleted")
+        is_space = knowledge_info.type == KnowledgeTypeEnum.SPACE.value
+        if is_space or self.knowledge_actor is not None:
+            if self.knowledge_actor is None:
+                return '{"状态": "无结果", "错误信息":"无权使用该知识空间"}'
+            from bisheng.knowledge.domain.services.selected_knowledge import selected_knowledge
+            await selected_knowledge(self.knowledge_actor, [] if is_space else [knowledge_id],
+                                     [knowledge_id] if is_space else [], actor=self.knowledge_actor)
         if not knowledge_info.model:
             # "Knowledge Base Not ConfiguredembeddingModels"
             raise Exception("Knowledge Base Not ConfiguredembeddingModels")
@@ -159,4 +182,5 @@ class SearchKnowledgeBase(BaseTool):
             limit,
             knowledge_id=knowledge_id,
             knowledge_name=knowledge_info.name or "",
+            filter_space=is_space,
         )

@@ -16,7 +16,6 @@ def employee_service_query(tenant, start, end, assistant_ids):
         Run.tenant_id == tenant,
         Run.kind == "employee",
         Run.asset_id.in_(assistant_ids),
-        Run.occurred_at >= start,
         Run.occurred_at < end,
         Run.status.in_(("success", "failed", "cancelled")),
     )
@@ -24,6 +23,8 @@ def employee_service_query(tenant, start, end, assistant_ids):
         func.count(case((successful, Run.id))).label("uses"),
         func.count(func.distinct(case((successful, Run.user_id)))).label("users"),
     )
+    if start is not None:
+        where += (Run.occurred_at >= start,)
     employees = select(Run.asset_id, *counts).where(*where).group_by(Run.asset_id)
     return employees.union_all(select(null(), *counts).where(*where))
 
@@ -74,14 +75,16 @@ async def scene_inputs(tenant, start, end):
                 func.sum(Run.active_seconds),
                 func.count(Run.terminal_message_id),
                 func.sum(case((rating == 2, 1), else_=0)),
+                func.count(case((Run.output_category == "shared-reply", 1))),
             )
             .where(
                 Run.tenant_id == tenant,
                 Run.kind == "employee",
                 Run.status.in_(["success", "failed"]),
-                Run.occurred_at >= start,
                 Run.occurred_at < end,
             )
             .group_by(day, Run.asset_id, Run.status)
         )
+        if start is not None:
+            observations = observations.where(Run.occurred_at >= start)
         return entries, (await session.exec(observations)).all()

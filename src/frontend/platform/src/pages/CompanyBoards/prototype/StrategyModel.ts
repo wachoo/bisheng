@@ -32,7 +32,7 @@ export function releaseKind(release: LedgerRow): AssetKind | null {
 
 export function annualReleases(data: BoardOverview) {
   return data.ledger.filter(row => row.kind === "release" && row.effective_date &&
-    row.effective_date <= data.cutoff && Number(row.effective_date.slice(0, 4)) === data.year);
+    row.effective_date <= data.cutoff && (data.detail_range || Number(row.effective_date.slice(0, 4)) === data.year));
 }
 
 export function strategyRows(data: BoardOverview) {
@@ -41,6 +41,8 @@ export function strategyRows(data: BoardOverview) {
   const plans = data.ledger.filter((row) => row.kind === "release");
   const published = annualReleases(data);
   const workers = published.filter((row) => /^(assistant|flow|app):/.test(row.asset_key || ""));
+  const onlineEmployeeIds = new Set(data.assets.filter((asset) => asset.kind === "employee").map((asset) => asset.id));
+  const onlineWorkers = workers.filter((row) => row.asset_key != null && onlineEmployeeIds.has(row.asset_key));
   const depCounts = new Map<number, number>();
   for (const row of published)
     if (row.department_id != null)
@@ -57,7 +59,7 @@ export function strategyRows(data: BoardOverview) {
       name: data.assets.find((a) => a.id === r.asset_id)?.name || r.asset_id,
     }))
     .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
-  return { topics, scenes, plans, published, workers, depRanks, workerRanks };
+  return { topics, scenes, plans, published, workers, onlineWorkers, depRanks, workerRanks };
 }
 
 export function sceneAssetIds(

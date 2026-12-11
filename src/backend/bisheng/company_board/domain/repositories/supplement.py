@@ -15,6 +15,9 @@ from bisheng.company_board.domain.schemas.supplement import PARENTS
 from bisheng.core.database import get_async_db_session
 
 
+ARCHIVED_REGISTER_KINDS = ("recognition", "research-report", "research-annual", "research-subject", "subject")
+
+
 def public(row):
     return {
         "id": row.id,
@@ -29,14 +32,18 @@ def public(row):
 
 
 async def list_supplements(tenant, cutoff, kinds=None):
-    latest = select(Row.id, func.max(Row.revision).label("revision")).where(Row.tenant_id == tenant)
+    latest = select(Row.id, func.max(Row.revision).label("revision")).where(
+        Row.tenant_id == tenant, Row.kind.notin_(ARCHIVED_REGISTER_KINDS)
+    )
     if kinds is not None:
         included = set(kinds)
         if included & {"case", "scene-asset", "asset-profile"}:
             included.add("asset-binding")
         latest = latest.where(Row.kind.in_(included))
     else:
-        latest = latest.where(Row.kind.notin_(("research-report", "research-subject", "publication-watch", "publication-legacy", "category-plan", "category-list", "scene-links")))
+        latest = latest.where(
+            Row.kind.notin_(("publication-watch", "publication-legacy", "category-plan", "category-list", "scene-links"))
+        )
     if cutoff is not None:
         # The annual contract plan includes instalments due later in the reporting year.
         # Other records only take effect on their business date.
@@ -55,7 +62,7 @@ async def list_supplements(tenant, cutoff, kinds=None):
     async with get_async_db_session() as db:
         result = (await db.exec(statement.order_by(Row.business_date, Row.id))).all()
         records = [public(r) for r in result if r.kind != "asset-binding"]
-        records = [r for r in records if r["kind"] not in {"scene-team", "recognition"} or not r["fields"].get("_removed")]
+        records = [r for r in records if r["kind"] != "scene-team" or not r["fields"].get("_removed")]
         scenes = {row["parent_id"] for row in records if row["kind"] == "scene-team"}
         if scenes:
             departments = await board_departments(db, tenant)

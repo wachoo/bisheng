@@ -44,8 +44,9 @@ export default function Header({ loca, onSave, onLine, onTabChange, canEdit: can
         }
     }, [assistantState])
     const handleEditSave = (form) => {
-        dispatchAssistant('setBaseInfo', form)
         setEditShow(false)
+        if (!form) return
+        dispatchAssistant('setBaseInfo', form)
         needSaveRef.current = true
     }
 
@@ -58,7 +59,7 @@ export default function Header({ loca, onSave, onLine, onTabChange, canEdit: can
             {/* edit dialog */}
             <Dialog open={editShow} onOpenChange={setEditShow}>
                 <DialogTrigger asChild>
-                    <Button variant="text" size="medium" disabled={!canEdit} color="default" iconOnly><Outlined.Edit className="w-4 h-4" /></Button>
+                    <Button variant="text" size="medium" disabled={!canEdit} color="default" aria-label={t('build.editAssistant')} iconOnly><Outlined.Edit className="w-4 h-4" /></Button>
                 </DialogTrigger>
                 {
                     editShow && <EditAssistantDialog

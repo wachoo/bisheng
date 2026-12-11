@@ -31,3 +31,6 @@ class BoardRuntimeEvent(SQLModel, table=True):
     input_tokens: int | None = None
     output_tokens: int | None = None
     output_category: str | None = Field(default=None, max_length=16)
+    output_source: str | None = Field(default=None, max_length=16)
+    output_format: str | None = Field(default=None, max_length=16)
+    output_time_known: bool | None = Field(default=None)

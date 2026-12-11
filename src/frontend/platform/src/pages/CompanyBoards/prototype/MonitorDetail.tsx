@@ -1,3 +1,4 @@
+import { MonitorTrend } from "./MonitorTrend";
 import type { MonitorScope } from "@/controllers/API/companyMonitoring";
 import { isExecutionApplicable } from "@/controllers/API/companyBoards";
 import { useTranslation } from "react-i18next";
@@ -29,10 +30,11 @@ const healthOrder = ["all", ...healthStates];
 function TopicSummary({ props, topic }: { props: PrototypeDetailProps; topic: string }) {
   const scoped = props.data.scene_usage?.filter(s => s.topic === topic) || [];
   const count = scoped.reduce((n,s)=>n+s.month,0);
+  const evaluable = scoped.reduce((n, s) => n + (s.month_evaluable ?? s.month), 0);
   const linked = scoped.reduce((n,s)=>n+s.month_linked,0);
   const negative = scoped.reduce((n,s)=>n+s.month_negative,0);
   const hours = scoped.some(s=>s.month_hours!=null) ? scoped.reduce((n,s)=>n+(s.month_hours||0),0) : null;
-  const totals = {success:count, hours, rating:count>0 && linked===count ? 1-negative/count : null};
+  const rating = evaluable > 0 && linked === evaluable ? 1 - negative / evaluable : null;
   return (
     <Panel
       title="数字员工作业与评价"
@@ -44,7 +46,7 @@ function TopicSummary({ props, topic }: { props: PrototypeDetailProps; topic: st
     >
       <DataTable
         headers={["有效使用次数", "作业工时（小时）", "好评率"]}
-        rows={[[metric(totals.success), metric(totals.hours), pct(totals.rating)]]}
+        rows={[[metric(count), metric(hours), pct(rating)]]}
       />
       <span className="al-caption">按执行当日可唯一归属的场景汇总。跨场景共用且归属未明的执行计入公司总量。</span>
     </Panel>
@@ -210,6 +212,7 @@ function Ledger({
           />
           <Pager total={filtered.length} page={actualPage} setPage={setPage} />
         </Panel>
+        <MonitorTrend snapshot={snap} ranged period={props.period} cutoff={props.data.cutoff} open={props.open} />
       </div>
     </>
   );

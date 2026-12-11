@@ -10,7 +10,14 @@ from loguru import logger
 from bisheng.api.services.assistant_agent import AssistantAgent
 from bisheng.api.services.assistant_base import AssistantUtils
 from bisheng.api.services.audit_log import AuditLogService
-from bisheng.api.v1.schemas import AssistantInfo, AssistantSimpleInfo, AssistantUpdateReq, StreamData
+from bisheng.api.v1.schemas import (
+    AssistantBasicInfoUpdateReq,
+    AssistantInfo,
+    AssistantSimpleInfo,
+    AssistantUpdateReq,
+    StreamData,
+)
+from bisheng.assistant.domain.repositories.basic_info import save_basic_info
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum, BaseTelemetryTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode.assistant import (
@@ -514,6 +521,17 @@ class AssistantService(BaseService, AssistantUtils):
         )
         flow_info = [one.model_dump() for one in flow_info]
         yield str(StreamData(event="message", data={"type": "flow_list", "message": flow_info}))
+
+    @classmethod
+    async def update_basic_info(
+        cls, request: Request, login_user: UserPayload, assistant_id: str, req: AssistantBasicInfoUpdateReq
+    ) -> None:
+        await require_business_action(login_user, resource_type="assistant", resource_id=assistant_id, action="edit")
+        assistant = await save_basic_info(assistant_id, name=req.name, desc=req.desc, logo=req.logo)
+        await telemetry_service.log_event(
+            user_id=login_user.user_id, event_type=BaseTelemetryTypeEnum.EDIT_APPLICATION, trace_id=trace_id_var.get()
+        )
+        cls.update_assistant_hook(request, login_user, assistant)
 
     @classmethod
     async def update_assistant(

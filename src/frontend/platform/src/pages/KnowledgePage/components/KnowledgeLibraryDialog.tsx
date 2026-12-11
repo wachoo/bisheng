@@ -27,6 +27,7 @@ export function KnowledgeLibraryDialog({ datalist, open, onOpenChange, onLoadEnd
     const { t } = useTranslation('knowledge')
     const { user } = useContext(userContext)
     const assetContext = useRef<AssetContextHandle>(null);
+    const savedDetails = useRef<{ name: string; description: string; modelId: string | number } | null>(null);
     const expectedTenant = useRef<number | null>(null)
     const wasOpen = useRef(false)
     useEffect(() => {
@@ -79,6 +80,7 @@ export function KnowledgeLibraryDialog({ datalist, open, onOpenChange, onLoadEnd
     useEffect(() => {
         // Clear all internal state when modal closes
         if (!open) {
+            savedDetails.current = null;
             setModelId('');
             setIsSubmitting(false);
             setIsModelChanged(false);
@@ -95,6 +97,10 @@ export function KnowledgeLibraryDialog({ datalist, open, onOpenChange, onLoadEnd
         }
         const name = nameRef.current!.value || ''; // Name (default empty string to avoid null)
         let desc = descRef.current!.value || '';   // Description (default empty string)
+        const details = { name, description: desc, modelId };
+        const previous = savedDetails.current;
+        const detailsChanged = !currentLib || name !== (previous?.name ?? currentLib.name) ||
+            desc !== (previous?.description ?? currentLib.description ?? '') || modelId !== (previous?.modelId ?? currentLib.model ?? '');
 
         // 1. Define the fixed text part of the default description (excluding name)
         const defaultDescPrefix = t('defaultDescPrefix');
@@ -173,7 +179,13 @@ export function KnowledgeLibraryDialog({ datalist, open, onOpenChange, onLoadEnd
                 "knowledge_name": name,
                 "description": desc
             }
-            await assetContext.current!.persist("knowledge", async () => { await updateKnowledge(data); return currentLib!.id; }).then(() => {
+            await assetContext.current!.persist("knowledge", async () => {
+                if (detailsChanged) {
+                    await updateKnowledge(data);
+                    savedDetails.current = details;
+                }
+                return currentLib!.id;
+            }).then(() => {
                 notification.open({ type: "success", description: String(t('updateSuccess') ?? '') })
                 onOpenChange(false);
                 onLoadEnd()
@@ -250,7 +262,7 @@ export function KnowledgeLibraryDialog({ datalist, open, onOpenChange, onLoadEnd
             </div>
             <AssetContextFields knowledge ref={assetContext} assetKey={mode === "edit" && currentLib ? "knowledge:" + currentLib.id : undefined} />
                 <DialogFooter>
-                <DialogClose>
+                <DialogClose asChild>
                     <Button variant="outlined" color="default">{t('cancel')}</Button>
                 </DialogClose>
                 {mode === 'create' ? (

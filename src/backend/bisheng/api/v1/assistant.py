@@ -1,12 +1,30 @@
 from typing import Union
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile, Query, Request, WebSocket, WebSocketException
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    WebSocket,
+    WebSocketException,
+)
 from fastapi import status as http_status
 from fastapi.responses import StreamingResponse
 from loguru import logger
 
 from bisheng.api.services.assistant import AssistantService
-from bisheng.api.v1.schemas import AssistantCreateReq, AssistantUpdateReq, StreamData, resp_200
+from bisheng.api.v1.schemas import (
+    AssistantBasicInfoUpdateReq,
+    AssistantCreateReq,
+    AssistantUpdateReq,
+    StreamData,
+    resp_200,
+)
 from bisheng.common.chat.manager import ChatManager
 from bisheng.common.chat.types import WorkType
 from bisheng.common.dependencies.user_deps import UserPayload
@@ -135,6 +153,17 @@ async def update_assistant(
     # get login user
     assistant_model = await AssistantService.update_assistant(request, login_user, req)
     return resp_200(data=assistant_model)
+
+
+@router.patch("/{assistant_id}/basic-info")
+async def update_assistant_basic_info(
+    assistant_id: str,
+    request: Request,
+    req: AssistantBasicInfoUpdateReq,
+    login_user: UserPayload = Depends(UserPayload.get_login_user),
+):
+    await AssistantService.update_basic_info(request, login_user, assistant_id, req)
+    return resp_200()
 
 
 @router.post("/status")

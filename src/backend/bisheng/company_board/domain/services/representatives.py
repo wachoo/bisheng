@@ -2,7 +2,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from bisheng.common.errcode.company_board import BoardLedgerInvalidError
-from bisheng.company_board.domain.repositories.asset_context import options_from_rows
+from bisheng.company_board.domain.repositories.asset_context import binding_options
 from bisheng.company_board.domain.repositories.catalog import load_catalog
 from bisheng.company_board.domain.repositories.ledger import list_ledger
 from bisheng.company_board.domain.repositories.representatives import KIND, save_selection
@@ -21,7 +21,7 @@ async def topic_employees(tenant, year, day):
     _, assets = await load_catalog(tenant)
     employees = [asset for asset in assets if asset["kind"] == "employee"]
     await attach_asset_topics(tenant, year, day, employees, plans)
-    topics = options_from_rows(tenant, year, plans)["topics"]
+    topics = (await binding_options(tenant, year, plans, day))["topics"]
     return {t["id"] for t in topics}, employees
 
 

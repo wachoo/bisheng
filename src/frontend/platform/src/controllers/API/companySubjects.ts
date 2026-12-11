@@ -24,6 +24,7 @@ export function getAssetActivity(
   status: string,
   search: string,
   page: number,
+  detail_range?: string,
 ) {
   return request.get<unknown, Snapshot>(
     "/api/v1/company-boards/asset-activity",
@@ -31,9 +32,7 @@ export function getAssetActivity(
       params: {
         board,
         asset,
-        year,
-        month,
-        window,
+        ...(detail_range ? { detail_range } : { year, month, window }),
         department,
         status,
         search,

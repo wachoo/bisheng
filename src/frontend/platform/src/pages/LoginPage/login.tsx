@@ -4,8 +4,6 @@ import { LoadingIcon } from "@/components/bs-icons/loading";
 import { Checkbox } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
 
-import { GithubIcon } from "@/components/bs-icons/github";
-
 import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import json from "../../../package.json";
@@ -369,13 +367,10 @@ export const LoginPage = ({ forceLocal = false }: LoginPageProps) => {
                         </div>
                         <div className=" absolute right-[16px] bottom-[16px] flex">
                             <span className="mr-4 text-sm text-gray-400 relative top-2">v{json.version}</span>
-                            {!appConfig.noFace && (
+                            {!appConfig.noFace && appConfig.helpDocUrl && (
                                 <div className="help flex">
-                                    <a href={"https://github.com/dataelement/bisheng"} target="_blank">
-                                        <GithubIcon className="block h-[40px] w-[40px] gap-1 border p-[10px] rounded-[8px] mx-[8px] hover:bg-[#1b1f23] hover:text-[white] hover:cursor-pointer" />
-                                    </a>
                                     <a
-                                        href={"https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273"}
+                                        href={appConfig.helpDocUrl}
                                         target="_blank"
                                     >
                                         <Outlined.BookOpenText className="block h-[40px] w-[40px] gap-1 border p-[10px] rounded-[8px]  hover:bg-[#0055e3] hover:text-[white] hover:cursor-pointer" />

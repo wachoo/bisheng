@@ -2,6 +2,11 @@
 import { createContext, ReactNode, useEffect, useState } from "react";
 import { getAppConfig, getWorkstationConfigApi } from "../controllers/API";
 
+// Deployment-configurable help entry (`env.help_doc_url`); the fallback keeps
+// older deployments, whose stored config predates the key, working.
+export const DEFAULT_HELP_DOC_URL =
+  "https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273";
+
 //types for location context
 type locationContextType = {
   current: Array<string>;
@@ -50,7 +55,7 @@ const initialValue = {
   setExtraNavigation: () => { },
   extraComponent: <></>,
   setExtraComponent: () => { },
-  appConfig: { libAccepts: [], versionManagementEnabled: false },
+  appConfig: { libAccepts: [], versionManagementEnabled: false, helpDocUrl: DEFAULT_HELP_DOC_URL },
   reloadConfig: () => { }
 };
 
@@ -68,6 +73,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     libAccepts: [],
     noFace: true,
     versionManagementEnabled: false,
+    helpDocUrl: DEFAULT_HELP_DOC_URL,
   })
 
   const loadConfig = () => {
@@ -86,6 +92,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           isDashboardPro: !!res.dashboard_pro,
           chatPrompt: !!res.application_usage_tips,
           noFace: !res.show_github_and_help,
+          helpDocUrl: res.help_doc_url ?? DEFAULT_HELP_DOC_URL,
           register: !!res.enable_registration,
           uploadFileMaxSize: res.uploaded_files_maximum_size || 50,
           uploadMediaMaxSize: res.uploaded_media_maximum_size ?? 1024,

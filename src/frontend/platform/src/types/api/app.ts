@@ -10,6 +10,8 @@ export type AppConfig = {
     sso: boolean;
     application_usage_tips: boolean;
     show_github_and_help: boolean;
+    /** Address of the "help document" entry; the entry is hidden when empty. */
+    help_doc_url?: string;
     version: string;
     /** 注册入口 */
     enable_registration: boolean;

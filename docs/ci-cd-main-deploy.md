@@ -24,14 +24,14 @@ cd ../../docker && docker compose --env-file .env -f docker-compose.yml up -d ba
 
 `resource_group: gwork-deploy` + 脚本内 `flock` 双重保证同一时间只有一个发布。
 
-脚本内部顺序：同步 `origin/main` → 构建 `bisheng-backend:<tag>` / `bisheng-frontend:<tag>` → 备份并写回 `docker/.env` 的两个镜像变量 → `docker compose config -q` 校验 → `up -d`（镜像 ID 未变化的服务不重建）→ `nginx -s reload`（3 次重试）。
+脚本内部顺序：同步 `origin/main` → 把当前镜像备份为 `<image>-prev`（只保留最近一次）→ 用 `bisheng-backend:<VERSION>` / `bisheng-frontend:<VERSION>` 构建（仓库名取自 `.env`，不生成 `<VERSION>-<sha>` 新 tag、不改 `.env`）→ `docker compose config -q` 校验 → `up -d`（镜像 ID 未变化的服务不重建）→ `nginx -s reload`（3 次重试）。
 
 ## 一次性准备（部署机，与 GitLab 不同 IP 时同样适用）
 
 > **拓扑**：GitLab 与应用服务器 IP 不同时，runner 仍装在**应用服务器**上，由它主动向 GitLab 拉取 job、拉取代码。GitLab 不需要反向访问应用服务器，防火墙只需放行「应用服务器 → GitLab」的出站 HTTP(S)。
 
 1. **Docker + Compose v2**：`docker compose version` 可用（脚本依赖 compose v2 的 `--env-file` / `exec -T`）。
-2. **部署目录**：`/Data1/app/digitalemployeeplatform` 是仓库 clone，`docker/.env` 已按 `docker/.env.example` 填好；`.env` 不随 git 同步（已 ignore），每次发布会自动备份为 `.env.bak-<时间戳>`。
+2. **部署目录**：`/Data1/app/digitalemployeeplatform` 是仓库 clone，`docker/.env` 已按 `docker/.env.example` 填好；`.env` 不随 git 同步（已 ignore），发布脚本也不修改它 —— 前后端镜像的仓库名取自其中的 `BISHENG_BACKEND_IMAGE` / `BISHENG_FRONTEND_IMAGE`，tag 后缀取 `VERSION`（两者需一致）。
 3. **连通性自检**（在应用服务器上）：
 
 ```bash
@@ -126,15 +126,35 @@ sudo usermod -aG docker gitlab-runner && sudo systemctl restart gitlab-runner
 | `APP_DIR` | `/Data1/app/digitalemployeeplatform` | 部署目录 |
 | `DEPLOY_BRANCH` | `main` | 发布分支 |
 | `DEPLOY_FETCH_URL` | CI 下取 `$CI_REPOSITORY_URL` | 拉取代码用的仓库地址；HTTP 仓库没有凭据时靠它带上 job token |
-| `VERSION` | `v3.0.2` | 镜像 tag 前缀（发版时改这里或 GitLab Variables） |
-| `IMAGE_TAG` | `<VERSION>-<commit sha>`（非 CI 环境为时间戳） | 完整 tag；固定它即可回滚 |
+| `VERSION` | 环境变量（CI Variables）；未设置时取 `docker/.env` 里的 `VERSION` | 前后端镜像 tag 后缀（`bisheng-backend:<VERSION>` / `bisheng-frontend:<VERSION>`） |
 | `SKIP_GIT_SYNC` | `0` | `1` 时跳过 git 同步，直接用部署目录现有代码（调试用） |
 | `LOCK_FILE` | `/tmp/bisheng-deploy.lock` | 并发锁 |
 
+> 镜像 tag 不再按 commit 生成：仓库名取自 `docker/.env` 的 `BISHENG_BACKEND_IMAGE` / `BISHENG_FRONTEND_IMAGE`，tag 后缀用 `VERSION`。`.env` 里可以直接引用 `VERSION`：
+>
+> ```dotenv
+> VERSION=v3.0.2
+> BISHENG_BACKEND_IMAGE=bisheng-backend:${VERSION}
+> BISHENG_FRONTEND_IMAGE=bisheng-frontend:${VERSION}
+> ```
+>
+> 插值规则与 `docker compose` 一致：进程环境变量 `VERSION`（CI Variables）优先，未设置时用 `.env` 里的 `VERSION`；两者不同时脚本打印 WARN 并采用环境变量。`docker compose` 解析 `.env` 内的 `${VERSION}` 要求 `VERSION` 定义在引用它的行**之前**（否则展开成空 `bisheng-backend:`），脚本会提前校验并报错。脚本不改 `.env`；`.env` 写死 tag 时则要求与 `VERSION` 一致，否则构建前报错。
+>
+> 仓库的 `docker/.env.example` 仍保持字面量 tag —— `docker/install.sh` 按字面量读取它做 `docker pull`，不支持 `${VERSION}` 插值；引用写法仅用于部署机的发布场景。
+
 ## 回滚
 
-- **按历史镜像回滚**：Run pipeline 时设置 `IMAGE_TAG=<旧 tag>`（旧镜像还在本机时有效），流水线会用该 tag 重新写 `.env` 并重建容器。
-- **手工回滚**：把 `docker/.env` 里 `BISHENG_BACKEND_IMAGE` / `BISHENG_FRONTEND_IMAGE` 改回旧 tag，然后 `docker compose --env-file .env -f docker-compose.yml up -d backend frontend backend_worker`。
+- **回到上一次发布**：脚本每次构建前会把当前镜像打成 `<image>-prev`（如 `bisheng-backend:v3.0.2-prev`），只保留最近一次。回滚就是把它改回原 tag 并重建：
+
+  ```bash
+  cd /Data1/app/digitalemployeeplatform/docker
+  docker tag bisheng-backend:v3.0.2-prev  bisheng-backend:v3.0.2
+  docker tag bisheng-frontend:v3.0.2-prev bisheng-frontend:v3.0.2
+  docker compose --env-file .env -f docker-compose.yml up -d --force-recreate backend frontend backend_worker
+  ```
+
+  （后端镜像同时被 `backend_worker` 使用，tag 改完一起重建即可。）
+- **回到更早的版本**：用 git 切回对应 commit 重新走一次发布（`Run pipeline` 只能发当前 main，历史版本需手工 checkout / build）。
 - 发布脚本同步代码是 `checkout -f -B main origin/main`，部署目录的本地改动会被丢弃（这是部署目录，不是开发目录）。
 
 ## 注意
@@ -143,7 +163,7 @@ sudo usermod -aG docker gitlab-runner && sudo systemctl restart gitlab-runner
 - **git 版本**：脚本兼容 CentOS 7 自带的 git 1.8.3（用子 shell 进入部署目录，不用 `git -C`）；低于 1.8 请先升级。
 - **构建上下文**：`src/frontend` 没有 `.dockerignore`，`node_modules`、`build/` 也会进入构建上下文，前端镜像首次构建较慢。
 - **首次构建依赖外网**：`dataelement/bisheng-backend:base.v10`、`node:20-alpine`、`nginx` 需要能拉到。
-- **磁盘**：每次发布新增两个镜像，定期 `docker image prune -a`（保留最近几个版本更稳妥）。
+- **磁盘**：每次发布会覆盖镜像 tag，旧镜像只以 `<image>-prev` 保留最近一次，更早的变成悬空镜像；定期 `docker image prune` 清理悬空镜像即可。
 - **排障**：`sudo journalctl -u gitlab-runner -f` 看 job 执行；脚本输出每行带时间戳，`docker compose ps` 结果在末尾打印。
 - **`error: 无法打开 .git/FETCH_HEAD：权限不够`**：部署目录属主不是 runner 用户（多为曾被 root 克隆/操作过）。按第 5 步 `chown` 给 runner 用户（先记录 `docker/data/*` 的 bind mount 属主再恢复）。
 - **`fatal: could not read Username for 'http://10.20.2.33'`**：部署目录的 `origin` 是 HTTP 且没有凭据。CI 下脚本自动改用 `CI_REPOSITORY_URL`（job token）；手工执行时设 `DEPLOY_FETCH_URL` 或按第 5 步配 deploy token。

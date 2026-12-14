@@ -15,8 +15,11 @@ from langgraph.errors import GraphRecursionError
 from langgraph.prebuilt import create_react_agent
 from loguru import logger
 from pydantic import Field, SkipValidation
+from sqlmodel.ext.asyncio.session import AsyncSession
 
+from bisheng.api.services import assistant_memory
 from bisheng.api.services.assistant_base import AssistantUtils
+from bisheng.assistant.application.execution_admission import AssistantExecutionAdmission
 from bisheng.citation.domain.schemas.citation_schema import CitationRegistryItemSchema
 from bisheng.citation.domain.services.citation_prompt_helper import (
     CitationRegistryCollector,
@@ -35,6 +38,7 @@ from bisheng.citation.domain.services.citation_prompt_helper import (
 )
 from bisheng.common.board_observation import current_observation, observe_knowledge
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum
+from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode.assistant import (
     AssistantAutoLLMError,
     AssistantLoopLimitError,
@@ -42,8 +46,9 @@ from bisheng.common.errcode.assistant import (
     AssistantModelNotConfigError,
     AssistantNativeToolsUnsupportedError,
 )
+from bisheng.common.errcode.knowledge import KnowledgeOperationPlanConflictError, ResourceReferenceInvalidError
 from bisheng.core.ai.agent_loop import build_workstation_loop
-from bisheng.database.models.assistant import Assistant, AssistantLink, AssistantLinkDao
+from bisheng.database.models.assistant import Assistant, AssistantLink
 from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
 from bisheng.knowledge.domain.services.knowledge_utils import KnowledgeUtils
 from bisheng.llm.domain.services import LLMService
@@ -52,7 +57,6 @@ from bisheng.tool.domain.services.executor import ToolExecutor
 from bisheng_langchain.gpts.assistant import ConfigurableAssistant
 from bisheng_langchain.gpts.auto_optimization import (
     generate_opening_dialog,
-    optimize_assistant_prompt,
 )
 from bisheng_langchain.gpts.auto_tool_selected import ToolInfo, ToolSelector
 from bisheng_langchain.gpts.prompts import ASSISTANT_PROMPT_OPT, BREIF_DES_PROMPT
@@ -187,7 +191,9 @@ class AssistantCitationToolWrapper(BaseTool):
 
     async def _arun(self, query: str = "", run_manager=None, **kwargs: Any) -> Any:
         if self.workspace_retrieval:
-            docs = await self.tool.ainvoke({"query": query, "space_ids": kwargs["space_ids"]}, config=kwargs.get("config"))
+            docs = await self.tool.ainvoke(
+                {"query": query, "space_ids": kwargs["space_ids"]}, config=kwargs.get("config")
+            )
             return await self._aformat_knowledge_results(docs)
         if is_web_fetch_tool(self.tool):
             return await self._aappend_fetch_citation(
@@ -224,12 +230,32 @@ class AssistantAgent(AssistantUtils):
     - When there is time information involved in a question, such as recently6Months, yesterday, last year, etc., you need to use the time tool to query the time information.
     """
 
-    def __init__(self, assistant_info: Assistant, chat_id: str, invoke_user_id: int, *, board_deliveries: bool = False):
+    def __init__(
+        self,
+        assistant_info: Assistant,
+        chat_id: str,
+        invoke_user_id: int,
+        *,
+        board_deliveries: bool = False,
+        login_user: UserPayload | None = None,
+        reference_session: AsyncSession | None = None,
+        runtime_temperature: float | None = None,
+    ):
         self.assistant = assistant_info
         self.board_deliveries = board_deliveries
+        self.login_user = login_user
+        self.reference_session = reference_session
+        self.runtime_temperature = runtime_temperature
+        self._source_digest: str | None = None
+        self._source_links: tuple[AssistantLink, ...] | None = None
 
         # To record the data tracking points
         self.invoke_user_id = invoke_user_id
+        # F132: set True by ChatClient only on logged-in connections; guest-link
+        # and open-API connections never get memory, whatever chat_id they send.
+        self.memory_allowed = False
+        # debug run of a logged-in connection (no chat_id): read-only memory, AC-109
+        self.memory_debug = False
 
         self.chat_id = chat_id
         self.tools: list[BaseTool] = []
@@ -245,11 +271,48 @@ class AssistantAgent(AssistantUtils):
         # Knowledge Base Retrieval Related Parameters
         self.knowledge_retriever = {"max_content": 15000, "sort_by_source_and_index": False}
         self.citation_registry_collector = CitationRegistryCollector()
+        # F132: author-configured tools (memory tools are added per turn) and the
+        # memory state of the current turn.
+        self.author_tools: list[BaseTool] | None = None
+        self.memory_tools_on = False
+        self.memory_turn = None
+
+    @staticmethod
+    async def authorize_chat_target(user, assistant_id, chat_id, subject, *, original_assistant_id):
+        from bisheng.assistant.domain.services.assistant_boundary_service import AssistantBoundaryService
+
+        await AssistantBoundaryService.authorize_chat_target(
+            user, assistant_id, chat_id, subject, original_assistant_id=original_assistant_id
+        )
+
+    async def refresh_knowledge_authorization(self, callbacks: Callbacks = None):
+        """Rebuild tools before each cached-agent round so revocations take effect."""
+        await self.init_tools(callbacks)
+        await self.init_agent()
 
     async def init_assistant(self, callbacks: Callbacks = None):
+        await self._require_current_source()
         await self.init_llm()
         await self.init_tools(callbacks)
         await self.init_agent()
+
+    async def _require_current_source(self):
+        if not isinstance(self.login_user, UserPayload):
+            raise ResourceReferenceInvalidError(reason="assistant_original_identity_required")
+        result = await AssistantExecutionAdmission.prepare(
+            self.login_user, self.assistant.id, session=self.reference_session
+        )
+        snapshot = result.snapshot
+        if self._source_digest is not None and self._source_digest != snapshot.configuration_digest:
+            # The caller clears a cached Agent on this error. A subsequent
+            # request can initialize from the new configuration normally.
+            raise KnowledgeOperationPlanConflictError(reason="assistant_cached_configuration_changed")
+        payload = json.loads(snapshot.payload_json)
+        self.assistant = Assistant.model_validate(payload["assistant"])
+        self._source_links = tuple(AssistantLink.model_validate(link) for link in payload["links"])
+        if self.runtime_temperature is not None:
+            self.assistant.temperature = self.runtime_temperature
+        self._source_digest = snapshot.configuration_digest
 
     @staticmethod
     async def configured_model(model_name, runtime_driver="legacy"):
@@ -274,8 +337,28 @@ class AssistantAgent(AssistantUtils):
         return default_llm
 
     async def init_llm(self):
-        default_llm = await self.configured_model(self.assistant.model_name, self.assistant.runtime_driver)
-        self.model_id = default_llm.model_id
+        # Get a list of configured helper models
+        assistant_llm, _, _ = await LLMService.aget_assistant_llm_with_meta(
+            login_user=self.login_user, session=self.reference_session
+        )
+        if not assistant_llm.llm_list:
+            raise AssistantModelEmptyError()
+        default_llm = None
+        for one in assistant_llm.llm_list:
+            if str(one.model_id) == self.assistant.model_name:
+                default_llm = one
+                break
+            elif not self.assistant.model_name and not default_llm and one.default:
+                default_llm = one
+        if not default_llm:
+            raise AssistantModelNotConfigError()
+
+        admitted = await LLMService.get_assistant_llm(
+            login_user=self.login_user,
+            session=self.reference_session,
+            slots=(f"llm_list.{default_llm.model_id}.model_id",),
+        )
+        default_llm = admitted.llm_list[0]
         self.llm_agent_executor = default_llm.agent_executor_type
         self.knowledge_retriever = {
             "max_content": default_llm.knowledge_max_content,
@@ -291,11 +374,14 @@ class AssistantAgent(AssistantUtils):
             app_name=self.assistant.name,
             app_type=ApplicationTypeEnum.ASSISTANT,
             user_id=self.invoke_user_id,
+            admin_selected=True,
         )
 
     async def init_auto_update_llm(self):
         """Initialize Automatic Optimization prompt and other information.llmInstances"""
-        assistant_llm = await LLMService.get_assistant_llm()
+        assistant_llm = await LLMService.get_assistant_llm(
+            login_user=self.login_user, session=self.reference_session, slots=("auto_llm.model_id",)
+        )
         if not assistant_llm.auto_llm:
             raise AssistantAutoLLMError()
 
@@ -307,13 +393,16 @@ class AssistantAgent(AssistantUtils):
             app_name=self.assistant.name,
             app_type=ApplicationTypeEnum.ASSISTANT,
             user_id=self.invoke_user_id,
+            admin_selected=True,
         )
 
     async def init_tools(self, callbacks: Callbacks = None):
         """Get by nametool Vertical
         tools_name_param:: {name: params}
         """
-        links: list[AssistantLink] = await AssistantLinkDao.get_assistant_link(assistant_id=self.assistant.id)
+        if self._source_links is None:
+            raise ResourceReferenceInvalidError(reason="assistant_authorized_links_required")
+        links = self._source_links
         # tool
         tools: list[BaseTool] = []
         tool_ids = []
@@ -367,41 +456,46 @@ class AssistantAgent(AssistantUtils):
         kb_ids: list[int] = []
         space_ids: list[int] = []
         if link_knowledge_ids:
+            from bisheng.assistant.domain.services.assistant_boundary_service import AssistantBoundaryService
+            from bisheng.core.context.tenant import get_current_tenant_id
             from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, KnowledgeTypeEnum
+            from bisheng.knowledge.domain.services.workflow_knowledge_authorization import (
+                aauthorized_knowledge_ids,
+                guard_knowledge_tool,
+            )
 
+            tenant_id = get_current_tenant_id()
             knowledge_rows = KnowledgeDao.get_list_by_ids(link_knowledge_ids)
-            type_by_id = {row.id: row.type for row in knowledge_rows}
+            type_by_id = {
+                row.id: row.type
+                for row in knowledge_rows
+                if tenant_id is not None and AssistantBoundaryService._visible_resource(row, tenant_id)
+            }
+            link_knowledge_ids = [item for item in link_knowledge_ids if item in type_by_id]
 
-            # 用户知识库权限校验 only ever reached the knowledge-space branch below.
-            # Ordinary knowledge bases went straight to a retriever built off the
-            # bound id, so a user granted the assistant and nothing else still
-            # searched knowledge bases they had no access to. Apply the same rule
-            # the workflow retrieval node applies: the runtime user's `use`
-            # action. Toggle off keeps the previous behaviour untouched.
-            allowed_kb_ids: set[int] | None = None
-            if self.assistant.knowledge_auth:
-                from bisheng.knowledge.domain.knowledge_rag import KnowledgeRag
-                from bisheng.knowledge.domain.services.space_flow_retrieval import (
-                    abuild_scoped_login_user,
-                )
-
-                identity_user = await abuild_scoped_login_user(
-                    self.invoke_user_id,
-                    self.assistant.tenant_id,
-                )
-                allowed_kb_ids = await KnowledgeRag.afilter_usable_knowledge_ids(
-                    identity_user,
-                    [
-                        knowledge_id
-                        for knowledge_id in link_knowledge_ids
-                        if type_by_id.get(knowledge_id) != KnowledgeTypeEnum.SPACE.value
-                    ],
+            # Recheck the runner (ON) or creator (OFF), including cached-agent rounds.
+            ordinary_ids = [
+                knowledge_id
+                for knowledge_id in link_knowledge_ids
+                if type_by_id.get(knowledge_id) != KnowledgeTypeEnum.SPACE.value
+            ]
+            # Publication validates models while holding source locks. Defer data
+            # checks to the guarded retriever instead of opening another transaction.
+            allowed_kb_ids = ordinary_ids
+            if self.reference_session is None:
+                allowed_kb_ids = await aauthorized_knowledge_ids(
+                    identity_user_id=self.invoke_user_id if self.assistant.knowledge_auth else self.assistant.user_id,
+                    tenant_id=self.assistant.tenant_id,
+                    knowledge_ids=ordinary_ids,
+                    access_scope="per_user" if self.assistant.knowledge_auth else "shared",
                 )
 
             if getattr(self.assistant, "runtime_driver", "legacy") == "workstation":
                 from bisheng.assistant.domain.services.qa_knowledge import build_qa_tools
 
-                qa_ids, qa_tools = await build_qa_tools(self.assistant, self.invoke_user_id, knowledge_rows, allowed_kb_ids)
+                qa_ids, qa_tools = await build_qa_tools(
+                    self.assistant, self.invoke_user_id, knowledge_rows, allowed_kb_ids
+                )
                 tools.extend(qa_tools)
                 # A deleted library can leave an assistant_link until the next settings save.
                 link_knowledge_ids = [key for key in link_knowledge_ids if key in type_by_id and key not in qa_ids]
@@ -413,32 +507,50 @@ class AssistantAgent(AssistantUtils):
                     # Dropped silently, as the workflow node drops them: the
                     # knowledge base simply is not among the tools, so the model
                     # answers from what it may actually read.
-                    if allowed_kb_ids is not None and knowledge_id not in allowed_kb_ids:
+                    if knowledge_id not in allowed_kb_ids:
                         continue
                     kb_ids.append(knowledge_id)
                     knowledge_tool = await ToolExecutor.init_knowledge_tool(
-                        self.invoke_user_id, knowledge_id, llm=self.llm, callbacks=callbacks, **self.knowledge_retriever
+                        self.invoke_user_id,
+                        knowledge_id,
+                        login_user=self.login_user,
+                        reference_session=self.reference_session,
+                        llm=self.llm,
+                        callbacks=callbacks,
+                        **self.knowledge_retriever,
                     )
-                    tools.append(knowledge_tool)
+                    tools.append(
+                        guard_knowledge_tool(
+                            knowledge_tool,
+                            knowledge_id=knowledge_id,
+                            identity_user_id=self.invoke_user_id
+                            if self.assistant.knowledge_auth
+                            else self.assistant.user_id,
+                            tenant_id=self.assistant.tenant_id,
+                            invoke_user_id=self.invoke_user_id,
+                            access_scope="per_user" if self.assistant.knowledge_auth else "shared",
+                        )
+                    )
         if space_ids:
-            # One tool over all selected spaces; identity by the 用户知识库权限校验 toggle
-            # (runtime user ON / assistant creator OFF).
+            # File authorization is refreshed on every tool retrieval.
             from bisheng.knowledge.domain.services.space_flow_retrieval import build_space_knowledge_tool
 
-            identity_user_id = self.invoke_user_id if self.assistant.knowledge_auth else self.assistant.user_id
             tools.append(
                 build_space_knowledge_tool(
                     name="knowledge_space_retriever",
                     description="在知识空间中检索与查询相关的文档内容。",
                     llm=self.llm,
                     space_ids=space_ids,
-                    identity_user_id=identity_user_id,
+                    identity_user_id=self.invoke_user_id if self.assistant.knowledge_auth else self.assistant.user_id,
+                    invoke_user_id=self.invoke_user_id,
                     tenant_id=self.assistant.tenant_id,
                     max_content=self.knowledge_retriever.get("max_content", 15000),
                     access_scope="per_user" if self.assistant.knowledge_auth else "shared",
                 )
             )
         self.tools = [self.wrap_citation_tool(tool) for tool in tools]
+        self.author_tools = list(self.tools)
+        self.memory_tools_on = False
         kb_name_by_id = self._resolve_kb_name_by_id(kb_ids + space_ids)
         for tool in self.tools:
             if isinstance(tool, AssistantCitationToolWrapper):
@@ -564,13 +676,10 @@ class AssistantAgent(AssistantUtils):
             logger.exception("assistant prompt optimization failed")
             raise to_llm_invoke_error(self.llm, e) from e
 
-    def sync_optimize_assistant_prompt(self):
-        return optimize_assistant_prompt(self.llm, self.assistant.name, self.assistant.desc)
-
-    def generate_guide(self, prompt: str):
+    async def generate_guide(self, prompt: str):
         """Generate opening dialogue and opening questions"""
         try:
-            return generate_opening_dialog(self.llm, prompt)
+            return await generate_opening_dialog(self.llm, prompt)
         except Exception as e:
             logger.exception("assistant guide generation failed")
             raise to_llm_invoke_error(self.llm, e) from e
@@ -585,7 +694,7 @@ class AssistantAgent(AssistantUtils):
             logger.exception("assistant description generation failed")
             raise to_llm_invoke_error(self.llm, e) from e
 
-    def choose_tools(self, tool_list: list[dict[str, str]], prompt: str) -> list[str]:
+    async def choose_tools(self, tool_list: list[dict[str, str]], prompt: str) -> list[str]:
         """
         Choose A Tool
         tool_list: [{name: xxx, description: xxx}]
@@ -593,7 +702,7 @@ class AssistantAgent(AssistantUtils):
         tool_list = [ToolInfo(tool_name=one["name"], tool_description=one["description"]) for one in tool_list]
         tool_selector = ToolSelector(llm=self.llm, tools=tool_list)
         try:
-            return tool_selector.select(self.assistant.name, prompt)
+            return await tool_selector.select(self.assistant.name, prompt)
         except Exception as e:
             logger.exception("assistant tool selection failed")
             raise to_llm_invoke_error(self.llm, e) from e
@@ -657,10 +766,13 @@ class AssistantAgent(AssistantUtils):
             start += 1
         return messages[start:]
 
-    async def run(self, query: str | list, chat_history: list = None, callback: Callbacks = None) -> list[BaseMessage]:
+    async def run(
+        self, query: str | list, chat_history: list | None = None, callback: Callbacks = None
+    ) -> list[BaseMessage]:
         """
         Run Agent Conversation
         """
+        await self._require_current_source()
         from bisheng_langchain.gpts.tools.code_interpreter.factory import refresh_open_code_executors
 
         refresh_open_code_executors(self.tools)
@@ -675,6 +787,10 @@ class AssistantAgent(AssistantUtils):
         # trim message
         inputs = await self.trim_messages(inputs)
 
+        # F132: memory is applied per turn, after trimming, on a copy of the inputs (R6).
+        turn = await self.begin_memory_turn(callback)
+        inputs = assistant_memory.prepare_inputs(inputs, turn)
+
         if self.current_agent_executor == "ReAct":
             result = await self.react_run(inputs, callback)
         else:
@@ -685,15 +801,51 @@ class AssistantAgent(AssistantUtils):
                 raise
             result = result["messages"]
 
+        # Drop the injected resident message and redact memory tool messages before
+        # the caller slices and persists the result.
+        result = assistant_memory.finalize_result(result)
+        await assistant_memory.finish_turn(turn, callback)
+
         # Record Chat History
         await self.record_chat_history([one.to_json() for one in result])
 
         return result
 
-    async def astream(self, query: str, chat_history: list = None, callback: Callbacks = None):
+    async def after_answer_persisted(self, message_id: int | None, interrupted: bool = False) -> None:
+        """Called by the chat client once the turn's answer row is written (normal or stopped),
+        or with ``None`` when the turn failed without an answer (decision 15, R2)."""
+        turn, self.memory_turn = self.memory_turn, None
+        await assistant_memory.end_turn(self.chat_id, turn, message_id)
+
+    async def begin_memory_turn(self, callback: Callbacks = None):
+        """Re-read the memory switch and rebuild the agent when the tool set changes (decision 11)."""
+        if self.author_tools is None:
+            self.author_tools = list(self.tools)
+        debug_tenant_id = None
+        if self.memory_debug and not self.chat_id:
+            from bisheng.core.context.tenant import get_current_tenant_id
+
+            debug_tenant_id = get_current_tenant_id() or getattr(self.login_user, "tenant_id", None)
+        turn = await assistant_memory.begin_turn(
+            self.assistant,
+            self.chat_id if self.memory_allowed else None,
+            callback,
+            actor_user_id=self.invoke_user_id,
+            debug_tenant_id=debug_tenant_id,
+        )
+        self.memory_turn = turn
+        if turn.enabled or self.memory_tools_on:
+            # Memory tools carry this turn's context, so an enabled turn always rebuilds.
+            self.tools = assistant_memory.compose_tools(self.author_tools, turn)
+            self.memory_tools_on = turn.enabled
+            await self.init_agent()
+        return turn
+
+    async def astream(self, query: str, chat_history: list | None = None, callback: Callbacks = None):
         """
         Run Agent Conversation - Streaming version
         """
+        await self._require_current_source()
         await self.fake_callback(callback)
 
         if chat_history:
@@ -704,10 +856,12 @@ class AssistantAgent(AssistantUtils):
 
         # trim message
         inputs = await self.trim_messages(inputs)
+        turn = await self.begin_memory_turn(callback)
+        inputs = assistant_memory.prepare_inputs(inputs, turn)
 
         if self.current_agent_executor == "ReAct":
             # ReActMode temporarily does not support streaming, downgrade to non streaming
-            result = await self.react_run(inputs, callback)
+            result = assistant_memory.finalize_result(await self.react_run(inputs, callback))
             # Record Chat History
             await self.record_chat_history([one.to_json() for one in result])
             yield result
@@ -728,7 +882,7 @@ class AssistantAgent(AssistantUtils):
                     # stream_mode="messages" Return (message, metadata) Meta Group
                     message = None
                     if isinstance(chunk, tuple) and len(chunk) >= 2:
-                        message, metadata = chunk[:2]
+                        message, _metadata = chunk[:2]
                     elif hasattr(chunk, "content"):
                         # Directly to the message object
                         message = chunk
@@ -763,8 +917,10 @@ class AssistantAgent(AssistantUtils):
         body = getattr(exc, "body", None)
         if isinstance(body, dict):
             error = body.get("error", body)
-            if isinstance(error, dict) and error.get("param") == "tools" and error.get("code") in (
-                "unsupported_parameter", "unsupported_value"
+            if (
+                isinstance(error, dict)
+                and error.get("param") == "tools"
+                and error.get("code") in ("unsupported_parameter", "unsupported_value")
             ):
                 raise AssistantNativeToolsUnsupportedError(exception=exc) from exc
         # Keep the provider's reason for other bad requests (including providers
@@ -783,7 +939,7 @@ class AssistantAgent(AssistantUtils):
         logger.debug(f"react_run result: {result}")
         output = result["agent_outcome"].return_values["output"]
         if isinstance(output, dict):
-            output = list(output.values())[0]
+            output = next(iter(output.values()))
         for one in result["intermediate_steps"]:
             inputs.append(one[0])
         inputs.append(AIMessage(content=output))

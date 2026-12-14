@@ -12,7 +12,6 @@ from bisheng.common.errcode.user import UserForbiddenError
 from bisheng.common.schemas.api import UnifiedResponseModel
 from bisheng.user.domain.phone import complete_mobile
 from bisheng.user.domain.repositories.login_identity import login_candidates_by_phone
-from bisheng.user.domain.services.auth import AuthJwt
 from bisheng.user.domain.services.user import UserService
 
 _OAUTH_BASE = "https://biam.cggc.cn:1443/idp/oauth2"
@@ -157,6 +156,4 @@ class BiamLoginService:
         user = users[0]
         if user.delete != 0:
             raise UserForbiddenError()
-        return await UserService.complete_verified_login(
-            request, user, AuthJwt(req=request, res=response), method="biam", require_current_tenant=True
-        )
+        return await UserService.complete_verified_login(request, user, method="biam", require_current_tenant=True)

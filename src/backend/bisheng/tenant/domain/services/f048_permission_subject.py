@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from loguru import logger
+from sqlalchemy.exc import SQLAlchemyError
+
 from bisheng.common.errcode.permission import PermissionInvalidResourceError, PermissionSubjectUnavailableError
+from bisheng.core.context.base import ContextError
 from bisheng.database.models.department import (
-    DepartmentDao,
     UserDepartmentDao,
 )
 from bisheng.database.models.group import GroupDao
@@ -24,6 +27,7 @@ from bisheng.permission.domain.services.permission_action_service import (
 from bisheng.tenant.domain.repositories.grant_department_repository import GrantDepartmentRepository
 from bisheng.tenant.domain.repositories.grant_subject_search_repository import GrantSubjectSearchRepository
 from bisheng.tenant.domain.repositories.permission_subject_repository import PermissionSubjectRepository
+from bisheng.user.application.avatar import read_visible_user_avatar_urls
 from bisheng.user.application.runtime_identity import read_current_person_facts
 from bisheng.user.domain.models.user import UserDao
 
@@ -60,7 +64,7 @@ class TenantPermissionSubjectDirectory:
                 name = person["name"]
             else:
                 row = names.get((kind, ident))
-                if row is None or row.tenant_id != tenant_id:
+                if row is None or (row.business_tenant_id if kind == "department" else row.tenant_id) != tenant_id:
                     continue
                 name = row.name if kind == "department" else row.group_name
             relation, children = source.userset_relation, source.include_children
@@ -88,6 +92,22 @@ class TenantPermissionSubjectDirectory:
 
     async def candidate_users(self, scope, *, keyword: str, page: int, page_size: int):
         return await self._candidate_queries.users(scope, keyword=keyword, page=page, page_size=page_size)
+
+    async def user_avatar_urls(self, tenant_id: int, user_ids: tuple[int, ...]) -> dict[int, str]:
+        avatars = await read_visible_user_avatar_urls((tenant_id, user_id) for user_id in user_ids)
+        return {user_id: url for (_, user_id), url in avatars.items()}
+
+    async def resource_user_avatar_urls(self, target, user_ids: tuple[int, ...]) -> dict[int, str]:
+        try:
+            path = await grant_subject_service.resolve_department_space_path(target.resource_type, target.resource_id)
+            if path is not None:
+                scope = GrantSubjectScope(tenant_id=target.tenant_id, department_path=path)
+                user_ids = await self._candidate_queries.visible_user_ids(scope, user_ids)
+        except (ContextError, SQLAlchemyError) as error:
+            # No image is authorized when the department scope cannot be read.
+            logger.warning("Avatar department scope unavailable ({})", type(error).__name__)
+            return {}
+        return await self.user_avatar_urls(target.tenant_id, user_ids)
 
     async def count_candidate_users(self, scope, *, keyword: str):
         return await self._candidate_queries.count_users(scope, keyword=keyword)
@@ -234,15 +254,15 @@ class TenantPermissionSubjectDirectory:
             return frozenset({actor.fga_subject})
         projected = {actor.fga_subject, f"tenant:{actor.current_tenant_id}#member"}
         memberships = await UserDepartmentDao.aget_user_departments(actor.user_id)
-        departments = await DepartmentDao.aget_by_ids([row.department_id for row in memberships])
-        for department in departments:
-            if int(department.tenant_id or 0) != actor.current_tenant_id or department.status != "active":
+        from bisheng.department.application.business_scope import membership_policy_facts
+
+        for membership in memberships:
+            facts = await membership_policy_facts(membership.department_id, actor.current_tenant_id)
+            if facts is None:
                 continue
-            projected.add(f"department:{department.id}#member")
-            path_ids = [int(value) for value in (department.path or "").split("/") if value.isdigit()]
-            for ancestor_id in (*path_ids, int(department.id or 0)):
-                if ancestor_id > 0:
-                    projected.add(f"department:{ancestor_id}#subtree_member")
+            projected.add(f"department:{facts.department_id}#member")
+            for ancestor_id in facts.ancestor_ids:
+                projected.add(f"department:{ancestor_id}#subtree_member")
 
         member_groups = await UserGroupDao.aget_user_group(actor.user_id)
         admin_groups = await UserGroupDao.aget_user_admin_group(actor.user_id)
@@ -326,7 +346,14 @@ class TenantPermissionSubjectDirectory:
             if subject_type == "service_account" and subject_id.isdigit()
         ]
         users = await UserDao.aget_user_by_ids(user_ids) if user_ids else []
-        departments = await DepartmentDao.aget_by_ids(department_ids) if department_ids else []
+        from bisheng.core.context.tenant import get_current_tenant_id
+        from bisheng.department.application.directory import department_display_records
+
+        departments = (
+            list((await department_display_records(get_current_tenant_id(), department_ids)).values())
+            if department_ids
+            else []
+        )
         groups = await GroupDao.aget_group_by_ids(group_ids) if group_ids else []
         service_accounts = await ServiceAccountRepository.get_by_ids(service_account_ids)
         return {
@@ -407,7 +434,11 @@ class TenantPermissionSubjectDirectory:
         labels: dict[tuple[str, str], str] = {}
         async with get_async_db_session() as session:
             if ids_by_type["workflow"]:
-                rows = (await session.exec(select(Flow).where(col(Flow.id).in_(ids_by_type["workflow"])))).all()
+                rows = (
+                    await session.exec(
+                        select(Flow).where(Flow.is_delete == 0).where(col(Flow.id).in_(ids_by_type["workflow"]))
+                    )
+                ).all()
                 labels.update({("workflow", str(row.id)): row.name for row in rows})
             if ids_by_type["assistant"]:
                 rows = (

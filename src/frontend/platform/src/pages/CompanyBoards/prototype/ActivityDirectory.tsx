@@ -48,9 +48,9 @@ export default function Directory({
     return <p className="al-empty">{planText("departmentUnavailable")}</p>;
   const dates = new Map(
     data.ledger
-      .flatMap((r) => r.kind === "release" && r.asset_key && r.effective_date && r.effective_date <= data.cutoff
-        ? [[r.asset_key, r.effective_date] as const] : [])
-      .sort(([, a], [, b]) => b.localeCompare(a)),
+      .filter((r) => r.kind === "release" && r.asset_key && r.effective_date && r.effective_date <= data.cutoff)
+      .sort((a, b) => b.effective_date!.localeCompare(a.effective_date!))
+      .map((r) => [r.asset_key!, r.effective_date!]),
   );
   for (const a of data.assets)
     if (a.published_at && a.published_at <= data.cutoff) dates.set(a.id, a.published_at);
@@ -65,10 +65,8 @@ export default function Directory({
       (!scopedDepartment || a.department_id?.toString() === scopedDepartment));
   const scoped = pool.filter(
     (a) =>
-      (filter === "all" || filter === a.kind ||
-        (a.department_id != null && owners.has(a.department_id) && filter === "department:" + a.department_id)) &&
-      [a.name, a.department_id == null ? "" : owners.get(a.department_id),
-        a.id, a.kind === "knowledge" ? a.knowledge_category_name : profiles.get(a.id)]
+      (filter === "all" || filter === a.kind || (a.department_id != null && owners.has(a.department_id) && filter === "department:" + a.department_id)) &&
+      [a.name, owners.get(a.department_id ?? -1), a.id, a.kind === "knowledge" ? a.knowledge_category_name : profiles.get(a.id)]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
@@ -206,7 +204,7 @@ export default function Directory({
   const top = entries.filter((r) => (r.uses ?? 0) > 0).slice(0, 3),
     ids = new Set(entries.map((r) => r.a.id));
   const totalMetrics = aggregation(
-    point ? { ...point, rows: point.rows.filter((r) => r.asset_id !== null && ids.has(r.asset_id)) } : undefined,
+    point ? { ...point, rows: point.rows.filter((r) => r.asset_id != null && ids.has(r.asset_id)) } : undefined,
   );
   const failures = totalMetrics.rows.filter((r) => r.kind === category).reduce((s, r) => s + r.failed, 0);
   const labels = { employee: "高频数字员工", knowledge: "知识库热度", skill: "常用 Skill", tool: "常用工具" };

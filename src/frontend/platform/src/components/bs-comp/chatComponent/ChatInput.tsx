@@ -1,5 +1,5 @@
 // @ts-strict-ignore
-import request from '@/controllers/request';
+import request, { managementStreamUrl } from '@/controllers/request';
 import { ConversationComposer, useAssistantAttachments, type PreparedAttachment } from '@bisheng/chat';
 import { Button, notification } from '@bisheng/ui';
 import { Outlined } from "bisheng-icons";
@@ -150,7 +150,7 @@ export default function ChatInput({ assistantId, clear, form, inputForm, wsUrl, 
 
         return new Promise((res, rej) => {
             try {
-                const ws = new WebSocket(`${webSocketProtocol}://${wsUrl}&chat_id=${chatId}`)
+                const ws = new WebSocket(managementStreamUrl(`${webSocketProtocol}://${wsUrl}&chat_id=${chatId}`))
                 wsRef.current = ws
                 // websocket linsen
                 ws.onopen = () => {

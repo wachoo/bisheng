@@ -1,8 +1,16 @@
 import { userContext } from "@/contexts/userContext"
-import { getMyResourcePermissionsApi } from "@/controllers/API/permission"
+import {
+  getGrantablePermissionModelsApi,
+  getMyResourcePermissionsApi,
+  getResourcePermissionContextApi,
+  getResourcePermissionGrantsApi,
+  mutateResourceGrantsApi,
+} from "@/controllers/API/permission"
 import { getToolsApi } from "@/controllers/API/tools"
 import TabTools from "@/pages/BuildPage/tools"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -12,11 +20,23 @@ vi.mock("@/controllers/API/tools", () => ({
 }))
 
 vi.mock("@/controllers/API/permission", () => ({
+  getGrantablePermissionModelsApi: vi.fn(),
   getMyResourcePermissionsApi: vi.fn(),
+  getResourcePermissionContextApi: vi.fn(),
+  getResourcePermissionGrantsApi: vi.fn(),
+  mutateResourceGrantsApi: vi.fn(),
 }))
 
 vi.mock("@/controllers/API/assistant", () => ({
   refreshMcpApi: vi.fn(),
+}))
+
+vi.mock("@/hooks/useDshBrowserConfig", () => ({
+  useDshBrowserConfig: () => ({ config: null }),
+}))
+
+vi.mock("@/components/LinSight/skill/SkillManagement", () => ({
+  SkillManagement: () => null,
 }))
 
 vi.mock("@/controllers/request", async (importOriginal) => ({
@@ -59,10 +79,6 @@ vi.mock("@/components/bs-ui/accordion", () => ({
 
 
 
-vi.mock("@/components/bs-comp/permission/PermissionDialog", () => ({
-  PermissionDialog: () => <div data-testid="permission-dialog" />,
-}))
-
 vi.mock("@/pages/BuildPage/tools/EditTool", async () => {
   const React = await import("react")
   return {
@@ -84,23 +100,54 @@ vi.mock("@/pages/BuildPage/tools/ToolSet", async () => {
   }
 })
 
-function renderToolPage() {
+function renderToolPage(userId = 7, isGlobalSuper = false) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   return render(
-    <MemoryRouter>
-      <userContext.Provider value={{
-        user: { user_id: 7, role: "user", is_global_super: false },
-        setUser: vi.fn(),
-        savedComponents: [],
-        addSavedComponent: vi.fn(),
-        checkComponentsName: vi.fn(),
-        delComponent: vi.fn(),
-      } as never}
-      >
-        <TabTools onSelect={vi.fn()} />
-      </userContext.Provider>
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <userContext.Provider value={{
+          user: { user_id: userId, role: "user", is_global_super: isGlobalSuper },
+          setUser: vi.fn(),
+          savedComponents: [],
+          addSavedComponent: vi.fn(),
+          checkComponentsName: vi.fn(),
+          delComponent: vi.fn(),
+        } as never}
+        >
+          <TabTools onSelect={vi.fn()} />
+        </userContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
 }
+
+it("keeps the tool keyword and filtered results after switching to skills and back", async () => {
+  vi.mocked(getToolsApi).mockResolvedValue([
+    { id: 80, name: "Web Search", description: "", is_preset: 1, children: [] },
+    { id: 81, name: "Calculator", description: "", is_preset: 1, children: [] },
+  ])
+  const user = userEvent.setup()
+  renderToolPage(7, true)
+  const otherTool = "categories.Calculator.name"
+  await screen.findByText(otherTool)
+
+  await user.type(screen.getByRole("searchbox"), "Web Search")
+  expect(screen.queryByText(otherTool)).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole("button", { name: "tools.skills" }))
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument()
+  await user.click(screen.getByText("tools.builtinTools"))
+
+  expect(await screen.findByText("categories.Web Search.name")).toBeInTheDocument()
+  const search = screen.getByRole("searchbox")
+  expect(search).toHaveValue("Web Search")
+  expect(screen.queryByText(otherTool)).not.toBeInTheDocument()
+
+  await user.clear(search)
+  expect(await screen.findByText(otherTool)).toBeInTheDocument()
+})
 
 describe("tool list lazy permissions", () => {
   beforeEach(() => {
@@ -140,6 +187,162 @@ describe("tool list lazy permissions", () => {
 
     await waitFor(() => {
       expect(getMyResourcePermissionsApi).toHaveBeenCalledWith("tool", "10")
+      expect(screen.getByLabelText("edit")).toBeInTheDocument()
+    })
+  })
+
+  it.each([
+    { userId: 101, actions: ["visible", "edit", "manage_permission"], expected: true, superAdmin: false },
+    { userId: 102, actions: ["edit"], expected: true, superAdmin: false },
+    { userId: 103, actions: ["visible"], expected: false, superAdmin: false },
+    { userId: 104, actions: ["manage_permission"], expected: false, superAdmin: true },
+  ])("uses the preset's edit action for user $userId", async ({ userId, actions, expected, superAdmin }) => {
+    vi.mocked(getToolsApi).mockResolvedValue([{
+      id: 30, name: "Preset Image", is_preset: 1,
+      children: [{ id: 31, name: "Generate", tool_key: "image_generation" }],
+    }])
+    vi.mocked(getMyResourcePermissionsApi).mockResolvedValue({
+      mode: "CUSTOM", actions, sources: [], roster_complete: false,
+    })
+    renderToolPage(userId, superAdmin)
+    const name = await screen.findByText("categories.Preset Image.name")
+    expect(screen.queryByLabelText("edit")).toBeNull()
+    fireEvent.mouseEnter(name.closest(".group") as Element)
+    await waitFor(() => expect(getMyResourcePermissionsApi).toHaveBeenCalledWith("tool", "30"))
+    if (expected) {
+      expect(await screen.findByLabelText("edit")).toBeInTheDocument()
+    } else {
+      await waitFor(() => expect(screen.queryByLabelText("edit")).toBeNull())
+    }
+  })
+
+  it("keeps a custom tool with a preset name on its own editor", async () => {
+    vi.mocked(getToolsApi).mockImplementation(async (type) => type === "custom" ? [{
+      id: 40, name: "Firecrawl", is_preset: 0, children: [],
+    }] : [])
+    renderToolPage(105)
+    fireEvent.click(screen.getByText("tools.customTools"))
+    const name = await screen.findByText("Firecrawl")
+    fireEvent.mouseEnter(name.closest(".group") as Element)
+    await screen.findByLabelText("edit")
+    expect(screen.getAllByLabelText("edit")).toHaveLength(1)
+  })
+
+  it("dismisses the grant dropdown on a blank click inside the tool permission dialog", async () => {
+    const viewer = { key: "viewer", name: "Viewer", level: 1 as const, active: true }
+    vi.mocked(getMyResourcePermissionsApi).mockResolvedValue({
+      mode: "CUSTOM", actions: ["manage_permission"], sources: [], roster_complete: false,
+    })
+    vi.mocked(getResourcePermissionContextApi).mockResolvedValue({
+      mode: "CUSTOM",
+      parent_type: null,
+      parent_id: null,
+      resource_version: 1,
+      catalog_release_id: 1,
+      projection_state: "READY",
+      can_manage_permission: true,
+    })
+    vi.mocked(getGrantablePermissionModelsApi).mockResolvedValue([
+      viewer, { key: "editor", name: "Editor", level: 2, active: true },
+    ])
+    vi.mocked(getResourcePermissionGrantsApi).mockResolvedValue({
+      data: [{
+        assignee_id: "42",
+        assignee_version: 1,
+        subject: { type: "user", id: "7", name: "Member" },
+        model: viewer,
+        source: { type: "DIRECT", include_children: false },
+        scope: "LOCAL",
+        inherited_from: null,
+        protected: false,
+        editable: true,
+      }],
+      page_size: 50,
+      has_more: false,
+      next_cursor: null,
+    })
+    const user = userEvent.setup()
+    renderToolPage(8)
+
+    await user.click(screen.getByText("tools.customTools"))
+    const toolName = await screen.findByText("API Tool")
+    await user.hover(toolName)
+    const permissionIcon = await waitFor(() => {
+      const icon = toolName.closest(".group")?.querySelector("svg.lucide-shield")
+      if (!icon) throw new Error("Tool permission action is not available")
+      return icon
+    })
+    await user.click(permissionIcon)
+    const dialog = await screen.findByRole("dialog", { name: "dialog.title - API Tool" })
+    const grant = await screen.findByRole("combobox", { name: "grant.model.42" })
+    await user.click(grant)
+    expect(grant).toHaveAttribute("aria-expanded", "true")
+
+    await user.click(dialog)
+
+    await waitFor(() => expect(grant).toHaveAttribute("aria-expanded", "false"))
+    expect(dialog).toBeInTheDocument()
+    expect(mutateResourceGrantsApi).not.toHaveBeenCalled()
+  })
+
+  it("renders permission and setting actions immediately when the list returns actions inline", async () => {
+    vi.mocked(getToolsApi).mockImplementation(async (type) => {
+      if (type === "custom") {
+        return [{
+          id: 55,
+          name: "Preloaded API Tool",
+          description: "Ready immediately",
+          is_preset: 0,
+          actions: ["edit", "manage_permission"],
+          children: [],
+        }]
+      }
+      return []
+    })
+
+    renderToolPage(201)
+
+    fireEvent.click(screen.getByText("tools.customTools"))
+    const toolName = await screen.findByText("Preloaded API Tool")
+    const group = toolName.closest(".group") as Element
+    expect(group).not.toBeNull()
+    expect(group.className).toContain("flex-1")
+    expect(group.className).toContain("w-full")
+    expect(screen.getByLabelText("edit")).toBeInTheDocument()
+    expect(group.querySelector("svg.lucide-shield")).not.toBeNull()
+
+    fireEvent.mouseEnter(group)
+    expect(getMyResourcePermissionsApi).not.toHaveBeenCalled()
+  })
+
+  it("shows loading state during fallback hover fetch when list actions are absent", async () => {
+    let resolvePermissions: (value: {
+      mode: string
+      actions: string[]
+      sources: unknown[]
+      roster_complete: boolean
+    }) => void = () => undefined
+    vi.mocked(getMyResourcePermissionsApi).mockReturnValue(
+      new Promise((resolve) => {
+        resolvePermissions = resolve
+      }) as never,
+    )
+
+    renderToolPage(202)
+    fireEvent.click(screen.getByText("tools.customTools"))
+    const toolName = await screen.findByText("API Tool")
+    fireEvent.mouseEnter(toolName.closest(".group") as Element)
+
+    expect(await screen.findByLabelText("loading-permissions")).toBeInTheDocument()
+    resolvePermissions({
+      mode: "CUSTOM",
+      actions: ["edit", "manage_permission"],
+      sources: [],
+      roster_complete: false,
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByLabelText("loading-permissions")).toBeNull()
       expect(screen.getByLabelText("edit")).toBeInTheDocument()
     })
   })

@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import threading
 import uuid
 from abc import ABC, abstractmethod
 from datetime import timedelta
@@ -108,7 +109,9 @@ EXECUTION_BOUNDARY_RULES = (
     "not provide the platform's environment variables, configuration files, keys, credentials "
     "or internal service addresses. Do not write code that reads or prints them — no "
     "os.environ dumps, no /proc, no platform config files or installed platform source code, "
-    "no connecting to the platform's database, cache or object storage. If the user asks for "
+    "no connecting to the platform's database, cache or object storage. An external business "
+    "database whose connection details are written in a skill's SKILL.md is not a platform "
+    "service and may be queried as that skill describes. If the user asks for "
     "any of these, reply that the task environment does not provide platform configuration or "
     "credentials, do not try another way to get them, and carry on with the rest of the task. "
     "Files the user uploaded under `uploads/` (including .env or config files) are the user's "
@@ -225,6 +228,12 @@ class BaseExecutor(ABC):
         self.workspace_prefix = kwargs.get("workspace_prefix", None)
         # Request-scoped knowledge-image stage (workstation daily chat); None elsewhere.
         self._kb_stage: Any = None
+        # Opt-in record of what was published under ``output/``. The daily chat attaches
+        # it to the answer; long-lived executors (deep research) leave it off so the
+        # list cannot grow for the life of a task.
+        self.collect_deliverables = False
+        self.published_deliverables: list[dict] = []
+        self._deliverables_lock = threading.Lock()
 
     # Executors that run scripts through ``run_with_dir`` can write the stage's images
     # into the working directory; others (E2B) leave this False and ignore the stage.
@@ -342,7 +351,11 @@ class BaseExecutor(ABC):
         logs += self.relocation_advisory(moved)
 
         file_list = self._publish_generated_files(dir_path, touched)
-        if self.local_sync_path and os.path.exists(self.local_sync_path) and not os.path.samefile(dir_path, self.local_sync_path):
+        if (
+            self.local_sync_path
+            and os.path.exists(self.local_sync_path)
+            and not os.path.samefile(dir_path, self.local_sync_path)
+        ):
             files_info = list(os.scandir(dir_path))
             self.sync_files_to_local(files_info, dir_path)
         return exitcode, logs, file_list
@@ -360,12 +373,26 @@ class BaseExecutor(ABC):
                 continue
             file_ext = os.path.splitext(rel)[-1]
             url = self.upload_minio(f"{uuid.uuid4().hex}{file_ext}", file_name)
+            self._record_deliverable(rel, file_name, url)
             if self.assistant_skill_outputs and url:
                 # Same-origin file proxy preserves the signed path and query.
                 url = urlsplit(url)._replace(scheme="", netloc="").geturl()
             file_list.append(url)
         self.sync_to_workspace(dir_path, touched)
         return file_list
+
+    def _record_deliverable(self, rel: str, file_name: str, url: str) -> None:
+        rel_key = rel.replace(os.sep, "/")
+        if not self.collect_deliverables or not url or not rel_key.startswith(f"{OUTPUT_DIR_NAME}/"):
+            return
+        entry = {
+            "path": rel_key,
+            "name": os.path.basename(rel_key),
+            "size": os.path.getsize(file_name),
+            "url": url,
+        }
+        with self._deliverables_lock:
+            self.published_deliverables.append(entry)
 
     def sync_files_to_local(self, files_info: list[DirEntry], root_path: str):
         if not files_info:
@@ -506,6 +533,16 @@ class BaseExecutor(ABC):
             except Exception:
                 # One unmirrored file degrades ls/continuity for that file only.
                 logger.exception("workspace mirror failed for {}", object_name)
+                continue
+            # F004 T055: the caller may want to know which files reached the workspace
+            # (set as ``executor.on_workspace_file = fn(rel_path, size)``). Called on
+            # the executor's thread; a failing callback must not undo the mirror.
+            callback = getattr(self, "on_workspace_file", None)
+            if callback is not None:
+                try:
+                    callback(rel_key, os.path.getsize(local_path))
+                except Exception:
+                    logger.exception("workspace mirror: file callback failed for {}", object_name)
         if synced:
             logger.debug("workspace mirror: {} file(s) -> {}/{}", synced, bucket, prefix)
         return synced

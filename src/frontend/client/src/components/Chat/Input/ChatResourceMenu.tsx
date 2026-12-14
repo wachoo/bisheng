@@ -59,15 +59,19 @@ interface Props {
   showKnowledgeSelection?: boolean;
   showFileUpload?: boolean;
   fileUploadDisabled?: boolean;
+  /** Why uploading is off right now; replaces the upload row's description while it is disabled. */
+  fileUploadDisabledReason?: string;
   value: KnowledgeItem[];
   onChange: (value: KnowledgeItem[]) => void;
   onFileUploadClick?: () => void;
   onFolderUploadClick?: () => void;
+  onReturnEditorFocus?: () => void;
 }
 
 /** Chat context sources: local files and authorized knowledge spaces. */
 export function ChatResourceMenu({ shortcuts, config, disabled, showKnowledgeSelection, showFileUpload,
-  fileUploadDisabled, value, onChange, onFileUploadClick, onFolderUploadClick,
+  fileUploadDisabled, fileUploadDisabledReason, value, onChange, onFileUploadClick, onFolderUploadClick,
+  onReturnEditorFocus,
   availableTools = EMPTY_TOOLS, showTools, showWebSearch, webSearchActive, onWebSearchChange,
   showResearch, researchActive, onResearchChange, children }: Props) {
   const localize = useLocalize();
@@ -75,7 +79,9 @@ export function ChatResourceMenu({ shortcuts, config, disabled, showKnowledgeSel
   const trigger = useRef<HTMLButtonElement>(null);
   const shortcutTrigger = useRef<HTMLButtonElement | null>(null);
   const pointerOpened = useRef(false);
+  const uploadLockReason = fileUploadDisabled ? fileUploadDisabledReason : undefined;
   const returnFocus = () => {
+    if (pointerOpened.current && onReturnEditorFocus) return onReturnEditorFocus();
     const target = pointerOpened.current
       ? trigger.current?.closest('.dsh-chat-composer')?.querySelector<HTMLElement>('[contenteditable="true"]')
       : shortcutTrigger.current ?? trigger.current;
@@ -142,7 +148,7 @@ export function ChatResourceMenu({ shortcuts, config, disabled, showKnowledgeSel
         {!page && <>
         {showFileUpload && <DropdownMenuItem aria-label={localize('com_ui_upload_files')} disabled={fileUploadDisabled} onSelect={onFileUploadClick} className="gap-2">
           <Outlined.Attachment size={16} /><span className="dsh-command-name">{localize('com_ui_upload_files')}</span>
-          <span className="dsh-command-description">{localize('dshChat.uploadDescription')}</span>
+          <span className="dsh-command-description">{uploadLockReason || localize('dshChat.uploadDescription')}</span>
         </DropdownMenuItem>}
         {showFileUpload && onFolderUploadClick && <DropdownMenuItem disabled={fileUploadDisabled} onSelect={onFolderUploadClick} className="gap-2">
           <Outlined.FolderClose size={16} /><span className="dsh-command-name">{localize('com_ui_upload_folder')}</span>

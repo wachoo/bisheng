@@ -2,7 +2,7 @@ import asyncio
 import functools
 import time
 from datetime import datetime
-from typing import Any, Union
+from typing import TYPE_CHECKING, Any, Union
 from uuid import UUID
 
 from langchain_core.callbacks import BaseCallbackHandler
@@ -10,7 +10,7 @@ from langchain_core.exceptions import ContextOverflowError
 from langchain_core.outputs import ChatGenerationChunk, ChatResult, GenerationChunk
 from loguru import logger
 
-from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum, StatusEnum
+from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum, BaseTelemetryTypeEnum, StatusEnum
 from bisheng.common.errcode.base import BaseErrorCode
 from bisheng.common.errcode.dsh import (
     DshModelNotAllowedError,
@@ -25,6 +25,9 @@ from bisheng.common.services.metric_log import emit_metric
 from bisheng.core.cache.redis_manager import get_redis_client, get_redis_client_sync
 from bisheng.core.logger import trace_id_var
 from bisheng.llm.domain.const import LLM_CACHE, LLMModelStatus
+
+if TYPE_CHECKING:
+    from bisheng.llm.domain.llm.base import BishengBase
 
 # httpx / langchain reject values without a scheme (``URL('admin')``).
 _PROXY_URL_SCHEMES = ("http://", "https://", "socks://", "socks4://", "socks5://", "socks5h://")
@@ -150,13 +153,57 @@ def normalize_reasoning_content(payload: Any) -> Any:
     return payload
 
 
+def _daily_limit_ttl_seconds(now: datetime) -> int:
+    """Keep the dated counter through local midnight. The default Redis TTL is one hour."""
+    elapsed = now.hour * 3600 + now.minute * 60 + now.second
+    return max(86400 - elapsed, 1)
+
+
+def _copy_provider_daily_limit(server, fresh) -> None:
+    if fresh is None:
+        return
+    server.limit_flag = bool(fresh.limit_flag)
+    server.limit = int(fresh.limit or 0)
+
+
+def refresh_provider_daily_limit(self) -> None:
+    """Workflow workers keep their own provider copy. Read the saved limit before counting."""
+    server = getattr(self, "server_info", None)
+    server_id = getattr(server, "id", None)
+    if not server_id:
+        return
+    try:
+        from bisheng.llm.domain.share_fallback import get_server_by_id_with_share_fallback
+
+        fresh = get_server_by_id_with_share_fallback(server_id, cache=False)
+    except Exception:
+        logger.exception("refresh provider daily limit failed")
+        return
+    _copy_provider_daily_limit(server, fresh)
+
+
+async def refresh_provider_daily_limit_async(self) -> None:
+    server = getattr(self, "server_info", None)
+    server_id = getattr(server, "id", None)
+    if not server_id:
+        return
+    try:
+        from bisheng.llm.domain.share_fallback import aget_server_by_id_with_share_fallback
+
+        fresh = await aget_server_by_id_with_share_fallback(server_id, cache=False)
+    except Exception:
+        logger.exception("refresh provider daily limit failed")
+        return
+    _copy_provider_daily_limit(server, fresh)
+
+
 async def bisheng_model_limit_check(self: "BishengBase"):
-    now = datetime.now().strftime("%Y-%m-%d")
+    now = datetime.now()
     if self.server_info.limit_flag:
         # Number of calls checked
-        cache_key = f"model_limit:{now}:{self.server_info.id}"
+        cache_key = f"model_limit:{now.strftime('%Y-%m-%d')}:{self.server_info.id}"
         redis_client = await get_redis_client()
-        use_num = await redis_client.aincr(cache_key)
+        use_num = await redis_client.aincr(cache_key, expiration=_daily_limit_ttl_seconds(now))
         if use_num > self.server_info.limit:
             raise LlmProviderDailyLimitExceededError(
                 f"{self.server_info.name}/{self.model_info.model_name} Quota used up"
@@ -164,11 +211,11 @@ async def bisheng_model_limit_check(self: "BishengBase"):
 
 
 def sync_bisheng_model_limit_check(self: "BishengBase"):
-    now = datetime.now().strftime("%Y-%m-%d")
+    now = datetime.now()
     if self.server_info.limit_flag:
         # Number of calls checked
-        cache_key = f"model_limit:{now}:{self.server_info.id}"
-        use_num = get_redis_client_sync().incr(cache_key)
+        cache_key = f"model_limit:{now.strftime('%Y-%m-%d')}:{self.server_info.id}"
+        use_num = get_redis_client_sync().incr(cache_key, expiration=_daily_limit_ttl_seconds(now))
         if use_num > self.server_info.limit:
             raise LlmProviderDailyLimitExceededError(
                 f"{self.server_info.name}/{self.model_info.model_name} Quota used up"
@@ -297,6 +344,7 @@ def upload_telemetry_log(
     status: StatusEnum,
     is_stream: bool = False,
     result: Any = None,
+    request_id: str | None = None,
 ):
     """
     Upload Buried Point Log
@@ -315,6 +363,8 @@ def upload_telemetry_log(
             event_type=BaseTelemetryTypeEnum.MODEL_INVOKE,
             trace_id=trace_id_var.get(),
             event_data=ModelInvokeEventData(
+                request_id=request_id
+                or (trace_id_var.get() if self.app_type == ApplicationTypeEnum.DSH_DESKTOP else None),
                 model_id=self.model_id,
                 model_name=self.model_name,
                 model_type=self.model_info.model_type,
@@ -359,9 +409,14 @@ def wrapper_bisheng_model_limit_check(func):
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
         self = args[0]
+        refresh_provider_daily_limit(self)
         sync_bisheng_model_limit_check(self)
         status = LLMModelStatus.NORMAL.value
         remark = ""
+        # A per-invocation object survives inner settlement without shared model state.
+        capture = {}
+        if getattr(func, "_captures_usage_request", False):
+            kwargs["_usage_telemetry"] = capture
         start_time = time.time()
         result = None
         telemetry_status = StatusEnum.SUCCESS
@@ -389,7 +444,15 @@ def wrapper_bisheng_model_limit_check(func):
             end_time = time.time()
             # Avoid blocking the main thread by uploading logs asynchronously using the thread pool
             first_token_cost_time = telemetry_callback.first_token_time if telemetry_callback else 0
-            upload_telemetry_log(self, start_time, end_time, first_token_cost_time, telemetry_status, result=result)
+            upload_telemetry_log(
+                self,
+                start_time,
+                end_time,
+                first_token_cost_time,
+                telemetry_status,
+                result=result,
+                request_id=capture.get("request_id"),
+            )
             if status is not None:
                 self.sync_update_model_status(status, remark)
 
@@ -404,9 +467,14 @@ def wrapper_bisheng_model_limit_check_async(func):
     @functools.wraps(func)
     async def wrapper(*args, **kwargs):
         self = args[0]
+        await refresh_provider_daily_limit_async(self)
         await bisheng_model_limit_check(self)
         status = LLMModelStatus.NORMAL.value
         remark = ""
+        # A per-invocation object survives inner settlement without shared model state.
+        capture = {}
+        if getattr(func, "_captures_usage_request", False):
+            kwargs["_usage_telemetry"] = capture
         start_time = time.time()
         telemetry_status = StatusEnum.SUCCESS
         result = None
@@ -439,7 +507,15 @@ def wrapper_bisheng_model_limit_check_async(func):
         finally:
             end_time = time.time()
             first_token_cost_time = telemetry_callback.first_token_time if telemetry_callback else 0
-            upload_telemetry_log(self, start_time, end_time, first_token_cost_time, telemetry_status, result=result)
+            upload_telemetry_log(
+                self,
+                start_time,
+                end_time,
+                first_token_cost_time,
+                telemetry_status,
+                result=result,
+                request_id=capture.get("request_id"),
+            )
             if status is not None:
                 await args[0].update_model_status(status, remark)
 
@@ -454,10 +530,15 @@ def wrapper_bisheng_model_generator(func):
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
         self = args[0]
+        refresh_provider_daily_limit(self)
         sync_bisheng_model_limit_check(self)
 
         status = LLMModelStatus.NORMAL.value
         remark = ""
+        # A per-invocation object survives inner settlement without shared model state.
+        capture = {}
+        if getattr(func, "_captures_usage_request", False):
+            kwargs["_usage_telemetry"] = capture
         start_time = time.time()
         first_token_cost_time = 0
         telemetry_status = StatusEnum.SUCCESS
@@ -480,7 +561,16 @@ def wrapper_bisheng_model_generator(func):
             raise
         finally:
             end_time = time.time()
-            upload_telemetry_log(self, start_time, end_time, first_token_cost_time, telemetry_status, True, result=item)
+            upload_telemetry_log(
+                self,
+                start_time,
+                end_time,
+                first_token_cost_time,
+                telemetry_status,
+                True,
+                result=item,
+                request_id=capture.get("request_id"),
+            )
             if status is not None:
                 self.sync_update_model_status(status, remark)
 
@@ -495,9 +585,14 @@ def wrapper_bisheng_model_generator_async(func):
     @functools.wraps(func)
     async def wrapper(*args, **kwargs):
         self = args[0]
+        await refresh_provider_daily_limit_async(self)
         await bisheng_model_limit_check(self)
         status = LLMModelStatus.NORMAL.value
         remark = ""
+        # A per-invocation object survives inner settlement without shared model state.
+        capture = {}
+        if getattr(func, "_captures_usage_request", False):
+            kwargs["_usage_telemetry"] = capture
         start_time = time.time()
         first_token_cost_time = 0
         telemetry_status = StatusEnum.SUCCESS
@@ -520,7 +615,16 @@ def wrapper_bisheng_model_generator_async(func):
             raise
         finally:
             end_time = time.time()
-            upload_telemetry_log(self, start_time, end_time, first_token_cost_time, telemetry_status, True, result=item)
+            upload_telemetry_log(
+                self,
+                start_time,
+                end_time,
+                first_token_cost_time,
+                telemetry_status,
+                True,
+                result=item,
+                request_id=capture.get("request_id"),
+            )
             if status is not None:
                 await self.update_model_status(status, remark)
 

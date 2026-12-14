@@ -1,13 +1,8 @@
 """F041: knowledge-space retrieval helpers shared by workflow nodes and assistants.
 
-Adds knowledge-space (``type=3``) support to the flow / assistant retrieval path,
-reusing F029's two-layer ``view_file`` filter (`KnowledgeFileVisibilityService`).
-The filter identity is chosen by the「用户知识库权限校验」toggle:
-
-  - toggle ON  → runtime user (workflow ``self.user_id`` / assistant ``invoke_user_id``)
-  - toggle OFF → config author (``Flow.user_id`` / ``Assistant.user_id``), resolved
-                 within the current (flow) tenant WITHOUT switching the tenant
-                 ContextVar.
+The permission toggle selects whose current view_file rights apply:
+ON uses the runner, OFF uses the creator. A missing identity always denies
+retrieval. Citation access_scope describes source sharing, not authorization.
 
 Lives in the knowledge domain (not ``workflow/common``) so both workflow nodes and
 ``AssistantAgent`` can import it without a cross-module workflow dependency.
@@ -17,6 +12,7 @@ See ``features/v2.6.0/041-knowledge-space-select-flow-assistant/design.md``
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import Any
 
 from langchain_core.documents import Document
@@ -24,7 +20,12 @@ from loguru import logger
 from pydantic import Field
 
 from bisheng.common.dependencies.user_deps import UserPayload
-from bisheng.core.context.tenant import DEFAULT_TENANT_ID
+from bisheng.permission.application.data_scope import DATA_SCOPE_ALL
+from bisheng.permission.application.identity import (
+    get_current_permission_actor,
+    reset_current_permission_actor,
+    set_current_permission_actor,
+)
 from bisheng.tool.domain.langchain.knowledge import KnowledgeRagTool, KnowledgeRetrieverTool
 from bisheng.user.domain.models.user import UserDao
 
@@ -35,6 +36,22 @@ from bisheng.user.domain.models.user import UserDao
 _DEFAULT_RRF_WEIGHTS = [0.5, 0.5]
 
 
+@contextmanager
+def knowledge_permission_scope(access_scope: str):
+    # An API caller's ambient actor must not replace the selected creator.
+    token = set_current_permission_actor(None) if access_scope == "shared" else None
+    try:
+        yield
+    finally:
+        if token is not None:
+            reset_current_permission_actor(token)
+
+
+def has_narrowed_knowledge_actor() -> bool:
+    actor = get_current_permission_actor()
+    return actor is not None and actor.data_scope != DATA_SCOPE_ALL
+
+
 async def abuild_scoped_login_user(user_id: int | None, tenant_id: int | None) -> UserPayload | None:
     """Build a ``UserPayload`` for ``user_id`` scoped to ``tenant_id`` WITHOUT
     switching the current tenant ContextVar.
@@ -42,9 +59,10 @@ async def abuild_scoped_login_user(user_id: int | None, tenant_id: int | None) -
     Unlike ``resolve_operator`` (F030), this NEVER calls ``set_current_tenant_id``:
     the workflow node / assistant is mid-execution in the flow's tenant, and
     switching to the author's active tenant would pollute subsequent
-    tenant-scoped queries in the same node (design gotcha 5.10). The author is
-    resolved within the current (flow) tenant, which is correct because the
-    selected knowledge spaces live in that tenant.
+    tenant-scoped queries in the same node (design gotcha 5.10). The identity
+    keeps its authoritative Home. ``tenant_id`` is the resource execution scope,
+    never an assertion about the author's Home. Retrieval still checks the
+    resource scope and the selected identity's current action permissions.
 
     Returns ``None`` when ``user_id`` is falsy or the user no longer exists — the
     caller treats a ``None`` identity as "no visible files" (empty retrieval).
@@ -52,12 +70,12 @@ async def abuild_scoped_login_user(user_id: int | None, tenant_id: int | None) -
     if not user_id:
         return None
     user = await UserDao.aget_user(user_id)
-    if not user:
+    if not user or getattr(user, "delete", 0):
         return None
     return await UserPayload.init_login_user(
         user_id=user.user_id,
         user_name=user.user_name,
-        tenant_id=tenant_id if tenant_id is not None else DEFAULT_TENANT_ID,
+        require_current_super=True,
     )
 
 
@@ -81,22 +99,18 @@ async def _aretrieve_one_space(
     space,
     query: str,
     identity_user: UserPayload,
-    max_content: int,
+    invoke_user_id: int,
+    access_scope: str,
+    max_content: int | None,
     metadata_filter_fn: Any,
     rrf_weights: list | None,
     rerank: Any,
     sort_by_source_and_index: bool,
     version_repo: Any,
     request: Any,
+    retrieval_multipliers: tuple[int, ...] | None = None,
 ) -> list[Document]:
-    """Retrieve view_file-filtered docs from a single knowledge space.
-
-    Mirrors F029 ``KnowledgeSpaceChatService._retrieve_and_filter`` (index prefilter
-    → 2-attempt retrieval → result-layer post_filter) but AND-combines the caller's
-    metadata filter (AC-08) and honors the node's advanced-retrieval knobs. The
-    filter identity is ``identity_user`` (runtime user when the toggle is ON, config
-    author when OFF).
-    """
+    """Retrieve with current file permissions before and after vector search."""
     from bisheng.knowledge.domain.knowledge_rag import KnowledgeRag
     from bisheng.knowledge.domain.services.knowledge_file_visibility_service import (
         KnowledgeFileVisibilityService,
@@ -104,13 +118,15 @@ async def _aretrieve_one_space(
 
     visibility = KnowledgeFileVisibilityService(request, identity_user)
     visibility.version_repo = version_repo
+    with knowledge_permission_scope(access_scope):
+        index_filter = await visibility.build_index_prefilter(space.id, None)
+    identity_label = identity_user.user_id
 
-    index_filter = await visibility.build_index_prefilter(space.id, None)
     if index_filter.is_empty:
         logger.info(
             "space_flow_retrieval | space_id={} strategy=empty identity_user={} dropped=all",
             space.id,
-            identity_user.user_id,
+            identity_label,
         )
         return []
 
@@ -125,7 +141,7 @@ async def _aretrieve_one_space(
     base_es = _merge_es_clauses(index_filter.es_filter, extra_es_filter)
 
     conf = visibility._config()
-    multipliers = (conf.retrieval_initial_multiplier, conf.retrieval_expansion_multiplier)
+    multipliers = retrieval_multipliers or (conf.retrieval_initial_multiplier, conf.retrieval_expansion_multiplier)
 
     survivors: list[Document] = []
     for attempt_idx, multiplier in enumerate(multipliers, start=1):
@@ -137,7 +153,7 @@ async def _aretrieve_one_space(
         if base_es:
             es_kwargs["filter"] = base_es
 
-        milvus_vector = await KnowledgeRag.init_knowledge_milvus_vectorstore(identity_user.user_id, knowledge=space)
+        milvus_vector = await KnowledgeRag.init_knowledge_milvus_vectorstore(invoke_user_id, knowledge=space)
         es_vector = await KnowledgeRag.init_knowledge_es_vectorstore(knowledge=space)
         retriever_tool = KnowledgeRetrieverTool(
             vector_retriever=milvus_vector.as_retriever(search_kwargs=milvus_kwargs),
@@ -153,14 +169,17 @@ async def _aretrieve_one_space(
         unique_file_ids = {
             int(d.metadata.get("document_id")) for d in docs if d.metadata and d.metadata.get("document_id") is not None
         }
-        permitted = await visibility.post_filter_retrievable_files(space.id, unique_file_ids)
+        with knowledge_permission_scope(access_scope):
+            permitted = await visibility.post_filter_retrievable_files(space.id, unique_file_ids)
+        if access_scope == "shared" and has_narrowed_knowledge_actor():
+            permitted &= await visibility.post_filter_retrievable_files(space.id, unique_file_ids)
         survivors = [d for d in docs if int(d.metadata.get("document_id", -1)) in permitted]
 
         logger.info(
             "space_flow_retrieval | space_id={} strategy={} identity_user={} attempt={} hit={} kept={} dropped={}",
             space.id,
             index_filter.strategy,
-            identity_user.user_id,
+            identity_label,
             attempt_idx,
             len(docs),
             len(survivors),
@@ -176,7 +195,8 @@ async def aretrieve_space_documents(
     space_ids: list[int | str],
     query: str,
     identity_user: UserPayload | None,
-    max_content: int,
+    max_content: int | None,
+    invoke_user_id: int | None = None,
     metadata_filter_fn: Any = None,
     rrf_weights: list | None = None,
     rerank: Any = None,
@@ -184,22 +204,15 @@ async def aretrieve_space_documents(
     version_repo: Any = None,
     request: Any = None,
     access_scope: str = "per_user",
+    retrieval_multipliers: tuple[int, ...] | None = None,
 ) -> list[Document]:
-    """Retrieve view_file-filtered chunks across one or more knowledge spaces.
+    """Retrieve using the selected identity, billing model calls to the runner.
 
-    F041 entry shared by workflow nodes (rag / knowledge_retriever / agent) and
-    ``AssistantAgent``. ``identity_user`` decides the filter identity (runtime user
-    ON / config author OFF). Returns Documents in the same shape as document-KB
-    retrieval, so the caller can reuse the unified citation path (6.3).
-
-    ``access_scope`` (``per_user`` when the permission toggle is ON, ``shared`` when
-    OFF) is stamped onto each doc's metadata so the downstream citation registry
-    (T008) records it — the resolve endpoint then honors the same gate (T009).
-
-    ``identity_user is None`` (e.g. author could not be resolved) → empty result,
-    treated as "no visible files".
+    access_scope is persisted for citation resolution; it never skips file checks.
     """
-    if identity_user is None or not space_ids:
+    if not space_ids:
+        return []
+    if identity_user is None:
         return []
 
     from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
@@ -217,6 +230,8 @@ async def aretrieve_space_documents(
                 space=space,
                 query=query,
                 identity_user=identity_user,
+                invoke_user_id=invoke_user_id if invoke_user_id is not None else identity_user.user_id,
+                access_scope=access_scope,
                 max_content=max_content,
                 metadata_filter_fn=metadata_filter_fn,
                 rrf_weights=rrf_weights,
@@ -224,6 +239,7 @@ async def aretrieve_space_documents(
                 sort_by_source_and_index=sort_by_source_and_index,
                 version_repo=version_repo,
                 request=request,
+                **({"retrieval_multipliers": retrieval_multipliers} if retrieval_multipliers is not None else {}),
             )
         )
     # Stamp the access gate so the citation registry (T008) persists it per source.
@@ -239,8 +255,9 @@ async def _aretrieve_space_with_session(
     space_ids: list[int | str],
     query: str,
     identity_user_id: int | None,
+    invoke_user_id: int,
     tenant_id: int | None,
-    max_content: int,
+    max_content: int | None,
     rrf_weights: list | None,
     rerank: Any,
     access_scope: str = "per_user",
@@ -261,6 +278,7 @@ async def _aretrieve_space_with_session(
             space_ids=space_ids,
             query=query,
             identity_user=identity_user,
+            invoke_user_id=invoke_user_id,
             max_content=max_content,
             rrf_weights=rrf_weights,
             rerank=rerank,
@@ -283,6 +301,7 @@ class SpaceKnowledgeRetrieverTool(KnowledgeRetrieverTool):
 
     space_ids: list = Field(default_factory=list)
     identity_user_id: int | None = None
+    invoke_user_id: int
     space_tenant_id: int | None = None
     access_scope: str = "per_user"
 
@@ -299,6 +318,7 @@ class SpaceKnowledgeRetrieverTool(KnowledgeRetrieverTool):
             space_ids=self.space_ids,
             query=query,
             identity_user_id=self.identity_user_id,
+            invoke_user_id=self.invoke_user_id,
             tenant_id=self.space_tenant_id,
             max_content=self.max_content,
             rrf_weights=self.rrf_weights,
@@ -314,6 +334,7 @@ def build_space_knowledge_tool(
     llm: Any,
     space_ids: list[int | str],
     identity_user_id: int | None,
+    invoke_user_id: int,
     tenant_id: int | None,
     max_content: int = 15000,
     rrf_weights: list | None = None,
@@ -322,13 +343,13 @@ def build_space_knowledge_tool(
 ) -> KnowledgeRagTool:
     """Build an LLM-facing knowledge tool backed by knowledge-space retrieval.
 
-    ``identity_user_id`` and ``access_scope`` are chosen by the caller from the
-    permission toggle: runtime user + ``per_user`` when ON, config author +
-    ``shared`` when OFF.
+    The toggle selects the runner or creator identity; both are checked on every
+    retrieval. invoke_user_id remains the runner for model invocation and billing.
     """
     space_retriever = SpaceKnowledgeRetrieverTool(
         space_ids=list(space_ids),
         identity_user_id=identity_user_id,
+        invoke_user_id=invoke_user_id,
         space_tenant_id=tenant_id,
         max_content=max_content,
         # KnowledgeRetrieverTool.rrf_weights is List[float]; pydantic v2 rejects an

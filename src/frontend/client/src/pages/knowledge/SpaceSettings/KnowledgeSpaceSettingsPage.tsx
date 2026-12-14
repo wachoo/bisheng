@@ -1,4 +1,5 @@
 import { KnowledgeSpaceAccessMode } from "./KnowledgeSpaceAccessMode";
+import { isValidSpaceName, SPACE_NAME_LIMIT, spaceNameLength } from "@bisheng/knowledge";
 import { Outlined } from "bisheng-icons";
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -29,8 +30,10 @@ import { Textarea } from "@bisheng/ui";
 import { useAuthContext, useLocalize } from "~/hooks";
 import useSelectCopy from "~/hooks/useSelectCopy";
 import { useToastContext } from "~/Providers";
-import { getFullWidthLength, truncateByFullWidth } from "~/utils";
+import { truncateByFullWidth } from "~/utils";
 import { showApiError } from "~/api/request";
+import { MODULE_PAGE_DESKTOP_COLUMN, MODULE_PAGE_DESKTOP_FRAME } from "~/components/ModuleHome";
+import settingsLayout from "~/components/ModuleHome/ModuleSettingsLayout.module.css";
 import { resolveSettingsReturnPath } from "../knowledgeUtils";
 import { CreatedPermissionFailureState } from "./CreatedPermissionFailureState";
 import {
@@ -38,7 +41,6 @@ import {
   useKnowledgeSpaceSettingsForm,
 } from "./useKnowledgeSpaceSettingsForm";
 
-const MAX_NAME_LENGTH = 10;
 const MAX_DESCRIPTION_LENGTH = 200;
 
 export function KnowledgeSpaceSettingsPage() {
@@ -59,8 +61,10 @@ export function KnowledgeSpaceSettingsPage() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [activeSubjectType, setActiveSubjectType] = useState<SubjectType>("user");
   const customTagsInputRef = useRef<HTMLInputElement | null>(null);
-  const nameComposingRef = useRef(false);
   const descriptionComposingRef = useRef(false);
+  const nameLength = spaceNameLength(settings.form.name);
+  const validName = isValidSpaceName(settings.form.name, settings.originalName);
+  const nameTooLong = !validName && nameLength > SPACE_NAME_LIMIT;
 
   const isPrivate = settings.form.visibility === VisibilityType.PRIVATE;
   const relationModels = useMemo(
@@ -82,6 +86,7 @@ export function KnowledgeSpaceSettingsPage() {
       subjectType: "user",
       subjectId: Number.isFinite(numericUserId) ? numericUserId : -1,
       subjectName: user.name || user.username || user.email,
+      avatar: user.avatar,
       modelKey: ownerModel?.id ?? "owner",
       modelName: ownerModel?.name ?? localize("com_permission.level_owner"),
       modelLevel: ownerModel?.level ?? 4,
@@ -146,6 +151,7 @@ export function KnowledgeSpaceSettingsPage() {
   };
 
   const handleSubmit = async () => {
+    if (!validName) return;
     if (settings.autoTagFeatureVisible && settings.form.autoTagEnabled) {
       if (settings.form.autoTagMode === "library" && !settings.form.autoTagLibraryId) {
         showToast({
@@ -223,9 +229,9 @@ export function KnowledgeSpaceSettingsPage() {
   };
 
   return (
-    <main className="flex h-full min-h-0 bg-white" data-testid="knowledge-space-settings-page">
-      <div className="flex min-h-0 w-full flex-1 flex-col rounded-xl bg-white px-4 pt-4">
-        <header className="flex h-8 shrink-0 items-center gap-3">
+    <main className={`${MODULE_PAGE_DESKTOP_FRAME} ${settingsLayout.frame} flex h-full min-h-0 bg-white`} data-testid="knowledge-space-settings-page">
+      <div className={`${MODULE_PAGE_DESKTOP_COLUMN} ${settingsLayout.content} flex min-h-0 w-full flex-1 flex-col rounded-xl bg-white px-4 pt-4`}>
+        <header className={`${settingsLayout.header} flex h-8 shrink-0 items-center gap-3`}>
           <button
             type="button"
             aria-label={localize("back")}
@@ -244,11 +250,11 @@ export function KnowledgeSpaceSettingsPage() {
           </h1>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto py-4">
-          <div className="mx-auto w-full max-w-[648px] space-y-6">
+        <div className={`${settingsLayout.body} min-h-0 flex-1 overflow-y-auto py-4`}>
+          <div className={`${settingsLayout.form} mx-auto w-full max-w-[648px] space-y-6`}>
             <section className="space-y-6">
               <SettingsSectionHeader kind="basic" title={localize("com_unified_permission.basic_settings")} />
-              <div className="space-y-4 px-6 max-[768px]:px-0">
+              <div className={`${settingsLayout.fields} space-y-4 px-6 max-[768px]:px-0`}>
                 <div className="space-y-2">
                   <Label className="text-body font-medium text-text-1">
                     <span className="mr-1 text-danger">*</span>
@@ -258,29 +264,17 @@ export function KnowledgeSpaceSettingsPage() {
                     <Input
                       value={settings.form.name}
                       disabled={disabled}
-                      onCompositionStart={() => {
-                        nameComposingRef.current = true;
-                      }}
-                      onCompositionEnd={(event) => {
-                        nameComposingRef.current = false;
-                        settings.updateForm(
-                          "name",
-                          truncateByFullWidth(event.currentTarget.value, MAX_NAME_LENGTH),
-                        );
-                      }}
-                      onChange={(event) =>
-                        settings.updateForm(
-                          "name",
-                          nameComposingRef.current
-                            ? event.target.value
-                            : truncateByFullWidth(event.target.value, MAX_NAME_LENGTH),
-                        )
-                      }
+                      onChange={(event) => settings.updateForm("name", event.target.value)}
+                      status={nameTooLong ? "error" : undefined}
+                      aria-describedby="knowledge-space-name-count"
                       placeholder={localize("com_subscription.enter_knowledge_space_name")}
                       className="h-8 rounded-md bg-white pr-14 placeholder:text-text-3"
                     />
-                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-body-sm text-text-3">
-                      {Math.ceil(getFullWidthLength(settings.form.name))}/{MAX_NAME_LENGTH}
+                    <span
+                      id="knowledge-space-name-count"
+                      className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-body-sm ${nameTooLong ? "text-danger" : "text-text-3"}`}
+                    >
+                      {nameLength}/{SPACE_NAME_LIMIT}
                     </span>
                   </div>
                 </div>
@@ -321,7 +315,7 @@ export function KnowledgeSpaceSettingsPage() {
                   kind="advanced"
                   title={localize("com_unified_permission.advanced_settings")}
                 />
-                <div className="space-y-4 px-6 max-[768px]:px-0">
+                <div className={`${settingsLayout.fields} space-y-4 px-6 max-[768px]:px-0`}>
                   <SettingsSwitchRow
                     label={localize("com_knowledge.auto_tag_generation")}
                     checked={settings.form.autoTagEnabled}
@@ -412,7 +406,7 @@ export function KnowledgeSpaceSettingsPage() {
                   kind="permission"
                   title={localize("com_unified_permission.access_and_share")}
                 />
-                <div className="space-y-4 px-6 max-[768px]:px-0">
+                <div className={`${settingsLayout.fields} space-y-4 px-6 max-[768px]:px-0`}>
                   <KnowledgeSpaceAccessMode
                     visibility={settings.form.visibility}
                     mode={settings.mode}
@@ -456,7 +450,7 @@ export function KnowledgeSpaceSettingsPage() {
           onCancel={cancel}
           onSubmit={() => void handleSubmit()}
           submitting={settings.submitting}
-          disabled={!settings.form.name.trim() || (!settings.canEdit && !settings.canManagePermissions)}
+          disabled={!validName || (!settings.canEdit && !settings.canManagePermissions)}
         />
       </div>
 

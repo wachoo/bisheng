@@ -2,7 +2,6 @@
 import { AssetContextFields, type AssetContextHandle } from "@/pages/CompanyBoards/AssetContextFields";
 import { Button, Input, Textarea } from '@bisheng/ui';
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
-import { Outlined } from "bisheng-icons";
 
 import { Accordion } from "@/components/bs-ui/accordion";
 
@@ -23,6 +22,7 @@ import type { AssistantRuntimeDriver } from '@/types/assistant';
 import { forwardRef,useContext,useEffect,useImperativeHandle,useMemo,useRef,useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { applyNewWorkflowMemorySwitch } from "@/util/workflowMemory";
 import { assistantRoleExample } from "./assistant/editAssistant/roleExample";
 import { instantiateAssistantTemplate, type AssistantTemplateDraft } from './assistantTemplate';
 
@@ -220,6 +220,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps>(
                             )
                         }
                     })
+                    applyNewWorkflowMemorySwitch(template.data.nodes);
                     const id = await assetContext.current.persist("flow", async () => (await createWorkflowApi(formData.name, formData.desc, formData.url, template)).id);
                     if (id && request === generation.current) navigate('/flow/' + id);
                 }
@@ -317,8 +318,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps>(
                                 {t('cancel')}
                             </Button>
                         </DialogClose>
-                        <Button disabled={busy || invalidDetails} type="submit" onClick={handleSubmit}>
-                            {busy && <Outlined.Loading className="animate-spin mr-2" />}
+                        <Button disabled={busy || invalidDetails} type="submit" onClick={handleSubmit} loading={busy}>
                             {t(isEditMode ? 'save' : 'create')}
                         </Button>
                     </DialogFooter>

@@ -1,20 +1,13 @@
-// F019-admin-tenant-scope — axios wrappers for the admin management-view
-// switch. Only global super admins may invoke these endpoints; Child
-// Admins and ordinary users receive HTTP 403 + body.status_code 19701.
-//
-// This file intentionally carries NO UI (per spec §9 Out of Scope):
-// F020 owns the `<AdminScopeSelector>` component and the
-// `useAdminScope` hook that wraps these calls. Keep this surface thin so
-// F020 can evolve the UI without touching the backend contract.
+// Existing management-view HTTP contract. Only global super admins may
+// change the selection; authenticated users can read their confirmed scope.
 
-import axios from "@/controllers/request"
-import { announceManagementScope } from "@/controllers/managementScope"
+import axios, { bootstrapManagementRequestScope } from "@/controllers/request"
+import { announceManagementScope, beginManagementScopeSwitch, acceptManagementScope, managementRequestScope } from "@/controllers/managementScope"
 
 export interface AdminScopeResponse {
   // A server response always names one concrete tenant; null is loading-only.
   scope_tenant_id: number | null
-  // ISO-8601 UTC string indicating when the Redis key will naturally
-  // expire if not refreshed. `null` when no scope is set.
+  // Kept for wire compatibility; request-local selections do not expire server-side.
   expires_at: string | null
 }
 
@@ -29,18 +22,37 @@ export interface AdminScopeResponse {
  * @throws Response body `status_code` === 19702 when `tenantId` does not
  *   match any tenant row (HTTP 400).
  */
+let switchInProgress: ReturnType<typeof beginManagementScopeSwitch> | null = null;
+
 export async function setTenantScope(
   tenantId: number,
 ): Promise<AdminScopeResponse> {
-  const result: AdminScopeResponse = await axios.post("/api/v1/admin/tenant-scope", { tenant_id: tenantId })
-  if (result.scope_tenant_id && Number.isSafeInteger(result.scope_tenant_id)) announceManagementScope(result.scope_tenant_id)
-  return result
+  if (switchInProgress?.isCurrent()) throw Object.assign(new Error('management_scope_unavailable'), {status_code: 19705});
+  const previous = managementRequestScope();
+  const finishSwitch = beginManagementScopeSwitch();
+  switchInProgress = finishSwitch;
+  try {
+    const confirmed: AdminScopeResponse = await axios.post("/api/v1/admin/tenant-scope", { tenant_id: tenantId }, {
+      headers: previous === null ? {} : { 'X-Management-Tenant': String(previous) },
+    });
+    if (!finishSwitch.isCurrent() || confirmed.scope_tenant_id !== tenantId)
+      throw Object.assign(new Error('management_scope_changed'), {status_code: 19704});
+    announceManagementScope(tenantId);
+    return confirmed;
+  } catch (error) {
+    if (finishSwitch.isCurrent()) acceptManagementScope(previous);
+    throw error;
+  } finally {
+    finishSwitch();
+    if (switchInProgress === finishSwitch) switchInProgress = null;
+  }
 }
 
 /**
- * Read the caller's current management-view scope. Returns
- * `{scope_tenant_id: null, expires_at: null}` if no scope is active.
+ * Read the confirmed request scope. A paused session uses a strict server GET;
+ * an unavailable or expired selection rejects instead of creating a default.
  */
 export async function getTenantScope(): Promise<AdminScopeResponse> {
-  return await axios.get("/api/v1/admin/tenant-scope")
+  const proof = await bootstrapManagementRequestScope();
+  return { ...proof, expires_at: null }
 }

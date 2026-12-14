@@ -1639,6 +1639,19 @@ class LLMService:
             slots=slots,
         )
 
+    @staticmethod
+    def _offline_workbench_candidate(reference, error) -> bool:
+        # An optional picker entry may be offline. Never relax default or execution slots.
+        target = str(reference.target.target_id)
+        details = error.kwargs.get("reference_errors") or []
+        return (
+            reference.slot_key == f"models.{target}.id"
+            and error.kwargs.get("reason") == "model_default_models_unavailable"
+            and len(details) == 1
+            and details[0].get("state") == "offline"
+            and str(details[0].get("target_id")) == target
+        )
+
     @classmethod
     async def aget_available_default(cls, key, model_cls, *, login_user=None, session=None):
         """Admit each configured reference independently for a candidate display."""
@@ -1656,6 +1669,8 @@ class LLMService:
             try:
                 await runtime.arequire_default_slot(key, reference.slot_key, login_user=login_user, session=session)
             except ResourceReferenceInvalidError as error:
+                if key == "linsight_llm" and cls._offline_workbench_candidate(reference, error):
+                    continue
                 if key == "assistant_llm" and error.kwargs.get("reason") == "model_default_models_unavailable":
                     logger.warning("Ignoring unavailable assistant candidate model {}", reference.target.target_id)
                     continue
@@ -1691,6 +1706,8 @@ class LLMService:
             try:
                 runtime.require_default_slot("linsight_llm", reference.slot_key)
             except ResourceReferenceInvalidError as error:
+                if cls._offline_workbench_candidate(reference, error):
+                    continue
                 if (
                     reference.slot_key == "chat_title_llm.id"
                     and error.kwargs.get("reason") == "model_default_models_unavailable"

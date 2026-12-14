@@ -99,17 +99,20 @@ fi
 
 compose() { docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
 
+# CentOS 7 自带 git 1.8.3，没有 `git -C`（1.8.5 才加入），统一用子 shell 进入部署目录
+app_git() { ( cd "$APP_DIR" && git "$@" ); }
+
 # ─── 1. 同步代码 ─────────────────────────────────────────────────────────────
 if [[ "$SKIP_GIT_SYNC" != "1" ]]; then
   [[ -d "$APP_DIR/.git" ]] || die "$APP_DIR 不是 git 仓库（或用 SKIP_GIT_SYNC=1 跳过同步）"
   info "同步代码：${DEPLOY_REMOTE}/${DEPLOY_BRANCH}（部署目录本地改动会被丢弃）"
-  git -C "$APP_DIR" fetch --prune "$DEPLOY_REMOTE" \
+  app_git fetch --prune "$DEPLOY_REMOTE" \
     "+refs/heads/${DEPLOY_BRANCH}:refs/remotes/${DEPLOY_REMOTE}/${DEPLOY_BRANCH}"
-  git -C "$APP_DIR" checkout -f -B "$DEPLOY_BRANCH" "${DEPLOY_REMOTE}/${DEPLOY_BRANCH}"
+  app_git checkout -f -B "$DEPLOY_BRANCH" "${DEPLOY_REMOTE}/${DEPLOY_BRANCH}"
 else
   warn "SKIP_GIT_SYNC=1：使用 $APP_DIR 当前代码"
 fi
-COMMIT="$(git -C "$APP_DIR" rev-parse --short HEAD)"
+COMMIT="$(app_git rev-parse --short HEAD)"
 info "部署 commit：${COMMIT}"
 
 # ─── 2. 构建镜像 ─────────────────────────────────────────────────────────────

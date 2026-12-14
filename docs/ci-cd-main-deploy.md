@@ -139,6 +139,7 @@ sudo usermod -aG docker gitlab-runner && sudo systemctl restart gitlab-runner
 ## 注意
 
 - **镜像只留在本机**：脚本不 push 镜像仓库，runner 与 compose 必须在同一台机器。需要多机分发时再加 registry push / pull。
+- **git 版本**：脚本兼容 CentOS 7 自带的 git 1.8.3（用子 shell 进入部署目录，不用 `git -C`）；低于 1.8 请先升级。
 - **构建上下文**：`src/frontend` 没有 `.dockerignore`，`node_modules`、`build/` 也会进入构建上下文，前端镜像首次构建较慢。
 - **首次构建依赖外网**：`dataelement/bisheng-backend:base.v10`、`node:20-alpine`、`nginx` 需要能拉到。
 - **磁盘**：每次发布新增两个镜像，定期 `docker image prune -a`（保留最近几个版本更稳妥）。

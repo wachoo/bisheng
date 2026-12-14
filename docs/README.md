@@ -17,6 +17,8 @@
 
 装机相关的两篇:平台本体见 [`architecture/08-deployment.md`](architecture/08-deployment.md);**应用工场**(托管应用运行时层,v3.0 新增、默认不装)见 [`architecture/14-app-factory-deployment.md`](architecture/14-app-factory-deployment.md)——含 `app_runtime` / `open_platform` 配置项详解、两种部署形态、⚠️ 升级顺序与排障对照表。
 
+main 分支合入后自动构建与发布(脚本 + GitLab CI/CD + runner 准备):见 [`ci-cd-main-deploy.md`](ci-cd-main-deploy.md)。
+
 ## 功能文档(SDD 产出)
 
 [`../features/`](../features/) — 按 `v{X.Y.Z}/{NNN}-{name}/` 组织,每个功能含 `spec.md` / `design.md` / `tasks.md`(及按需 `testcases.md`,如 F025)。模板见 [`../features/_templates/`](../features/_templates/)。

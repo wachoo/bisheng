@@ -255,6 +255,7 @@ class ChatManager:
         workflow_execution_port: WorkflowExecutionPort | None = None,
         memory_register: Callable[[str], Any] | None = None,
         conversation_persistence: ConversationPersistencePort | None = None,
+        board_delivery_sink: Callable | None = None,
     ):
         """``memory_register`` (F132) is passed only by logged-in endpoints; the
         client calls it whenever its chat_id is set or switched. Guest-link and
@@ -273,6 +274,7 @@ class ChatManager:
                 websocket,
                 graph_data=graph_data,
                 board_sink=board_sink,
+                board_delivery_sink=board_delivery_sink,
                 session_subject=session_subject,
                 conversation_persistence=conversation_persistence,
                 execution_snapshot=execution_snapshot,

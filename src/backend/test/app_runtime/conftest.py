@@ -937,7 +937,10 @@ async def build_list_env(tmp_path, monkeypatch):
         seeded_ids.setdefault(5, []).append(str(row.id))
         return row
 
-    def seed_app(*, name="hosted", state="online", owner_user_id=OWNER_USER_ID, tenant_id=ROOT_TENANT_ID, slug=None):
+    def seed_app(
+        *, name="hosted", state="online", owner_user_id=OWNER_USER_ID, tenant_id=ROOT_TENANT_ID,
+        slug=None, app_kind="hosted"
+    ):
         _seed_user(owner_user_id, f"user-{owner_user_id}")
         moment = _next_times()
         row = App(
@@ -947,6 +950,7 @@ async def build_list_env(tmp_path, monkeypatch):
             owner_user_id=owner_user_id,
             tenant_id=tenant_id,
             state=state,
+            app_kind=app_kind,
             create_time=moment,
             update_time=moment,
         )
@@ -954,7 +958,7 @@ async def build_list_env(tmp_path, monkeypatch):
             session.add(row)
             session.commit()
             session.refresh(row)
-        seeded_ids.setdefault(35, []).append(str(row.id))
+        seeded_ids.setdefault(40 if app_kind == "remote_dify" else 35, []).append(str(row.id))
         return row
 
     def seed_tag_link(*, tag_name: str, resource_id: str, resource_type: int, tenant_id=ROOT_TENANT_ID) -> int:

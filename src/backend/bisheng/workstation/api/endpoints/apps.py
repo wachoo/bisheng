@@ -21,6 +21,7 @@ from bisheng.workstation.domain.services.workstation_service import WorkStationS
 from ..dependencies import LoginUserDep
 
 router = APIRouter()
+workbench_apps_router = APIRouter(prefix="/workbench/apps", tags=["WorkStation"])
 
 
 @router.get("/app/recommended")
@@ -91,6 +92,7 @@ def delete_frequently_used_chat(
     return resp_200(message="Delete successful")
 
 
+@workbench_apps_router.get("/uncategorized")
 @router.get("/app/uncategorized")
 async def get_uncategorized_chat(
     login_user=LoginUserDep,
@@ -115,6 +117,7 @@ async def get_uncategorized_chat(
     return resp_200(data=data)
 
 
+@workbench_apps_router.get("/used")
 @router.get("/app/used")
 async def get_used_apps(login_user=LoginUserDep, page: int = 1, limit: int = 20):
     """List the apps the user has recently used (pinned-first, then by last-used).
@@ -144,16 +147,22 @@ async def get_used_apps(login_user=LoginUserDep, page: int = 1, limit: int = 20)
     pinned_flow_ids = {link.type_detail for link in pinned_links}
 
     with strict_tenant_filter():
-        apps, _ = await FlowDao.aget_all_apps(id_list=flow_ids, status=FlowStatus.ONLINE.value, page=0, limit=0)
+        apps, _ = await FlowDao.aget_all_apps(
+            id_list=flow_ids,
+            status=FlowStatus.ONLINE.value,
+            page=0,
+            limit=0,
+            remote_app_tenant_id=login_user.tenant_id,
+        )
     # No type exclusion here: now that hosted-app usage is tracked, a hosted app is
     # a legitimate "recently used" entry; the recorded candidate set above is what
     # bounds the list. ``filter_apps_by_action`` still drops anything the user may
     # no longer see (action="visible" routes flow_type=35 to the F048 app adapter).
-    apps = await WorkFlowService.filter_apps_by_action(
-        login_user,
-        apps,
-        "visible",
-    )
+    remote, regular = [], []
+    for app in apps:
+        (remote if app["flow_type"] == FlowType.REMOTE_DIFY.value else regular).append(app)
+    apps = await WorkFlowService.filter_apps_by_action(login_user, regular, "visible")
+    apps.extend(await WorkFlowService.filter_apps_by_action(login_user, remote, "use"))
 
     def sort_key(app):
         app_id = app["id"]
@@ -209,6 +218,9 @@ async def record_used_app(
     """
     flow_id = data.flow_id
     if not await check_business_action(login_user, resource_type="app", resource_id=flow_id, action="visible"):
+        return UnAuthorizedError.return_resp()
+    apps, _ = await FlowDao.aget_all_apps(id_list=[flow_id], flow_type=FlowType.HOSTED_APP.value)
+    if not apps:
         return UnAuthorizedError.return_resp()
     UserLinkDao.touch_user_link(user_id=login_user.user_id, type=USED_APP_RECENT_TYPE, type_detail=flow_id)
     return resp_200(message="Recorded")

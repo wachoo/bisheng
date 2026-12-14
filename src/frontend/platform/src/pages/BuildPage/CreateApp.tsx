@@ -26,38 +26,44 @@ import { applyNewWorkflowMemorySwitch } from "@/util/workflowMemory";
 import { assistantRoleExample } from "./assistant/editAssistant/roleExample";
 import { instantiateAssistantTemplate, type AssistantTemplateDraft } from './assistantTemplate';
 
-type ModalProps = {};
+type BuildAppType = Exclude<AppType, AppType.ALL>;
+type AppDetails = { name: string; description: string; logo?: string; viewUrl?: string };
+interface ModalProps {
+    onSave?: (details: AppDetails, id: string, type: BuildAppType) => void | Promise<void>;
+}
 type ModalRef = {
-    open: (type: AppType, tempId?: number, driver?: AssistantRuntimeDriver) => void;
-    edit: (type: string, appId: string) => void;
+    open: (type: AppType.FLOW | AppType.ASSISTANT, tempId?: number, driver?: AssistantRuntimeDriver) => void;
+    edit: (type: BuildAppType, asset: { id: string; name: string; description?: string; logo?: string; viewUrl?: string; status?: number }) => void;
 };
 
-const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
-    ({ onSave, loca }, ref) => {
+const CreateApp = forwardRef<ModalRef, ModalProps>(
+    ({ onSave }, ref) => {
         const [open, setOpen] = useState(false);
-        const [formData, setFormData] = useState({
+        const [formData, setFormData] = useState<{ url: string; name: string; desc: string; viewUrl?: string }>({
             url: '',
             name: '',
             desc: '',
         });
-        const [appType, setType] = useState<AppType>(AppType.ASSISTANT); // assistant or workflow
+        const [appType, setType] = useState<BuildAppType>(AppType.ASSISTANT);
         const [isEditMode, setIsEditMode] = useState(false); // edit mode
+        const [detailsReadOnly, setDetailsReadOnly] = useState(false);
         const [runtimeDriver, setRuntimeDriver] = useState<AssistantRuntimeDriver>('legacy');
         const [loading, setLoading] = useState(false);
         const [templateLoading, setTemplateLoading] = useState(false);
+        const [avatarUploading, setAvatarUploading] = useState(false);
         const generation = useRef(0);
         const assistantDraft = useRef<AssistantTemplateDraft>({});
         const assetContext = useRef<AssetContextHandle>(null);
+        const initialEditForm = useRef(formData);
         const submitting = useRef(false);
         const { t } = useTranslation('flow');
         const { appConfig } = useContext(locationContext);
         const securityRef = useRef<any>(null);
 
         const [appId, setAppId] = useState<string>('');
-        const [errors, setErrors] = useState<any>({});
 
         useImperativeHandle(ref, () => ({
-            open(type: AppType, tempId?: number, driver: AssistantRuntimeDriver = 'legacy') {
+            open(type: AppType.FLOW | AppType.ASSISTANT, tempId?: number, driver: AssistantRuntimeDriver = 'legacy') {
                 setRuntimeDriver(driver);
                 ++generation.current;
                 assistantDraft.current = {};
@@ -65,8 +71,10 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
                 setLoading(false);
                 tempDataRef.current = null;
                 setTemplateLoading(false);
+                setAvatarUploading(false);
                 setType(type);
                 setIsEditMode(false);
+                setDetailsReadOnly(false);
                 setFormData({
                     url: '',
                     name: '',
@@ -75,20 +83,25 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
                 if (tempId) {
                     void handleSelectTemplate(type, tempId);
                 }
-                setErrors({});
                 setOpen(true);
                 setAppId('');
             },
-            edit(type: AppType, flow: any) {
+            edit(type, asset) {
                 ++generation.current;
                 assistantDraft.current = {};
+                submitting.current = false;
+                setLoading(false);
+                setTemplateLoading(false);
+                setAvatarUploading(false);
                 setType(type);
                 setIsEditMode(true);
-                fetchDetails(type, flow);
-                setErrors({});
+                setDetailsReadOnly(type !== AppType.HOSTED_APP && asset.status === 2);
+                const details = { url: asset.logo ?? '', viewUrl: asset.viewUrl, name: asset.name, desc: asset.description ?? '' };
+                initialEditForm.current = details;
+                setFormData(details);
                 setOpen(true);
                 tempDataRef.current = null;
-                setAppId(flow.id);
+                setAppId(asset.id);
             },
         }));
 
@@ -126,74 +139,44 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
             }
         }
 
-        const fetchDetails = async (type: AppType, flow: any) => {
-            setFormData({
-                url: flow.logo,
-                name: flow.name,
-                desc: flow.description,
-            });
-        };
-
-        const validateField = (name: string, value: string) => {
-            switch (name) {
-                case 'name':
-                    if (value.length > 50) return AppType.ASSISTANT === appType ? t('maxNameLengthAssistant') : t('maxNameLengthWorkflow');
-                    return '';
-                default:
-                    return '';
-            }
-        };
-
-        // Handle field change
         const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
             const { name, value } = e.target;
-            const error = validateField(name, value);
             setFormData(prev => ({ ...prev, [name]: value }));
-            setErrors(prev => ({ ...prev, [name]: error }));
-        };
-
-        // Validate entire form
-        const validateForm = () => {
-            const formErrors: any = {};
-            let isValid = true;
-
-            Object.keys(formData).forEach(key => {
-                const error = validateField(key, formData[key]);
-                if (error) {
-                    formErrors[key] = error;
-                    isValid = false;
-                }
-            });
-
-            setErrors(formErrors);
-            return isValid;
         };
 
         // Handle form submission
-        const navigate = useNavigate()
+        const navigate = useNavigate();
+        const nameLimit = appType === AppType.HOSTED_APP ? 128 : 50;
+        const initial = initialEditForm.current;
+        const logoChanged = formData.url !== initial.url;
+        const detailsChanged = !detailsReadOnly && (
+            formData.name !== initial.name || formData.desc !== initial.desc || logoChanged
+        );
+        const invalidDetails = (!isEditMode || detailsChanged) && (
+            !formData.name.trim() || formData.name.length > nameLimit || formData.desc.length > 1000
+        );
+        const busy = loading || templateLoading || avatarUploading;
         const handleSubmit = async (e: React.FormEvent) => {
-            if (templateLoading || submitting.current) return;
-        if ((String((formData.name) ?? '').length > 50) || (String((formData.desc) ?? '').length > 1000)) return;
-
             e.preventDefault();
-            const isValid = validateForm();
-            if (!isValid) return;
+            if (busy || submitting.current || invalidDetails) return;
 
             setLoading(true);
             submitting.current = true;
             const request = generation.current;
             try {
             if (isEditMode) {
-                await assetContext.current.persist(appType === AppType.ASSISTANT ? "assistant" : "flow", async () => {
-                    await onSave({
-                    name: formData.name,
-                    description: formData.desc,
-                    logo: formData.url,
-                    viewUrl: formData.viewUrl,
-                    });
+                await assetContext.current.persist(appType, async () => {
+                    if (detailsChanged) {
+                        await onSave?.({
+                            name: formData.name,
+                            description: formData.desc,
+                            ...(logoChanged && { logo: formData.url, viewUrl: formData.viewUrl }),
+                        }, appId, appType);
+                        if (request === generation.current) initialEditForm.current = formData;
+                    }
                     return appId;
                 });
-                setOpen(false);
+                if (request === generation.current) setOpen(false);
                 return;
             }
 
@@ -273,51 +256,59 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
             }
         };
 
-        const uploadAvator = (file: File) => {
-            uploadFileWithProgress(file, (progress) => { }, 'icon').then(res => {
-                setFormData(prev => ({ ...prev, url: res.relative_path, viewUrl: res.file_path }));
-            });
+        const uploadAvator = async (file: File) => {
+            const request = generation.current;
+            setAvatarUploading(true);
+            try {
+                const res = await uploadFileWithProgress(file, () => {}, 'icon');
+                if (request === generation.current && res?.relative_path) {
+                    setFormData(prev => ({ ...prev, url: res.relative_path, viewUrl: res.file_path }));
+                }
+            } finally {
+                if (request === generation.current) setAvatarUploading(false);
+            }
         };
 
         const previewAvatar = useMemo(() =>
             formData.url ? __APP_ENV__.BASE_URL + (formData.viewUrl || formData.url) : '',
             [formData.url, formData.viewUrl]);
+        const avatarLabel = t(isEditMode ? 'appAvatar' : appType === AppType.ASSISTANT ? 'assistantAvatar' : 'workflowAvatar');
 
         return (
             <Dialog open={open} onOpenChange={(value) => { if (!value) ++generation.current; setOpen(value); }}>
                 <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto bg-background-login">
                     <DialogHeader>
-                        <DialogTitle>{isEditMode ? t('edit') : t('create')}{appType === AppType.ASSISTANT ? t(!isEditMode && runtimeDriver === 'workstation' ? 'assistantV2' : 'assistant') : t('workflow')}</DialogTitle>
+                        <DialogTitle>{isEditMode ? t('editAppDetails') : t('create') + t(appType === AppType.FLOW ? 'workflow' : runtimeDriver === 'workstation' ? 'assistantV2' : 'assistant')}</DialogTitle>
                     </DialogHeader>
                     <div className="flex flex-col mt-2">
+                        {detailsReadOnly && <p className="mb-4 text-sm text-muted-foreground">{t('onlineAppDetailsReadOnly')}</p>}
                         <div className="mb-6">
-                            <label htmlFor="name" className="bisheng-label">
-                                {appType === AppType.ASSISTANT ? t('assistantAvatar') : t('workflowAvatar')}
-                            </label>
-                            <Avator value={previewAvatar} className="mt-3" onChange={uploadAvator}>
+                            <p className="bisheng-label">{avatarLabel}</p>
+                            <Avator value={previewAvatar} label={avatarLabel} className="mt-3" onChange={uploadAvator} disabled={detailsReadOnly || busy}>
                                 <AppAvator id={6} flowType={AppTypeToNum[appType]} className="size-8"></AppAvator>
                             </Avator>
                         </div>
                         <div className="mb-6">
                             <label htmlFor="name" className="bisheng-label">
-                                {appType === AppType.ASSISTANT ? t('build_assistantName') : t('name')}
+                                {t(isEditMode ? 'appName' : appType === AppType.ASSISTANT ? 'build_assistantName' : 'name')}
                                 <span className="bisheng-tip">*</span>
                             </label>
-                            <Input id="name" name="name" maxLength={50} showCount placeholder={appType === AppType.ASSISTANT ? t('giveAssistantAName') : t('giveWorkflowAName')} value={formData.name} onChange={handleChange} className={"mt-3"} />
-                            {errors.name && <p className="bisheng-tip mt-1">{errors.name}</p>}
+                            <Input id="name" name="name" maxLength={nameLimit} showCount placeholder={isEditMode ? undefined : t(appType === AppType.ASSISTANT ? 'giveAssistantAName' : 'giveWorkflowAName')} value={formData.name} onChange={handleChange} readOnly={detailsReadOnly || loading} className={"mt-3"} />
+                            {invalidDetails && formData.name.length > nameLimit && appType !== AppType.HOSTED_APP && (
+                                <p className="bisheng-tip mt-1">{t(appType === AppType.ASSISTANT ? 'maxNameLengthAssistant' : 'maxNameLengthWorkflow')}</p>
+                            )}
                         </div>
                         <div className="mb-6">
                             <label htmlFor="desc" className="bisheng-label">
-                                {appType === AppType.ASSISTANT ? t('build_roleAndTasks') : t('description')}
+                                {t(!isEditMode && appType === AppType.ASSISTANT ? 'build_roleAndTasks' : 'description')}
                             </label>
-                            <Textarea id="desc" name="desc" placeholder={appType === AppType.ASSISTANT ? assistantRoleExample() : t('enterWorkflowDescription')} maxLength={1000} value={formData.desc} onChange={handleChange} textareaClassName={"mt-3 min-h-32 pt-3"} showCount />
-                            {errors.desc && <p className="bisheng-tip mt-1">{errors.desc}</p>}
+                            <Textarea id="desc" name="desc" placeholder={isEditMode ? undefined : appType === AppType.ASSISTANT ? assistantRoleExample() : t('enterWorkflowDescription')} maxLength={1000} value={formData.desc} onChange={handleChange} readOnly={detailsReadOnly || loading} textareaClassName={"mt-3 min-h-32 pt-3"} showCount />
                         </div>
+                        <AssetContextFields ref={assetContext} assetKey={isEditMode ? appType + ":" + appId : undefined} />
                     </div>
-                    <AssetContextFields ref={assetContext} assetKey={isEditMode ? (appType === AppType.ASSISTANT ? "assistant:" : "flow:") + appId : undefined} />
                     {/* Workflow Security Review */}
                     <div className={isEditMode ? '' : 'hidden'}>
-                        {appConfig.isPro && <Accordion type="multiple" className="w-full">
+                        {appConfig.isPro && appType === AppType.FLOW && <Accordion type="multiple" className="w-full">
                             <AssistantSetting ref={securityRef} id={appId} type={5} />
                         </Accordion>}
                     </div>
@@ -327,8 +318,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
                                 {t('cancel')}
                             </Button>
                         </DialogClose>
-                        <Button disabled={((String((formData.name) ?? '').length > 50) || (String((formData.desc) ?? '').length > 1000)) || (!formData.name || loading || templateLoading)} type="submit" onClick={handleSubmit} loading={(loading || templateLoading)}>
-
+                        <Button disabled={busy || invalidDetails} type="submit" onClick={handleSubmit} loading={busy}>
                             {t(isEditMode ? 'save' : 'create')}
                         </Button>
                     </DialogFooter>

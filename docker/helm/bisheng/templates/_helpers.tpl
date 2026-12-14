@@ -144,6 +144,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "bisheng.backendEnv" -}}
 - {name: config, value: /run/generated/config.yaml}
 - {name: TZ, value: {{ .Values.timezone | quote }}}
+- {name: BS_REMOTE_DIFY_ORIGINS, value: {{ .Values.remoteDifyOrigins | default "" | quote }}}
 - {name: BS_SECRET_KEYS_FILE, value: {{ include "bisheng.keyringFile" . }}}
 {{- with .Values.config.extraEnv }}
 {{ toYaml . }}

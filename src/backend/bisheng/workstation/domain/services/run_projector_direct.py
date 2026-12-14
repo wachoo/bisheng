@@ -113,6 +113,9 @@ class DirectRunProjector:
         object_store: Callable[[], Awaitable[Any]] | None = None,
         on_parked: Callable[[dict], Awaitable[None]] | None = None,
         clock_ms: Callable[[], int] = _now_ms,
+        subject: Any = None,
+        conversation: Any = None,
+        question_message_id: int | None = None,
     ):
         self.run_id = run_id
         self.conversation_id = conversation_id
@@ -127,6 +130,9 @@ class DirectRunProjector:
         self._object_store = object_store
         self._on_parked = on_parked
         self._clock_ms = clock_ms
+        self._subject = subject
+        self._conversation = conversation
+        self._question_message_id = question_message_id
 
         self.events: list[dict[str, Any]] = []
         self.final_msg = ""
@@ -555,5 +561,61 @@ class DirectRunProjector:
             len(citation_items),
             error is not None,
         )
+        await self._record_board_turn(saved, error=error, stopped=stopped)
         if self._on_persisted is not None:
             await self._on_persisted(saved)
+
+    async def _record_board_turn(self, saved: ChatMessage, *, error: dict[str, Any] | None, stopped: bool) -> None:
+        """Project this saved turn into the workbench department metrics.
+
+        Same rules as the legacy daily stream: only a natural person's own saved
+        session is counted; a code-interpreter answer also records the files it
+        published. Best-effort — the answer row is already saved.
+        """
+        from bisheng.chat_session.domain.session_subject import SessionSubject
+        from bisheng.company_board.domain.services.workbench_observation import (
+            daily_receipt,
+            owns_personal_workbench,
+        )
+
+        subject, conversation = self._subject, self._conversation
+        if (
+            not isinstance(subject, SessionSubject)
+            or conversation is None
+            or not hasattr(conversation, "is_delete")
+            or not hasattr(conversation, "api_subject_type")
+            or not owns_personal_workbench(subject, conversation)
+        ):
+            return
+        status = "cancelled" if stopped else ("failed" if error is not None or self._content_safety else "success")
+        turn = direct_run_turn.current(self.run_id)
+        clock = getattr(turn, "observation", None)
+        db_content = {"msg": self.final_msg, "events": self.events}
+        try:
+            await daily_receipt(subject, conversation, saved.id, self._question_message_id, status, clock)
+            if not any(event.get("tool_name") == chat_service.CODE_INTERPRETER_TOOL_KEY for event in self.events):
+                return
+            from bisheng.common.services.config_service import settings
+            from bisheng.company_board.domain.services.deliveries import record_session_deliveries
+            from bisheng.workstation.domain.services.workbench_deliveries import daily_chat_deliveries
+
+            storage = settings.get_minio_conf()
+            files = daily_chat_deliveries(
+                db_content, tmp_bucket=storage.tmp_bucket, storage_hosts=(storage.sharepoint, storage.endpoint)
+            )
+            if files:
+                await record_session_deliveries(
+                    source="workbench",
+                    tenant_id=subject.tenant_id,
+                    user_id=saved.user_id,
+                    asset_id="workbench",
+                    run_id=str(saved.id),
+                    message_id=saved.id,
+                    files=files,
+                )
+        except Exception:
+            logger.exception(
+                "direct run answer run_id={} chat_id={}: could not record board turn",
+                self.run_id,
+                self.conversation_id,
+            )

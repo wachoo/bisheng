@@ -407,16 +407,10 @@ const Header = ({ flow, nodes, onTabChange, preFlow, onPreFlowChange, onImportFl
             </div>
             <ChatTest ref={testRef} />
             {/* 修改应用弹窗 flow&assistant */}
-            <CreateApp ref={updateAppModalRef} loca={loca} onSave={(base) => {
-                return onlineWorkflow({
-                    ...f,
-                    ...base,
-                    logo: base.viewUrl ? base.logo : '' // When there is no change, the value is empty
-                }).then(res => {
-                    f.name = base.name
-                    f.description = base.description
-                    f.logo = base.logo
-                    setFlow({ ...f, ...base })
+            <CreateApp ref={updateAppModalRef} onSave={(base) => {
+                return onlineWorkflow({ id: f.id, ...base }).then(() => {
+                    Object.assign(f, base)
+                    setFlow({ ...f })
                 })
             }} />
             {/* 上线不可修改提示 */}

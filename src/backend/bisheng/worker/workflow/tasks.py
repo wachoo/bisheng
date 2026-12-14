@@ -3,6 +3,7 @@ import time
 from loguru import logger
 
 from bisheng.api.services.workflow import WorkFlowService
+from bisheng.common.board_observation import observe_workflow_deliveries
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum, BaseTelemetryTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode.base import BaseErrorCode, encode_workflow_error
@@ -151,7 +152,8 @@ def _execute_workflow(
                 memory_enabled=memory_enabled,
             )
             redis_callback.workflow = workflow
-            _status, _reason = workflow.run()
+            with observe_workflow_deliveries(getattr(redis_callback, "delivery_receipts", None)):
+                _status, _reason = workflow.run()
         _judge_workflow_status(redis_callback, workflow)
     except IgnoreException as e:
         logger.warning(f"execute_workflow ignore error: {e}")
@@ -258,7 +260,8 @@ def _continue_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: 
             raise IgnoreException("workflow continue not found user input")
         redis_callback.set_workflow_status(WorkflowStatus.RUNNING.value)
         with chat_credits.billing_context(source_type="workflow", source_id=str(workflow_id)):
-            _status, _reason = workflow.run(user_input)
+            with observe_workflow_deliveries(getattr(workflow.graph_engine.callback, "delivery_receipts", None)):
+                _status, _reason = workflow.run(user_input)
         _judge_workflow_status(redis_callback, workflow)
     except IgnoreException as e:
         logger.warning(f"continue_workflow ignore error: {e}")

@@ -74,6 +74,7 @@ export interface ApprovalExceptionItem {
   business_name?: string | null;
   scenario_name?: string | null;
   scenario_code?: string | null;
+  release_target?: string;
   applicant_user_name?: string | null;
 }
 
@@ -87,6 +88,8 @@ export interface AppCurrentVisibility {
 
 export interface ApprovalInstanceDetail {
   scenario_code?: string;
+  release_target?: string;
+  remote_dify_review?: { submitted_url: string; previous_url?: string | null };
   current_visibility?: AppCurrentVisibility;
   instance_id?: number;
   status?: string;

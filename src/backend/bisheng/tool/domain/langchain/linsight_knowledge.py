@@ -47,6 +47,7 @@ class SearchKnowledgeBase(BaseTool):
     # that id would reach ``KnowledgeDao.query_by_id`` directly and leak another
     # tenant's / unauthorised KB content.
     allowed_knowledge_ids: set[str] | None = None
+    knowledge_actor: Any | None = None
     # F069: per-run citation scope (LinsightCitationScope). Every registered hit is
     # reported so the completion audit can count sources seen in BOTH the main
     # graph and the researcher sub-graph (they share this tool instance). None

@@ -113,6 +113,24 @@ def test_matching_form_pins_the_scope(scoped_client):
     assert resolver.await_args.kwargs["for_write"] is True
 
 
+def test_asset_topic_editor_reads_and_writes_in_selected_tenant(scoped_client):
+    client, resolver, _super_check = scoped_client
+    path = "/api/v1/company-boards/asset-context/app:target"
+    assert client.get(path).json()["scope"] == 3
+    assert client.put(path).json()["status_code"] == 19703
+    assert client.put(path, headers={"X-Management-Tenant": "2"}).json()["status_code"] == 19704
+    assert client.put(path, headers={"X-Management-Tenant": "3"}).json()["scope"] == 3
+    assert resolver.await_args.kwargs["for_write"] is True
+
+
+def test_asset_topic_editor_accepts_old_same_tenant_clients(scoped_client):
+    from bisheng.admin.application.tenant_scope import EffectiveManagementScope
+
+    client, resolver, _super_check = scoped_client
+    resolver.return_value = EffectiveManagementScope(2, "own", None)
+    assert client.put("/api/v1/company-boards/asset-context/knowledge:99").json()["scope"] == 2
+
+
 @pytest.mark.parametrize(
     "path", ["/api/v2/apps/deploy", "/api/v1/internal/app-runtime/v2/routes/app", "/api/v1/approval/user/tasks"]
 )

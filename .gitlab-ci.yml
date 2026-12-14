@@ -1,0 +1,37 @@
+# BiSheng 主分支持续部署（集成 = 构建镜像，部署 = 重建容器）
+#
+# 触发方式：MR 合入 main 后 GitLab 产生 push 事件 → 自动运行 deploy:main。
+# 执行器：部署机上的 shell runner（tag: gwork-deploy）。发布要用宿主机的
+#         docker / docker compose / /Data1 部署目录，所以不能跑在容器执行器里。
+# 一次性准备（runner 注册、目录、.env）见 docs/ci-cd-main-deploy.md。
+stages:
+  - deploy
+
+variables:
+  # 均可在 GitLab Settings → CI/CD → Variables 覆盖
+  APP_DIR: /Data1/app/digitalemployeeplatform
+  DEPLOY_BRANCH: main
+  # 前后端镜像 tag 后缀（如 bisheng-backend:v3.0.2），需与部署机 docker/.env 一致
+  VERSION: v3.0.2
+  # 只需要脚本本身，浅克隆即可
+  GIT_DEPTH: "1"
+
+deploy:main:
+  stage: deploy
+  tags:
+    - gwork-deploy
+  # 同一时间只允许一个发布；同时到的流水线排队而不是互相踩
+  resource_group: gwork-deploy
+  interruptible: false
+  timeout: 2h
+  rules:
+    # 合入 main 触发的 push 流水线：自动部署
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"'
+      when: on_success
+    # 页面手动 Run pipeline（main）：手动补发 / 回滚
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "web"'
+      when: manual
+    - when: never
+  script:
+    - echo "deploy commit=$CI_COMMIT_SHORT_SHA branch=$CI_COMMIT_BRANCH pipeline=$CI_PIPELINE_ID"
+    - bash scripts/ci/deploy-main.sh

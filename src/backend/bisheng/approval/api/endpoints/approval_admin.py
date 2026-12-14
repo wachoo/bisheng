@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from bisheng.approval.domain.services.approval_center_service import ApprovalCenterService
@@ -403,12 +403,15 @@ async def cancel_exception(
 
 
 @router.get("/instances/{instance_id}")
-async def get_admin_instance_detail(instance_id: int, login_user: UserPayload = Depends(UserPayload.get_login_user)):
+async def get_admin_instance_detail(
+    instance_id: int, response: Response, login_user: UserPayload = Depends(UserPayload.get_login_user)
+):
     await _ensure_admin(login_user)
-    return resp_200(
-        await ApprovalCenterService.get_instance_detail(
-            instance_id=instance_id,
-            login_user=login_user,
-            management=True,
-        )
+    data = await ApprovalCenterService.get_instance_detail(
+        instance_id=instance_id,
+        login_user=login_user,
+        management=True,
     )
+    if "remote_dify_review" in data:
+        response.headers["Cache-Control"] = "no-store"
+    return resp_200(data)

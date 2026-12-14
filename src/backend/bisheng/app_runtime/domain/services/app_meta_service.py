@@ -29,7 +29,7 @@ from bisheng.app_runtime.domain.constants import AppAuditAction, AppState
 from bisheng.common.errcode.app_factory import AppNotFoundError
 from bisheng.core.context.tenant import set_current_tenant_id
 from bisheng.core.database import get_async_db_session
-from bisheng.database.models.app import App, AppDao
+from bisheng.database.models.app import APP_KIND_HOSTED, App, AppDao
 from bisheng.database.models.audit_log import AuditLogDao
 
 #: The complete writable set. Anything not here is either identity (``slug``),
@@ -57,7 +57,11 @@ class AppMetaService:
         """
         async with get_async_db_session() as session:
             row = await AppDao.aget(session, app_id)
-        if row is None or row.state == AppState.DELETED.value:
+        if (
+            row is None
+            or getattr(row, "app_kind", APP_KIND_HOSTED) != APP_KIND_HOSTED
+            or row.state == AppState.DELETED.value
+        ):
             raise AppNotFoundError(app_id=app_id)
         await cls._require_editor(row, actor)
         return await cls._apply_patch(row, name=name, description=description, logo=logo, actor=actor)

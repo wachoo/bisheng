@@ -10,8 +10,8 @@ from sqlmodel import select
 
 from bisheng.common.errcode.company_board import BoardLedgerConflictError, BoardLedgerInvalidError
 from bisheng.company_board.domain.models.ledger import BoardLedger
-from bisheng.company_board.domain.repositories.topic_state import topic_states
 from bisheng.company_board.domain.models.supplement import BoardSupplement as Row
+from bisheng.company_board.domain.repositories.topic_state import topic_states
 from bisheng.core.database import get_async_db_session
 
 KIND = "asset-binding"
@@ -27,20 +27,23 @@ def binding_id(tenant, key):
     return str(uuid5(NAMESPACE_URL, f"bisheng:board:{tenant}:asset-binding:{key}"))
 
 
-async def latest_bindings(tenant, cutoff=None, key=None):
+def binding_query(tenant, cutoff=None, key=None):
     latest = select(Row.id, func.max(Row.revision).label("version")).where(Row.tenant_id == tenant, Row.kind == KIND)
     if cutoff:
         latest = latest.where(Row.business_date <= cutoff)
     if key:
         latest = latest.where(Row.parent_id == key)
     latest = latest.group_by(Row.id).subquery()
-    query = (
+    return (
         select(Row)
         .join(latest, and_(Row.id == latest.c.id, Row.revision == latest.c.version))
         .where(Row.tenant_id == tenant, Row.kind == KIND)
     )
+
+
+async def latest_bindings(tenant, cutoff=None, key=None):
     async with get_async_db_session() as db:
-        return {r.parent_id: r for r in (await db.exec(query)).all()}
+        return {r.parent_id: r for r in (await db.exec(binding_query(tenant, cutoff, key))).all()}
 
 
 async def write_binding(tenant, key, actor, expected, day, payload):
@@ -48,10 +51,11 @@ async def write_binding(tenant, key, actor, expected, day, payload):
     serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     async with get_async_db_session() as db:
         topic = payload["topic"]
-        await db.exec(select(BoardLedger.id).where(BoardLedger.tenant_id == tenant, BoardLedger.id == topic)
-                      .order_by(BoardLedger.revision.desc()).limit(1).with_for_update())
-        if (await topic_states(db, tenant, topic=topic)).get(topic, {}).get("deleted"):
-            raise BoardLedgerInvalidError(msg="该专题已删除，请重新选择")
+        if topic is not None:
+            await db.exec(select(BoardLedger.id).where(BoardLedger.tenant_id == tenant, BoardLedger.id == topic)
+                          .order_by(BoardLedger.revision.desc()).limit(1).with_for_update())
+            if (await topic_states(db, tenant, topic=topic)).get(topic, {}).get("deleted"):
+                raise BoardLedgerInvalidError(msg="该专题已删除，请重新选择")
         query = select(Row).where(Row.tenant_id == tenant, Row.id == ident).order_by(Row.revision.desc()).limit(1)
         old = (await db.exec(query.with_for_update())).first()
         if old and old.payload == serialized:
@@ -82,51 +86,58 @@ async def write_binding(tenant, key, actor, expected, day, payload):
         return expected + 1
 
 
-def options_from_rows(tenant, year, rows):
-    topics = [{"id": r["id"], "name": r["name"]} for r in rows if r["kind"] == "topic"]
-    default = next((r["id"] for r in topics if r["name"] == DEFAULT_TOPIC), None)
-    if default is None:
-        default = next((r["id"] for r in topics if "".join(r["name"].split()) == DEFAULT_TOPIC), None)
-    if default is None:
-        default = topic_id(tenant, year, DEFAULT_TOPIC)
-        topics.append({"id": default, "name": DEFAULT_TOPIC})
+def options_from_rows(tenant, year, rows, states):
+    canonical = topic_id(tenant, year, DEFAULT_TOPIC)
+    deleted = {key for key, state in states.items() if state.get("deleted")}
+    marked = {key for key, state in states.items() if state.get("default_for_year") == year}
+    topics = [
+        {"id": r["id"], "name": r["name"]}
+        for r in rows if r["kind"] == "topic" and r["id"] not in deleted
+    ]
+    default = None
+    if not (marked | {canonical}) & deleted:
+        default = next((r["id"] for r in topics if r["id"] == canonical or r["id"] in marked), None)
+        if default is None:
+            default = next((r["id"] for r in topics if "".join(r["name"].split()) == DEFAULT_TOPIC), None)
+        if default is None:
+            default = canonical
+            topics.append({"id": canonical, "name": DEFAULT_TOPIC})
     return {
         "year": year,
         "default_topic": default,
+        "deleted": deleted,
         "topics": topics,
         "scenes": [{"id": r["id"], "name": r["name"], "topic": r["parent_id"]} for r in rows if r["kind"] == "scene"],
     }
 
 
 async def binding_options(tenant, year, rows, cutoff=None):
-    options = options_from_rows(tenant, year, rows)
     async with get_async_db_session() as db:
         states = await topic_states(db, tenant, cutoff=cutoff)
-    options["deleted"] = {key for key, state in states.items() if state.get("deleted")}
-    return options
+    return options_from_rows(tenant, year, rows, states)
 
 
 def effective_topic(binding, options):
-    if not binding:
-        return options["default_topic"], DEFAULT_TOPIC
-    meta = json.loads(binding.payload)
-    if meta["topic"] in options.get("deleted", ()):
-        return options["default_topic"], DEFAULT_TOPIC
+    fallback = next(
+        ((t["id"], t["name"]) for t in options["topics"] if t["id"] == options["default_topic"]),
+        (None, ""),
+    )
+    meta = json.loads(binding.payload) if binding else {}
+    if not meta.get("topic") or meta["topic"] in options["deleted"]:
+        return fallback
+    name = meta["topic_name"]
     current = next((t for t in options["topics"] if t["id"] == meta["topic"]), None)
     if not current:
-        current = next((t for t in options["topics"] if t["name"] == meta["topic_name"]), None)
-    if not current and "".join(meta["topic_name"].split()) == DEFAULT_TOPIC:
-        current = next((t for t in options["topics"] if t["id"] == options["default_topic"]), None)
-    if not current and topic_id(binding.tenant_id, options["year"], meta["topic_name"]) in options.get("deleted", ()):
-        return options["default_topic"], DEFAULT_TOPIC
-    return (
-        (current["id"], current["name"])
-        if current
-        else (topic_id(binding.tenant_id, options["year"], meta["topic_name"]), meta["topic_name"])
-    )
+        current = next((t for t in options["topics"] if t["name"] == name), None)
+    if current:
+        return current["id"], current["name"]
+    historical = topic_id(binding.tenant_id, options["year"], name)
+    if "".join(name.split()) == DEFAULT_TOPIC or historical in options["deleted"]:
+        return fallback
+    return historical, name
 
 
-async def legacy_assignments(tenant, year, cutoff, plan):
+async def legacy_assignments(tenant, year, cutoff, plan, *, session=None):
     """Index legacy scene links and representative cases by asset within a reporting year."""
     latest = (
         select(Row.id, func.max(Row.revision).label("version"))
@@ -145,8 +156,11 @@ async def legacy_assignments(tenant, year, cutoff, plan):
         .where(Row.tenant_id == tenant)
         .order_by(Row.business_date, Row.id)
     )
-    async with get_async_db_session() as db:
-        old = (await db.exec(query)).all()
+    if session is None:
+        async with get_async_db_session() as db:
+            old = (await db.exec(query)).all()
+    else:
+        old = (await session.exec(query)).all()
     scene_topics = {r["id"]: r["parent_id"] for r in plan if r["kind"] == "scene"}
     topics = {r["id"]: r["name"] for r in plan if r["kind"] == "topic"}
     by_asset = {}

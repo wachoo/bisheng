@@ -10,6 +10,8 @@ export type AppConfig = {
     sso: boolean;
     application_usage_tips: boolean;
     show_github_and_help: boolean;
+    /** Address of the "help document" entry; the entry is hidden when empty. */
+    help_doc_url?: string;
     version: string;
     /** 注册入口 */
     enable_registration: boolean;
@@ -28,6 +30,7 @@ export type AppConfig = {
      * can decide what to say before anyone logs in.
      */
     app_runtime_enabled?: boolean;
+    remote_dify_enabled?: boolean;
     /** F053: personal access tokens (deployment level; the tenant policy sits on top). */
     personal_token_enabled?: boolean;
     /**

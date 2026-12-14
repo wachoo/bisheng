@@ -93,6 +93,7 @@ class VerifiedPermissionTarget(BaseModel):
     resource_type: str = Field(min_length=1, max_length=64)
     resource_id: str = Field(min_length=1, max_length=64)
     resource_version: int = Field(ge=0)
+    requires_content_grant: bool = False
     parent_type: str | None = Field(default=None, min_length=1, max_length=64)
     parent_id: str | None = Field(default=None, min_length=1, max_length=64)
     context_version: str = Field(min_length=1, max_length=64)
@@ -124,6 +125,7 @@ class VerifiedPermissionTarget(BaseModel):
         resource_id: str,
         resource_version: int,
         context_version: str,
+        requires_content_grant: bool = False,
         parent_type: str | None = None,
         parent_id: str | None = None,
     ) -> VerifiedPermissionTarget:
@@ -138,6 +140,7 @@ class VerifiedPermissionTarget(BaseModel):
                 "parent_type": parent_type,
                 "parent_id": parent_id,
                 "context_version": context_version,
+                "requires_content_grant": requires_content_grant,
             },
             context={
                 _VERIFIED_TARGET_CONTEXT_KEY: _VERIFIED_TARGET_TOKEN,

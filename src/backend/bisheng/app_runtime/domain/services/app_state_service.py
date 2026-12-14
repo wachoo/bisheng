@@ -59,7 +59,7 @@ from bisheng.common.errcode.app_factory import (
 from bisheng.common.services.config_service import settings
 from bisheng.core.context.tenant import bypass_tenant_filter, set_current_tenant_id
 from bisheng.core.database import get_async_db_session
-from bisheng.database.models.app import App, AppDao
+from bisheng.database.models.app import APP_KIND_HOSTED, APP_KIND_REMOTE_DIFY, App, AppDao
 from bisheng.database.models.app_instance import PHASE_RUNNING, PHASE_STOPPED, AppInstanceDao
 from bisheng.database.models.app_version import TERMINAL_STATE_ONLINE, AppVersion, AppVersionDao
 from bisheng.database.models.audit_log import AuditLogDao
@@ -102,6 +102,33 @@ class ActionResult:
 
 class AppStateService:
     """Five actions plus ``stage_version``. Nothing else writes ``app.state``."""
+
+    @staticmethod
+    async def transition_remote_dify(session, app_id: str, *, from_state: str, to_state: str) -> bool:
+        """Apply a remote publication transition in the caller's transaction."""
+        if (from_state, to_state) not in {
+            ("draft", "online"),
+            ("online", "online"),
+            ("online", "stopped"),
+            ("stopped", "stopped"),
+            ("stopped", "online"),
+        }:
+            return False
+        return await AppDao.aupdate_state_cas(
+            session, app_id, from_states=(from_state,), to_state=to_state, app_kind=APP_KIND_REMOTE_DIFY
+        )
+
+    @classmethod
+    async def audit_remote_dify_lifecycle(
+        cls, session, app: App, actor, *, action: AppAuditAction, state: str, release_id: str | None
+    ) -> None:
+        await cls._audit(
+            action,
+            app,
+            actor,
+            detail={"app_kind": APP_KIND_REMOTE_DIFY, "state": state, "release_id": release_id},
+            session=session,
+        )
 
     # ------------------------------------------------------------------
     # version staging & selection
@@ -508,7 +535,11 @@ class AppStateService:
     async def _load(app_id: str) -> App:
         async with get_async_db_session() as session:
             row = await AppDao.aget(session, app_id)
-        if row is None or row.state == AppState.DELETED.value:
+        if (
+            row is None
+            or getattr(row, "app_kind", APP_KIND_HOSTED) != APP_KIND_HOSTED
+            or row.state == AppState.DELETED.value
+        ):
             raise AppNotFoundError(app_id=app_id)
         set_current_tenant_id(int(row.tenant_id or 0))
         return row
@@ -747,6 +778,7 @@ class AppStateService:
         version_id: str | None = None,
         reason: str = "",
         detail: dict[str, Any] | None = None,
+        session=None,
     ) -> None:
         await AuditLogDao.ainsert_v2(
             tenant_id=int(app.tenant_id or 0),
@@ -765,6 +797,7 @@ class AppStateService:
                 **(detail or {}),
                 **_audit_source(actor),
             },
+            **({"session": session} if session is not None else {}),
         )
 
 

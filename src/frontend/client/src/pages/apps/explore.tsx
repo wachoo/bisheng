@@ -16,6 +16,7 @@ import { AgentCard } from "./components/AgentCard";
 import { AgentNavigation, type AppCategoryId } from "./components/AgentNavigation";
 import { AppSearchBar } from "./components/AppSearchBar";
 import { squareTypePath } from "~/pages/square/squarePaths";
+import { isRemoteDifyApp, remoteDifyPath } from "./remoteDifyPaths";
 
 const appFlowOriginKey = (flowId: string) => `app-flow-origin:${flowId}`;
 const appLastOriginKey = "app-last-origin";
@@ -177,6 +178,11 @@ export default function ExplorePlaza() {
   const handleCardClick = (agent: any) => {
     const flowId = agent.id;
     const flowType = agent.flow_type || agent.type;
+    const returnTo = isUnifiedSquare ? squareTypePath("apps") : "/apps/explore";
+    if (isRemoteDifyApp({ app_kind: agent.app_kind, flow_type: flowType })) {
+      navigate(remoteDifyPath(String(flowId)), { state: { appSurfaceReturn: returnTo } });
+      return;
+    }
     if (flowType === HOSTED_APP_FLOW_TYPE) {
       // Hosted apps live outside this SPA at `/apps/{slug}` (served by the
       // app proxy). Open them in a NEW tab so the app square stays put and
@@ -196,7 +202,6 @@ export default function ExplorePlaza() {
       recordUsedAppApi(String(flowId)).catch(() => {});
       return;
     }
-    const returnTo = isUnifiedSquare ? squareTypePath("apps") : "/apps/explore";
     try {
       sessionStorage.setItem(appFlowOriginKey(String(flowId)), "explore");
       sessionStorage.setItem(appLastOriginKey, "explore");
@@ -211,7 +216,7 @@ export default function ExplorePlaza() {
   };
 
   const handleShare = async (agent: any) => {
-    if (agent.can_share !== true) return;
+    if (isRemoteDifyApp(agent) || agent.can_share !== true) return;
     const shareUrl = getAppShareUrl(agent.id, agent.flow_type || agent.type);
     try {
       await copyText(shareUrl);

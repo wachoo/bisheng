@@ -577,6 +577,15 @@ class DirectRunner:
         turn = direct_run_turn.open_turn(ctx.conversation_id, ctx.run_id)
         # The citation audit line names the model (design §7 item 17).
         turn.model = ctx.model_id
+        # Board metrics (workbench department observation) are for saved personal
+        # Web turns only; the Open API has no personal workbench.
+        observation = self._create_observation(ctx)
+        turn.observation = observation
+        observation_token = None
+        if observation is not None:
+            from bisheng.common.board_observation import current_observation
+
+            observation_token = current_observation.set(observation)
 
         mapper = StreamEventMapper(svid=ctx.run_id)
         # The stream carries tool output cut at 8000 characters; the hooks (the
@@ -649,6 +658,12 @@ class DirectRunner:
             except Exception:
                 logger.exception("direct run={}: could not flush the event writer", ctx.run_id)
             run_metrics.deactivate(metrics_token)
+            if observation is not None and observation.since is not None:
+                observation.finish()
+            if observation_token is not None:
+                from bisheng.common.board_observation import current_observation
+
+                current_observation.reset(observation_token)
             # The terminal event has reached the hooks; nothing reads the turn after this.
             direct_run_turn.close_turn(ctx.run_id, turn)
 
@@ -680,6 +695,14 @@ class DirectRunner:
     def _redis_of_lease(self) -> Any:
         """The Redis client that holds the conversation state."""
         return getattr(self.lease, "_redis", None) or self._redis
+
+    @staticmethod
+    def _create_observation(ctx: DirectRunContext) -> Any:
+        if ctx.unattended:
+            return None
+        from bisheng.common.board_observation import BoardObservation
+
+        return BoardObservation("workbench", ctx.user_id)
 
     async def _execute(
         self,
@@ -1105,6 +1128,11 @@ class DirectRunner:
             },
             run_metrics.current(),
         )
+        turn = direct_run_turn.current(ctx.run_id)
+        observation = getattr(turn, "observation", None)
+        if observation is not None:
+            observation.start()
+            config = {**config, "callbacks": [*(config.get("callbacks") or []), observation]}
 
         interrupted = False
         stream = agent.astream(graph_input, config=config, stream_mode=STREAM_MODES, subgraphs=True)

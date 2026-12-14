@@ -1,4 +1,16 @@
 {
+  "apps": {
+    "remote_dify": {
+      "back": "Back to the workbench",
+      "retry": "Reload app",
+      "loading": "Opening app…",
+      "unavailable": "This app is unavailable.",
+      "stopped": "This app is offline.",
+      "review_title": "Dify WebApp URLs",
+      "submitted_url": "Submitted URL",
+      "previous_url": "URL in use at submission"
+    }
+  },
   "com_company_boards": "Company dashboards",
   "com_company_leadboard": "Leadership dashboard",
   "com_company_monitorboard": "Operations dashboard",

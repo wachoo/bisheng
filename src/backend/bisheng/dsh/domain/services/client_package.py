@@ -16,6 +16,13 @@ PLATFORM_EXTENSIONS = {
     "windows": (".exe", ".msi", ".zip"),
     "macos": (".dmg", ".pkg", ".zip"),
 }
+# Platform -> processor builds that actually exist. macOS ships Intel and Apple
+# Silicon separately; Windows only x64.
+PLATFORM_ARCHES = {
+    "windows": ("x64",),
+    "macos": ("x64", "arm64"),
+}
+DEFAULT_ARCH = "x64"
 PUBLIC_PLATFORMS = tuple(PLATFORM_EXTENSIONS)
 # nginx (edge and frontend container) accepts at most 1024m per request body.
 MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
@@ -27,6 +34,13 @@ def normalize_platform(value: str) -> str:
     if platform not in PLATFORM_EXTENSIONS:
         raise DshClientPackageInvalidError()
     return platform
+
+
+def normalize_arch(platform: str, value: str) -> str:
+    arch = (value or "").strip().lower() or DEFAULT_ARCH
+    if arch not in PLATFORM_ARCHES[platform]:
+        raise DshClientPackageInvalidError()
+    return arch
 
 
 def normalize_version(value: str) -> str:
@@ -49,15 +63,16 @@ def normalize_file_name(value: str) -> str:
     return name
 
 
-def validate_upload(platform: str, version: str, file_name: str, size: int) -> tuple[str, str, str]:
+def validate_upload(platform: str, arch: str, version: str, file_name: str, size: int) -> tuple[str, str, str, str]:
     platform = normalize_platform(platform)
+    arch = normalize_arch(platform, arch)
     version = normalize_version(version)
     file_name = normalize_file_name(file_name)
     if size <= 0 or size > MAX_UPLOAD_BYTES:
         raise DshClientPackageInvalidError()
     if not file_name.lower().endswith(PLATFORM_EXTENSIONS[platform]):
         raise DshClientPackageInvalidError()
-    return platform, version, file_name
+    return platform, arch, version, file_name
 
 
 class DshClientPackageStorage:
@@ -101,9 +116,9 @@ class DshClientPackageService:
         return await self.repository.list(published_only=False)
 
     async def upload(
-        self, *, platform: str, version: str, file_name: str, size: int, file: BinaryIO
+        self, *, platform: str, arch: str, version: str, file_name: str, size: int, file: BinaryIO
     ) -> DshClientPackage:
-        platform, version, file_name = validate_upload(platform, version, file_name, size)
+        platform, arch, version, file_name = validate_upload(platform, arch, version, file_name, size)
         package_id = uuid4().hex
         object_key = f"client-packages/{package_id}/{file_name}"
         await asyncio.to_thread(self.storage.put, object_key, file, size)
@@ -111,6 +126,7 @@ class DshClientPackageService:
             return await self.repository.create(
                 id=package_id,
                 platform=platform,
+                arch=arch,
                 version=version,
                 file_name=file_name,
                 object_key=object_key,

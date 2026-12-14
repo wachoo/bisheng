@@ -1,22 +1,27 @@
 import { Button, Tabs } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { userContext } from "@/contexts/userContext";
 import { useKnowledgePageScope } from "@/hooks/useKnowledgePageScope";
 import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
+import { canManageWorkbenchConfig } from "@/pages/ModelPage/manage/permissions";
 import { KnowledgeScopeUnavailable } from "./components/KnowledgeScopeUnavailable";
+import DepartmentSpaces from "./DepartmentSpaces";
 import KnowledgeQa from "./KnowledgeQa";
 import { KnowledgeSpaceWorkspace } from "./KnowledgeSpaceWorkspace";
 
 const pageWindow = window as Window & { LibPage?: { type: string } };
 
 export default function KnowledgePage() {
-  const { t } = useTranslation("knowledge");
+  const { user } = useContext(userContext);
+  const { t } = useTranslation(["knowledge", "companyBoards"]);
   const { id } = useParams();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { scopes, isLoading, canManage, retry } = useKnowledgePageScope();
+  const canManageDepartmentSpaces = canManageWorkbenchConfig(user);
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(
     null,
   );
@@ -35,9 +40,11 @@ export default function KnowledgePage() {
   const activeKey =
     requested === "admin" && canManage
       ? "admin"
-      : requested === "qa" && id === undefined
-        ? "qa"
-        : "file";
+      : requested === "spaces" && canManageDepartmentSpaces
+        ? "spaces"
+        : requested === "qa" && id === undefined
+          ? "qa"
+          : "file";
   useEffect(() => {
     delete pageWindow.LibPage;
   }, []);
@@ -96,6 +103,16 @@ export default function KnowledgePage() {
                   label: t("f118.manage_spaces"),
                   icon: <Outlined.Books aria-hidden="true" />,
                   children: adminContent,
+                },
+              ]
+            : []),
+          ...(canManageDepartmentSpaces
+            ? [
+                {
+                  key: "spaces",
+                  label: t("spaces.departmentSpaces", { ns: "companyBoards" }),
+                  icon: <Outlined.Books aria-hidden="true" />,
+                  children: <DepartmentSpaces />,
                 },
               ]
             : []),

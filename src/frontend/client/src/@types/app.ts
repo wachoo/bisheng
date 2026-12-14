@@ -4,7 +4,8 @@ export interface AppItem {
   name: string;
   description: string;
   logo: string;
-  flow_type: number; // 1=skill, 5=assistant, 10=workflow, 35=hosted application
+  flow_type: number; // 1=skill, 5=assistant, 10=workflow, 35=hosted, 40=remote Dify
+  app_kind?: 'hosted' | 'remote_dify';
   tags?: TagItem[];
   user_id: string;
   is_pinned?: boolean; // Pinned state from backend

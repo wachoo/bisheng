@@ -811,6 +811,10 @@ class F048PermissionService:
         *,
         action: str,
     ) -> tuple[bool, str] | None:
+        if target.requires_content_grant:
+            if target.tenant_id != actor.current_tenant_id:
+                return False, "TENANT_MISMATCH"
+            return None
         if actor.super_admin:
             return True, "SUPER_ADMIN"
         if target.tenant_id != actor.current_tenant_id:

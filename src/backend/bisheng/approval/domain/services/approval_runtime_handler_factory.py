@@ -52,11 +52,18 @@ async def read_current_scenario_detail(instance, login_user, *, management: bool
     if instance.scenario_code != "app_publish_request":
         return {}
     handler = await build_runtime_handler(instance.scenario_code)
-    return {
+    detail = {
         "current_visibility": await handler.read_current_detail(
             instance=instance, login_user=login_user, management=management
         )
     }
+
+    from bisheng.approval.application.remote_dify import is_remote_dify_approval
+
+    if is_remote_dify_approval(instance):
+        detail["release_target"] = "remote_dify"
+        detail["remote_dify_review"] = await handler.read_remote_dify_review(instance)
+    return detail
 
 
 class _AsyncSpaceChannelMembershipAdapter:

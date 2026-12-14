@@ -127,6 +127,7 @@ interface HostedAppCardProps {
   menuLoading?: boolean
   menuError?: boolean
   labelPannel?: React.ReactNode
+  onEditDetails?: (item: HostedAppListItem) => void
   onPermission: (item: HostedAppListItem) => void
   /**
    * Called after every action attempt, successful or not. `result` carries the
@@ -143,6 +144,7 @@ export function HostedAppCard({
   currentUser,
   isAdmin,
   labelPannel = null,
+  onEditDetails,
   onPermission,
   onChanged,
   actions: loadedActions,
@@ -168,8 +170,12 @@ export function HostedAppCard({
   const appRef = { appId: String(item.id), name: item.name, state }
 
   const handleCheckedChange = async (checked: boolean) => {
-    const result = await onLoadActions()
-    if (result.hasError || !result.actions.includes(checked ? "publish" : "unpublish")) return false
+    if (loadedActions === undefined) {
+      const result = await onLoadActions()
+      if (result.hasError || !result.actions.includes(checked ? "publish" : "unpublish")) return false
+    } else if (!actions[checked ? "publish" : "unpublish"]) {
+      return false
+    }
     return checked ? await resumeApp(appRef) : await stopApp(appRef)
   }
 
@@ -193,18 +199,20 @@ export function HostedAppCard({
       isAdmin={isAdmin}
       checked={online}
       onClick={() => {
+        if (loadedActions !== undefined) {
+          navigate(`/build/apps/${item.id}`)
+          return
+        }
         void onLoadActions().then(result => {
           if (!result.hasError) navigate(`/build/apps/${item.id}`)
         }).catch(showApiError)
       }}
       onCheckedChange={handleCheckedChange}
-      // ⚙️ menu keeps only "manage permission" and "delete": leaving
-      // `onAddTemp` undefined and `showCopy` false hides the other two without
-      // touching the shared component.
+      onEditDetails={actions.edit ? onEditDetails : undefined}
       onAddTemp={undefined}
       showCopy={false}
       onPermission={actions.managePermission ? onPermission : undefined}
-      onMenuOpen={() => { void onLoadActions() }}
+      onMenuOpen={loadedActions === undefined ? () => { void onLoadActions() } : undefined}
       menuLoading={menuLoading}
       menuError={menuError}
       onDelete={actions.delete ? handleDelete : undefined}

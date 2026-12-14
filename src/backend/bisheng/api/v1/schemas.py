@@ -274,6 +274,14 @@ class AssistantCreateReq(BaseModel):
     logo: str = Field(description="logoRelative address of the file")
 
 
+class AssistantBasicInfoUpdateReq(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=50)
+    desc: str = Field(max_length=1000)
+    logo: str | None = Field(default=None, description="Relative object key of a newly uploaded icon")
+
+
 class AssistantUpdateReq(BaseModel):
     id: str = Field(description="assistantID")
     name: str | None = Field("", description="The assistant name. Leave empty to not update")

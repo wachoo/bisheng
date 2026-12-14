@@ -1,16 +1,19 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { toast } from "@bisheng/ui"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, expect, it, vi } from "vitest"
 import Apps from "@/pages/BuildPage/apps"
+import { locationContext } from "@/contexts/locationContext"
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
+  post: vi.fn(),
   i18n: { loadNamespaces: vi.fn() },
 }))
 
 vi.mock("@/controllers/request", () => ({
-  default: { get: mocks.get },
+  default: { get: mocks.get, post: mocks.post },
   handleUiRequest: (handler: unknown) => handler,
   showApiError: vi.fn(),
 }))
@@ -50,6 +53,7 @@ vi.mock("@/pages/BuildPage/CreateTemp", () => ({ default: () => null }))
 
 beforeEach(() => {
   mocks.get.mockReset().mockResolvedValue({ data: [], page_size: 14, has_more: false, next_cursor: null })
+  mocks.post.mockReset()
 })
 
 function latestQuery() {
@@ -101,4 +105,84 @@ it("clears the previous state when switching between hosted and workflow types",
   expect(latestQuery().has("status")).toBe(false)
   expect(latestQuery().has("app_state")).toBe(false)
   expect(screen.getByRole("combobox", { name: "tenant.statusFilter" })).toHaveTextContent("build.allAppStatus")
+})
+
+it("filters remote Dify applications while the hosted runtime is disabled", async () => {
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter>
+      <locationContext.Consumer>
+        {(context) => (
+          <locationContext.Provider value={{ ...context, appConfig: { appRuntimeEnabled: false, remoteDifyEnabled: true } }}>
+            <Apps />
+          </locationContext.Provider>
+        )}
+      </locationContext.Consumer>
+    </MemoryRouter>,
+  )
+  await waitFor(() => expect(mocks.get).toHaveBeenCalled())
+  await user.click(screen.getByRole("combobox", { name: "build.appTypeFilter" }))
+  expect(screen.queryByRole("option", { name: "hostedApp.typeName" })).not.toBeInTheDocument()
+  await user.click(screen.getByRole("option", { name: "remoteDify.typeName" }))
+  await selectOption(user, "tenant.statusFilter", "remoteDify.state.stopped")
+  await waitFor(() => expect(latestQuery().get("app_state")).toBe("stopped"))
+  expect(latestQuery().get("flow_type")).toBe("40")
+  expect(latestQuery().has("status")).toBe(false)
+})
+
+it.each([false, true])("offers direct first publish based on the publish grant with edit=%s", async (canEdit) => {
+  mocks.get.mockResolvedValue({
+    data: [{
+      id: "remote-dify", name: "Remote app", description: "", app_state: "draft",
+      flow_type: 40, app_kind: "remote_dify", allowed_actions: canEdit ? ["publish", "edit"] : ["publish"], tags: [],
+    }],
+    page_size: 14, has_more: false, next_cursor: null,
+  })
+  mocks.post.mockResolvedValue({ app_state: "online" })
+  const user = userEvent.setup()
+  render(<MemoryRouter><Apps /></MemoryRouter>)
+  const publish = await screen.findByRole("switch", { checked: false })
+  await user.click(publish)
+  const confirmation = await screen.findByRole("alertdialog")
+  expect(within(confirmation).getByText("remoteDify.confirm.publish")).toBeInTheDocument()
+  expect(mocks.post).not.toHaveBeenCalled()
+  await user.click(within(confirmation).getByRole("button", { name: "remoteDify.publish" }))
+  await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(
+    "/api/v1/remote-dify-apps/remote-dify/publish", undefined, { showError: false },
+  ))
+})
+
+it.each([
+  { state: "online", confirmation: "publishUpdate", success: "publish", grants: ["publish", "unpublish"] },
+  { state: "stopped", confirmation: "publishStaged", success: "publishStaged", grants: ["publish"] },
+])("lets a publisher without edit publish a saved $state update from the card", async ({
+  state, confirmation, success, grants,
+}) => {
+  mocks.get.mockResolvedValue({
+    data: [{
+      id: "remote-dify", name: "Remote app", description: "", app_state: state,
+      flow_type: 40, app_kind: "remote_dify", allowed_actions: grants, tags: [],
+    }],
+    page_size: 14, has_more: false, next_cursor: null,
+  })
+  mocks.post.mockResolvedValue({ app_state: state })
+  const notice = vi.spyOn(toast, "show").mockReturnValue("test-toast")
+  try {
+    const user = userEvent.setup()
+    render(<MemoryRouter><Apps /></MemoryRouter>)
+    expect(await screen.findByRole("switch", { checked: state === "online" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "remoteDify.configure" })).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "remoteDify.publish" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(within(dialog).getByText(`remoteDify.confirm.${confirmation}`)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "remoteDify.publish" }))
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(
+      "/api/v1/remote-dify-apps/remote-dify/publish", undefined, { showError: false },
+    ))
+    await waitFor(() => expect(notice).toHaveBeenCalledWith({
+      type: "success", message: `remoteDify.done.${success}`,
+    }))
+  } finally {
+    notice.mockRestore()
+  }
 })

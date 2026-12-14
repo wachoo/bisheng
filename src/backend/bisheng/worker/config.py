@@ -28,6 +28,10 @@ beat_schedule.setdefault(
     {"task": "bisheng.worker.knowledge.space_delete.dispatch_pending_deletes", "schedule": 60.0},
 )
 beat_schedule.setdefault(
+    "remote-dify-approval-recovery",
+    {"task": "bisheng.worker.approval.tasks.dispatch_pending_remote_dify_outboxes", "schedule": 60.0},
+)
+beat_schedule.setdefault(
     "knowledge-processing-recovery",
     {"task": "bisheng.worker.knowledge.processing_jobs.dispatch_pending_processing_jobs", "schedule": 60.0},
 )

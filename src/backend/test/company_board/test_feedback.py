@@ -70,6 +70,10 @@ class FeedbackTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["run_id"] for r in historic["rows"]], ["0"])
         current = await feedback.feedback_snapshot(1, start, datetime(2026, 3, 1), True, 0, 10)
         self.assertEqual((current["closed"], current["rows"][0]["measure"]), (1, "Corrected"))
+        excluded = await feedback.feedback_snapshot(1, cutoff, datetime(2026, 3, 1), True, 0, 10)
+        self.assertEqual(excluded["total"], 0)
+        all_time = await feedback.feedback_snapshot(1, None, datetime(2027, 1, 1), True, 0, 10)
+        self.assertEqual((all_time["total"], all_time["closed"]), (1, 1))
         current_tenant_id.set(2)
         self.assertEqual((await feedback.feedback_snapshot(2, start, cutoff, True, 0, 10))["rows"][0]["run_id"], "2")
 

@@ -33,6 +33,12 @@ spec:
 {{- if .Values.runtime.enabled }}
             - {name: internal-tls, containerPort: {{ .Values.global.internalPlatformPort }}}
 {{- end }}
+          env:
+            - {name: TZ, value: {{ .Values.timezone | quote }}}
+            - {name: BS_REMOTE_DIFY_ORIGINS, value: {{ .Values.remoteDifyOrigins | default "" | quote }}}
+{{- with .Values.frontend.extraEnv }}
+{{ toYaml . | nindent 12 }}
+{{- end }}
           resources: {{ toYaml .Values.frontend.resources | nindent 12 }}
 {{- with .Values.frontend.startupProbe }}
           startupProbe: {{ toYaml . | nindent 12 }}

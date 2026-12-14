@@ -1,3 +1,4 @@
+import { beijingDate } from "../drilldownRange";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TrendPeriod } from "@/controllers/API/activityTrends";
@@ -5,6 +6,8 @@ import type { AssetKind, BoardAsset } from "@/controllers/API/companyBoards";
 import { aggregation, fmt, pct, kinds, kindNames } from "./ActivityData";
 import { Table, Link, Options, useText } from "./ActivityWidgets";
 import type { PrototypeDetailProps } from "./types";
+
+export const TOTAL_ASSET_DIRECTORY = "activity-catalog";
 
 function Card({ title, caption, children }: { title: string; caption?: string; children: ReactNode }) {
   return (
@@ -21,12 +24,14 @@ export default function Directory({
   props,
   point,
   fresh,
+  days,
   published,
   nav,
 }: {
   props: PrototypeDetailProps;
   point?: TrendPeriod;
   fresh: BoardAsset[];
+  days: number | null;
   published: BoardAsset[] | null;
   nav: ReactNode;
 }) {
@@ -67,27 +72,38 @@ export default function Directory({
         .includes(query.trim().toLowerCase()),
   );
   const entries = scoped
-    .map((a) => ({ a, metric: aggregation(point, a.id), uses: aggregation(point, a.id).uses(a.kind) }))
+    .map((a) => {
+      const metric = aggregation(point, a.id);
+      return { a, metric, uses: metric.uses(a.kind) };
+    })
     .sort((a, b) =>
       isNew
         ? (dates.get(b.a.id) || "").localeCompare(dates.get(a.a.id) || "") ||
           a.a.name.localeCompare(b.a.name, "zh-CN")
         : (b.uses ?? -1) - (a.uses ?? -1) || a.a.name.localeCompare(b.a.name, "zh-CN"),
     );
+  const showRanking = !isNew && category !== null;
+  let rank = 0;
   const table = (
     <div className="va-body">
       <Table
-        heads={["资产名称", "资产类型", "归属部门", "首次正式发布日期"].map(t)}
-        rows={entries.map(({ a }) => [
-          <Link to={"asset:" + a.id} open={open} title={a.name} />,
-          t(kindNames[a.kind]),
-          a.department_id != null ? (
-            <Link to={"department:" + a.department_id + "?view=published"} open={open} title={owners.get(a.department_id) || "—"} />
-          ) : (
-            "—"
-          ),
-          dates.get(a.id) || "—",
-        ])}
+        heads={[
+          ...(showRanking ? ["排名"] : []), "资产名称", "资产类型", "归属部门", "首次正式发布日期",
+          ...(showRanking ? ["使用次数", "好评率"] : []),
+        ].map(t)}
+        rows={entries.map(({ a, uses, metric }, i) => {
+          if (!i || uses !== entries[i - 1].uses) rank = i + 1;
+          return [
+            ...(showRanking ? [uses === null ? "—" : rank] : []),
+            <Link to={"asset:" + a.id} open={open} title={a.name} />,
+            t(kindNames[a.kind]),
+            a.department_id != null ? (
+              <Link to={"department:" + a.department_id + "?view=published"} open={open} title={owners.get(a.department_id) || "—"} />
+            ) : "—",
+            dates.get(a.id) || "—",
+            ...(showRanking ? [fmt(uses), <span title={fmt(metric.ratings) + " " + t("条回复")}>{pct(metric.rating)}</span>] : []),
+          ];
+        })}
       />
     </div>
   );
@@ -97,9 +113,9 @@ export default function Directory({
     </button>
   );
   const searchLabel = t(isNew ? "搜索资产或部门" : category === "knowledge" ? "搜索资产、业务分类或部门" : "搜索资产、业务方向或部门");
-  const historical = !isNew && data.catalog_as_of.slice(0, 7) !== data.cutoff.slice(0, 7);
+  const historical = !isNew && data.cutoff < beijingDate();
   const historyNote = historical ? (
-    <p className="al-caption">{t("历史目录仅展示已登记首发日期且当前仍在目录内的资产。")}</p>
+    <p className="al-caption">{t("historicalCatalogPublicationRule")}</p>
   ) : null;
   const toolbar = (
     <div className={"al-toolbar" + (isNew ? " al-drill-toolbar" : "")}>
@@ -119,15 +135,6 @@ export default function Directory({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {isNew && (
-        <input
-          type="month"
-          className="al-select"
-          value={props.period}
-          aria-label={t("统计月份")}
-          onChange={(e) => e.target.value && props.changePeriod(e.target.value)}
-        />
-      )}
     </div>
   );
   if (isNew)
@@ -186,7 +193,6 @@ export default function Directory({
       </>
     );
   const total = usage(entries),
-    days = Number(data.cutoff.slice(8, 10)),
     groups = new Map<string, typeof entries>();
   entries.forEach((r) => {
     const name = r.a.kind === "knowledge" ? (r.a.knowledge_category_name || t("未归类")) : (profiles.get(r.a.id) || t("未登记业务方向"));
@@ -219,7 +225,7 @@ export default function Directory({
             </>
           ) : (
             <>
-              {kpi(t("日均使用"), total === null ? null : total / days, t("次 / 日"))}
+              {kpi(t("日均使用"), total === null || !days ? null : total / days, t("次 / 日"))}
               {category !== "skill" &&
                 kpi(t("成功率"), pct(total != null && total + failures ? total / (total + failures) : null))}
             </>
@@ -260,6 +266,7 @@ export default function Directory({
         </div>
         <Card title={t(kindNames[category]) + " · " + t("明细")} caption={fmt(entries.length) + " " + t("项")}>
           {table}
+          <p className="al-caption">{t("replyRatingScope")}</p>
         </Card>
       </section>
     </>

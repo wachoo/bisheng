@@ -3,6 +3,7 @@ import { Outlined } from "bisheng-icons";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+    type ClientPackageArch,
     type ClientPackagePlatform,
     type ClientPackagePublic,
     getPublishedClientPackages,
@@ -12,6 +13,11 @@ const PLATFORM_ORDER: ClientPackagePlatform[] = ["windows", "macos"];
 const PLATFORM_LABELS: Record<ClientPackagePlatform, string> = {
     windows: "Windows",
     macos: "macOS",
+};
+// macOS ships Intel and Apple Silicon builds; the row has to say which one it is.
+const ARCH_LABELS: Record<ClientPackageArch, string> = {
+    x64: "dsh.clientDownloadPage.archX64",
+    arm64: "dsh.clientDownloadPage.archArm64",
 };
 
 function formatSize(bytes: number): string {
@@ -93,7 +99,7 @@ export function ClientDownloadPage() {
                                                 {t("dsh.clientDownloadPage.version", { version: row.version })}
                                             </span>
                                             <span className="text-caption text-text-3">
-                                                {formatSize(row.size)}
+                                                {t(ARCH_LABELS[row.arch])} · {formatSize(row.size)}
                                                 {row.published_at ? ` · ${formatDate(row.published_at)}` : ""}
                                             </span>
                                         </div>

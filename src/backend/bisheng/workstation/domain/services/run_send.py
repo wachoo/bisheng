@@ -606,6 +606,7 @@ async def _blocked_response(
     if not negotiated:
         return chat_service._respond_blocked_workbench(conversation, message, model_info, data, auto_reply)
     answer = await chat_service.persist_blocked_workbench_answer(conversation, model_info, auto_reply)
+    await chat_service.record_blocked_workbench_receipt(conversation, answer.id, message.id)
     return resp_200(
         data={
             "run_id": None,
@@ -818,7 +819,7 @@ async def _send(
     if task_mode:
         knowledge: Any = data.use_knowledge_base.model_dump(mode="json") if data.use_knowledge_base else []
     else:
-        knowledge = await chat_service._resolve_user_kb_selection(data)
+        knowledge = await chat_service._resolve_user_kb_selection(data, login_user)
     tools = [tool.model_dump() for tool in (data.tools or [])]
 
     svc = await run_services()
@@ -951,6 +952,11 @@ async def _start_direct(
         finally:
             persisted.set()
 
+    board_subject = (
+        session_subject
+        if session_subject is not None
+        else SessionSubject.natural_person(tenant_id=tenant_id, user_id=login_user.user_id)
+    )
     projector = DirectRunProjector(
         run_id=result.run_id,
         conversation_id=conversation_id,
@@ -964,6 +970,9 @@ async def _start_direct(
         on_parked=lambda state: run_message_persist.save_parked_answer(
             svc.redis, conversation_id, result.run_id, state
         ),
+        subject=board_subject,
+        conversation=conversation,
+        question_message_id=question.id,
     )
     parked_answer = None
     if is_resume:

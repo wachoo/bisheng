@@ -4,6 +4,7 @@ import type { AppItem } from "~/@types/app";
 import { getRecommendedAppsApi } from "~/api/apps";
 import { writeAppChatOrigin, writeAppChatReturnTo } from "~/pages/appChat/appChatOrigin";
 import { AgentCard } from "~/pages/apps/components/AgentCard";
+import { isRemoteDifyApp } from "~/pages/apps/remoteDifyPaths";
 import { generateUUID } from "~/utils";
 
 interface DailyFeaturedAppsProps {
@@ -34,6 +35,7 @@ export function DailyFeaturedApps({ t, configuredAppIds }: DailyFeaturedAppsProp
       return (res?.data ?? []).flatMap(({ flow_type, type, tags, ...app }) => {
         const flowType = flow_type ?? type;
         if (flowType == null) return [];
+        if (flowType === 35 || isRemoteDifyApp({ flow_type: flowType })) return [];
 
         return [{
           ...app,

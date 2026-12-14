@@ -222,7 +222,9 @@ async def test_ac02_incomplete_enumeration_never_falls_back_to_tenant_scan(case,
 async def test_ac04_super_admin_only_bypasses_enumeration_with_full_scope(case, scope):
     """AC-04: restricted system tokens still enumerate and check their scope."""
     case.actor_mock.return_value = replace(case.actor, super_admin=True, data_scope=scope)
-    case.candidates.return_value.append(_make_space(space_id=999))  # missing tenant, exclude defensively
+    invalid = _make_space(space_id=999)
+    invalid.tenant_id = None
+    case.candidates.return_value.append(invalid)  # missing tenant, exclude defensively
     result = await case.service.get_my_managed_spaces()
     assert all(item.id != 999 for item in result)
     if scope == DATA_SCOPE_ALL:

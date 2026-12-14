@@ -3,6 +3,7 @@ import asyncio
 import logging
 import socket
 import uuid
+from datetime import UTC, datetime
 from functools import partial
 from multiprocessing import Manager, Process, set_start_method
 from multiprocessing.managers import ValueProxy
@@ -85,6 +86,8 @@ def encode_queue_item(
         # F004: the run id the send entry (``run_dispatch.submit``) gave this run.
         # Without it the executor uses the session version id as the run id.
         item["run_id"] = run_id
+    if continue_question is not None:
+        item["turn_token"] = f"{datetime.now(UTC):%Y%m%d%H%M%S%f}-{uuid.uuid4().hex}"
     return item
 
 
@@ -102,6 +105,7 @@ def parse_queue_item(raw: Any) -> dict:
             "continue_question": raw.get("continue_question"),
             "tenant_id": raw.get("tenant_id"),
             "run_id": raw.get("run_id"),
+            **({"turn_token": raw["turn_token"]} if raw.get("turn_token") else {}),
         }
     # Legacy bare-string item == new task.
     return {
@@ -517,6 +521,7 @@ class ScheduleCenterProcess(Process):
                 exec_task.async_continue(
                     session_version_id,
                     question=item["continue_question"],
+                    **({"turn_token": item["turn_token"]} if item.get("turn_token") else {}),
                     **tenant_kwargs,
                 )
             )

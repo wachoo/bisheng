@@ -916,13 +916,7 @@
     "@typescript-eslint/ban-ts-comment": {
       "count": 1
     },
-    "@typescript-eslint/no-empty-object-type": {
-      "count": 1
-    },
     "@typescript-eslint/no-explicit-any": {
-      "count": 7
-    },
-    "@typescript-eslint/no-unused-vars": {
       "count": 2
     }
   },
@@ -933,10 +927,7 @@
   },
   "src/pages/BuildPage/apps.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
+      "count": 4
     }
   },
   "src/pages/BuildPage/assistant/CreateAssistant.tsx": {
@@ -1437,7 +1428,7 @@
       "count": 3
     },
     "@typescript-eslint/no-unused-vars": {
-      "count": 3
+      "count": 2
     },
     "react-hooks/exhaustive-deps": {
       "count": 2

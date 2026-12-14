@@ -8,6 +8,7 @@ const APP_ACTIONS = ["visible", "edit", "publish", "unpublish", "delete", "manag
 interface AppActionTarget {
   id: string | number;
   flow_type?: number;
+  app_kind?: 'hosted' | 'remote_dify';
 }
 
 /** A card fetches only its own resource type when the user opens an action. */
@@ -16,8 +17,9 @@ export function useBuildAppActions() {
   const workflow = useLazyResourceActions("workflow", APP_ACTIONS);
   const assistant = useLazyResourceActions("assistant", APP_ACTIONS);
   const app = useLazyResourceActions("app", APP_ACTIONS);
-  const bucket = (item: AppActionTarget) => item.flow_type === AppNumType.HOSTED_APP
-    ? app : item.flow_type === AppNumType.ASSISTANT ? assistant : workflow;
+  const bucket = (item: AppActionTarget) =>
+    item.flow_type === AppNumType.HOSTED_APP || item.flow_type === AppNumType.REMOTE_DIFY || item.app_kind === 'remote_dify'
+      ? app : item.flow_type === AppNumType.ASSISTANT ? assistant : workflow;
   const load = async (item: AppActionTarget) => {
     const result = await bucket(item).load(String(item.id));
     if (result.hasError) notification.open({ type: "error", description: t("error.checkFailed") });

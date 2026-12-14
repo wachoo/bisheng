@@ -8,7 +8,11 @@ vi.mock('@/controllers/API/tools', () => ({
     getMcpServeByConfig: mocks.parse, createTool: mocks.create, updateTool: mocks.create,
     deleteTool: vi.fn(), testMcpApi: vi.fn(),
 }));
-vi.mock('@/controllers/request', () => ({ showApiError: mocks.error, handleUiRequest: (fn: () => Promise<unknown>) => () => fn().catch(mocks.error) }));
+vi.mock('@/controllers/request', () => ({
+    default: { get: vi.fn().mockResolvedValue({ year: 2026, default_topic: null, topics: [], categories: [] }) },
+    showApiError: mocks.error,
+    handleUiRequest: (fn: () => Promise<unknown>) => () => fn().catch(mocks.error),
+}));
 vi.mock('@/util/utils', () => ({ isValidJSON: (text: string) => { try { JSON.parse(text); return true; } catch { return false; } } }));
 vi.mock('@/components/bs-ui/alertDialog/useConfirm', () => ({ bsConfirm: vi.fn() }));
 vi.mock('@bisheng/ui', async () => {

@@ -123,8 +123,10 @@ env:
   # 当用户的环境前面的网关，不能在同一个端口上既有http又有socket时，需要这个配置，将两个请求区分开，默认可以不用
   # websocket_url: 192.168.106.120:3003
   office_url: http://IP:8701 # onlyoffice 组件地址，需要浏览器能直接访问
-  # 是否展示前端界面上的github和帮助链接
+  # 是否展示前端界面上的帮助文档入口（GitHub 入口已移除）
   show_github_and_help: false
+  # 帮助文档入口地址；留空则不展示入口
+  help_doc_url: https://page.weixin.qq.com/smartpage/p/b1_ARQAdgbLAEYLynxkTJYQdi1Epog?_cef_session_id_=TrkxINK41hx&p=1jigjo&loadStart=1796870625273
   # 是否开启注册
   enable_registration: true
   # 前端上传文件的最大限制，单位MB

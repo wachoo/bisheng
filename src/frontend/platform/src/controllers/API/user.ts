@@ -29,7 +29,7 @@ export interface WeComSsoAvailability {
   login_path: string | null;
 }
 export async function getWeComSsoApi(): Promise<WeComSsoAvailability> {
-  return await axios.get(`/api/v1/user/wecom/availability`, { silent: true });
+  return await axios.get(`/api/v1/user/wecom/availability`, { silent: true, managementContext: 'independent' });
 }
 // 登录
 export async function loginApi(personId, pwd, captcha_key?, captcha?) {

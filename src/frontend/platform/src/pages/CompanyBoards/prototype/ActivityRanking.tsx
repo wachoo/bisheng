@@ -3,7 +3,7 @@ import { useLayerPage } from "../BoardLayerContext";
 import { useState } from "react";
 import { StateView } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
-import type { AssetKind, BoardAsset } from "@/controllers/API/companyBoards";
+import { isExecutionApplicable, type AssetKind, type BoardAsset } from "@/controllers/API/companyBoards";
 import type { TrendPeriod } from "@/controllers/API/activityTrends";
 import { aggregation, fmt, kindNames, pct } from "./ActivityData";
 import { Link, Panel, useText } from "./ActivityWidgets";
@@ -58,7 +58,7 @@ export function ActivityRanking({
     [page, setPage] = useLayerPage();
   const departments = new Map(data.departments.map((d) => [d.id, d.name]));
   const entries = assets
-    .filter((a) => a.kind === kind)
+    .filter((a) => a.kind === kind && isExecutionApplicable(a))
     .map((a) => {
       const m = aggregation(point, a.id);
       const attempts = (m.success || 0) + (m.failed || 0);

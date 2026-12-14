@@ -4,7 +4,7 @@ import { Outlined } from "bisheng-icons";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { useSelectLabels } from "@/components/bs-comp/formFields/useSelectLabels";
-import type { BoardAsset } from "@/controllers/API/companyBoards";
+import { isExecutionApplicable, type BoardAsset } from "@/controllers/API/companyBoards";
 import { currentBoardMonth, resolveBoardMonth } from "../boardPeriod";
 import { associatedAssets, fmt, pct, replyApprovalRate, topicColors, useEmployeeUsage } from "./ActivityData";
 import { TrendNotice, useText } from "./ActivityWidgets";
@@ -76,7 +76,7 @@ export function EmployeeUsageCloud({ view }: { view: PrototypeViewProps }) {
   const topics = view.data.ledger.filter((r) => r.kind === "topic");
   const associations = new Map(topics.map((r) => [r.id, associatedAssets(view, r.id)]));
   const employees = view.data.assets.filter(
-    (r) => r.kind === "employee" && (topic === "all" || associations.get(topic)?.has(r.id)),
+    (r) => r.kind === "employee" && isExecutionApplicable(r) && (topic === "all" || associations.get(topic)?.has(r.id)),
   );
   const query = useEmployeeUsage(scope, employees.length > 0);
   const usage = new Map(query.data?.map((row) => [row.asset_id, row]));

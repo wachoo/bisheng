@@ -166,10 +166,17 @@ def test_compose_sessions_root_is_disk_backed_per_replica():
         # Orphan session dirs from a previous run are cleared, then the runner execs.
         cmd = svc["command"]
         assert cmd[:2] == ["sh", "-c"]
+        assert cmd[2].startswith("chown 0:0 /sessions && chmod 0711 /sessions || exit 1\n")
         assert f"find {root} -mindepth 1 -delete" in cmd[2]
         assert cmd[2].rstrip().endswith("exec python serve.py")
     # Each replica wipes its own directory at start; sharing one would wipe the other's sessions.
     assert len(host_dirs) == 2
+
+
+def test_milvus_stops_before_dependencies_with_grace_period():
+    services = yaml.safe_load(_COMPOSE.read_text(encoding="utf-8"))["services"]
+    assert services["milvus"]["stop_grace_period"] == "35m"
+    assert {"etcd", "minio"} <= set(services["milvus"]["depends_on"])
 
 
 def test_env_example_documents_sandbox_cpus():

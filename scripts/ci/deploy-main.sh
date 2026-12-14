@@ -28,6 +28,7 @@
 #   APP_DIR         部署目录（git clone 位置）   默认 /Data1/app/digitalemployeeplatform
 #   DEPLOY_BRANCH   发布分支                     默认 main
 #   DEPLOY_REMOTE   远端名                       默认 origin
+#   DEPLOY_FETCH_URL 拉取代码的仓库地址（含凭据） 默认 CI 下取 CI_REPOSITORY_URL
 #   VERSION         镜像 tag 前缀                默认 v3.0.2
 #   IMAGE_TAG       完整镜像 tag                 默认 <VERSION>-<CI_COMMIT_SHORT_SHA 或时间戳>
 #   SKIP_GIT_SYNC   1 = 跳过 git 同步            默认 0
@@ -115,8 +116,19 @@ app_git() { ( cd "$APP_DIR" && git "$@" ); }
 if [[ "$SKIP_GIT_SYNC" != "1" ]]; then
   [[ -d "$APP_DIR/.git" ]] || die "$APP_DIR 不是 git 仓库（或用 SKIP_GIT_SYNC=1 跳过同步）"
   info "同步代码：${DEPLOY_REMOTE}/${DEPLOY_BRANCH}（部署目录本地改动会被丢弃）"
-  app_git fetch --prune "$DEPLOY_REMOTE" \
-    "+refs/heads/${DEPLOY_BRANCH}:refs/remotes/${DEPLOY_REMOTE}/${DEPLOY_BRANCH}"
+  # 部署目录的 origin 若是 HTTP，通常没有凭据；job 里没有 TTY，git 无法交互输入用户名/密码。
+  # CI 环境优先使用 CI_REPOSITORY_URL（内含 gitlab-ci-token），手工执行时可显式设置 DEPLOY_FETCH_URL。
+  fetch_url="${DEPLOY_FETCH_URL:-${CI_REPOSITORY_URL:-}}"
+  if [[ -n "$fetch_url" ]]; then
+    info "拉取地址使用 CI 注入的仓库地址（含凭据，不打印）"
+    app_git fetch --prune "$fetch_url" \
+      "+refs/heads/${DEPLOY_BRANCH}:refs/remotes/${DEPLOY_REMOTE}/${DEPLOY_BRANCH}" \
+      || die "拉取代码失败：CI 注入的仓库地址不可用；手工执行请设置 DEPLOY_FETCH_URL"
+  else
+    app_git fetch --prune "$DEPLOY_REMOTE" \
+      "+refs/heads/${DEPLOY_BRANCH}:refs/remotes/${DEPLOY_REMOTE}/${DEPLOY_BRANCH}" \
+      || die "拉取代码失败：$APP_DIR 的 $DEPLOY_REMOTE 是 HTTP 且没有凭据。手工执行请设置 DEPLOY_FETCH_URL，或给 origin 配置 deploy token（见 docs/ci-cd-main-deploy.md）"
+  fi
   app_git checkout -f -B "$DEPLOY_BRANCH" "${DEPLOY_REMOTE}/${DEPLOY_BRANCH}"
 else
   warn "SKIP_GIT_SYNC=1：使用 $APP_DIR 当前代码"

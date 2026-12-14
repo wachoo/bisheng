@@ -74,9 +74,9 @@ runner 的 tag 必须与 `.gitlab-ci.yml` 中的 `gwork-deploy` 一致；在 Git
   ```bash
   stat -c '%u:%g %n' docker/data/*        # chown 前记录
   ```
-- **私有仓库的拉取凭据**：流水线里脚本会 `git fetch` 部署目录，凭据取自部署目录自己的 `.git/config`。用 Project → Settings → Repository → **Deploy tokens**（`read_repository`）克隆或设置 remote：
+- **私有仓库的拉取凭据**：CI 环境下脚本直接用 `CI_REPOSITORY_URL`（内含 `gitlab-ci-token` 的 job token）`git fetch`，不需要额外配置。只有在服务器上**手工**执行脚本时才需要凭据：用 Project → Settings → Repository → **Deploy tokens**（`read_repository`）设置 remote，或给脚本传 `DEPLOY_FETCH_URL`。
   ```bash
-  git -C /Data1/app/digitalemployeeplatform remote set-url origin \
+  cd /Data1/app/digitalemployeeplatform && git remote set-url origin \
     http://<deploy-token-username>:<deploy-token>@10.20.2.33/gitlab/szzb/g-work.git
   ```
   （GitLab 用 HTTPS 自签证书时，runner 注册再加 `--tls-ca-file /etc/gitlab-runner/ca.crt`。）
@@ -125,6 +125,7 @@ sudo usermod -aG docker gitlab-runner && sudo systemctl restart gitlab-runner
 |------|------|------|
 | `APP_DIR` | `/Data1/app/digitalemployeeplatform` | 部署目录 |
 | `DEPLOY_BRANCH` | `main` | 发布分支 |
+| `DEPLOY_FETCH_URL` | CI 下取 `$CI_REPOSITORY_URL` | 拉取代码用的仓库地址；HTTP 仓库没有凭据时靠它带上 job token |
 | `VERSION` | `v3.0.2` | 镜像 tag 前缀（发版时改这里或 GitLab Variables） |
 | `IMAGE_TAG` | `<VERSION>-<commit sha>`（非 CI 环境为时间戳） | 完整 tag；固定它即可回滚 |
 | `SKIP_GIT_SYNC` | `0` | `1` 时跳过 git 同步，直接用部署目录现有代码（调试用） |
@@ -145,3 +146,4 @@ sudo usermod -aG docker gitlab-runner && sudo systemctl restart gitlab-runner
 - **磁盘**：每次发布新增两个镜像，定期 `docker image prune -a`（保留最近几个版本更稳妥）。
 - **排障**：`sudo journalctl -u gitlab-runner -f` 看 job 执行；脚本输出每行带时间戳，`docker compose ps` 结果在末尾打印。
 - **`error: 无法打开 .git/FETCH_HEAD：权限不够`**：部署目录属主不是 runner 用户（多为曾被 root 克隆/操作过）。按第 5 步 `chown` 给 runner 用户（先记录 `docker/data/*` 的 bind mount 属主再恢复）。
+- **`fatal: could not read Username for 'http://10.20.2.33'`**：部署目录的 `origin` 是 HTTP 且没有凭据。CI 下脚本自动改用 `CI_REPOSITORY_URL`（job token）；手工执行时设 `DEPLOY_FETCH_URL` 或按第 5 步配 deploy token。

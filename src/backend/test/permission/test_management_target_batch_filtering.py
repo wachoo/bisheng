@@ -14,6 +14,9 @@ import pytest
 from bisheng.common.errcode.permission import PermissionInvalidResourceError
 from bisheng.core.context.tenant import management_tenant_scope
 from bisheng.permission.application import business_authorization as business
+from bisheng.permission.domain.schemas import VerifiedPermissionTarget
+from bisheng.permission.domain.services.data_scope import DATA_SCOPE_ALL, DATA_SCOPE_PERSONAL
+from bisheng.permission.domain.services.permission_action_service import PermissionActor
 
 _MANAGED_TENANT = 60
 # id -> owning tenant; an id that is absent here has been deleted.
@@ -28,7 +31,13 @@ def _install_registry(monkeypatch, *, super_admin: bool):
     async def resolve(*, resource_type, resource_id, actor, action):
         if _RECORDS.get(resource_id) != _MANAGED_TENANT:
             raise PermissionInvalidResourceError()
-        return SimpleNamespace(resource_type=resource_type, resource_id=resource_id)
+        return VerifiedPermissionTarget.from_business_service(
+            resource_type=resource_type,
+            resource_id=resource_id,
+            tenant_id=_RECORDS[resource_id],
+            resource_version=1,
+            context_version="1",
+        )
 
     registry = SimpleNamespace(
         port_for=lambda _: SimpleNamespace(load_permission_record=load_permission_record),
@@ -38,9 +47,11 @@ def _install_registry(monkeypatch, *, super_admin: bool):
     runtime = SimpleNamespace(
         batch_check_actions=AsyncMock(side_effect=lambda actor, targets, action: [True] * len(targets))
     )
-    actor = SimpleNamespace(
+    actor = PermissionActor(
+        user_id=7,
+        current_tenant_id=_MANAGED_TENANT,
         super_admin=super_admin,
-        data_scope=business.DATA_SCOPE_ALL if super_admin else "narrowed",
+        data_scope=DATA_SCOPE_ALL if super_admin else DATA_SCOPE_PERSONAL,
     )
     monkeypatch.setattr(business, "get_f048_resource_registry", AsyncMock(return_value=registry))
     monkeypatch.setattr(business, "get_f048_runtime", AsyncMock(return_value=runtime))

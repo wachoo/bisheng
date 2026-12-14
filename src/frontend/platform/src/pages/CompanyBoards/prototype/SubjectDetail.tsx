@@ -149,8 +149,8 @@ function Asset(
     asset = data.assets.find((a) => a.id === id);
   const { t } = useTranslation("activityCharts");
   const { t: tBoard } = useTranslation("companyBoards");
-  const { t: tMonitor } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
   const { active } = useContext(BoardLayerContext);
+  const { t: tMonitor } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
   const [status, setStatus] = useState(""),
     [search, setSearch] = useState(""),
     [page, setPage] = useLayerPage();
@@ -189,7 +189,7 @@ function Asset(
       ),
     enabled: !!asset && active && isExecutionApplicable(asset),
   });
-  const trends = useDetailTrends(props.board);
+  const trends = useDetailTrends(props.board, !!asset && isExecutionApplicable(asset));
   if (!asset) return <p className="al-empty">当前资产目录中未找到此资产。</p>;
   const owner = asset.department_id;
   const reportingOwner = data.departments.find(department => department.id === owner);

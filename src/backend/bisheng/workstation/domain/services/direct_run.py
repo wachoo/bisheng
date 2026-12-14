@@ -950,6 +950,7 @@ class DirectRunner:
             if executor is not None and getattr(executor, "workspace_prefix", None):
                 # ``sync_to_workspace`` calls it for every file it mirrored.
                 executor.on_workspace_file = relay.synced
+                executor.on_workspace_publication = relay.synced
 
     async def _cleanup_local(self, ctx: DirectRunContext) -> None:
         """Remove the local cache of the workspace; object storage keeps the files (C8).
@@ -1488,7 +1489,9 @@ class DirectRunner:
             create_cache_dir=False,
             # T055: a file stored under ``output/`` becomes a ``file`` event at once.
             on_output_file=(
-                FileEventRelay(sink, run_id=ctx.run_id, workspace_prefix=prefix) if sink is not None else None
+                FileEventRelay(sink, run_id=ctx.run_id, workspace_prefix=prefix, record_production=True)
+                if sink is not None
+                else None
             ),
         )
 

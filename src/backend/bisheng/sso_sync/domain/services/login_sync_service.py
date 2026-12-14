@@ -31,6 +31,7 @@ from bisheng.core.context.tenant import (
 from bisheng.database.constants import (
     USER_DISABLE_SOURCE_GATEWAY,
     USER_DISABLE_SOURCE_ORG_SYNC,
+    AdminRole,
     DefaultRole,
 )
 from bisheng.database.models.audit_log import AuditLogDao
@@ -40,6 +41,7 @@ from bisheng.database.models.department_admin_grant import (
     DEPARTMENT_ADMIN_GRANT_SOURCE_SSO,
     DepartmentAdminGrantDao,
 )
+from bisheng.database.models.role import RoleDao
 from bisheng.database.models.tenant import ROOT_TENANT_ID
 from bisheng.department.domain.services.department_change_handler import (
     DepartmentChangeHandler,

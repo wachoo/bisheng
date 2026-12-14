@@ -15,9 +15,11 @@ from bisheng.common.models.space_channel_member import (
     SpaceChannelMemberDao,
     UserRoleEnum,
 )
+from bisheng.common.request_scope import get_admitted_request_scope
 from bisheng.core.context.tenant import bypass_tenant_filter, get_current_tenant_id, strict_tenant_filter
 from bisheng.database.models.department import DepartmentDao
 from bisheng.department.application.directory import organization_directory_scope, require_directory_department
+from bisheng.department.domain.schemas.directory_scope import current_directory_scope
 from bisheng.department.domain.services.department_service import DepartmentService
 from bisheng.knowledge.domain.models.department_knowledge_space import (
     DepartmentKnowledgeSpaceDao,
@@ -383,7 +385,8 @@ class DepartmentKnowledgeSpaceService:
 
         tenant = get_current_tenant_id() or login_user.tenant_id
         dept_map = await cls._load_departments(dept_ids)
-        existing = await DepartmentKnowledgeSpaceDao.aget_by_department_ids(list(dept_map.keys()))
+        with strict_tenant_filter():
+            existing = await DepartmentKnowledgeSpaceDao.aget_by_department_ids(list(dept_map))
         if existing:
             raise DepartmentKnowledgeSpaceExistsError(
                 msg=f"Department knowledge space already exists: {sorted({row.department_id for row in existing})}"
@@ -502,10 +505,21 @@ class DepartmentKnowledgeSpaceService:
         svc = KnowledgeSpaceService(request=request, login_user=login_user)
         return await svc._format_basic_spaces(space_ids, order_by)
 
-    @staticmethod
-    async def management_status(user, department_only=True, include_hidden=True, order_by="name"):
-        return await space_status(get_current_tenant_id() or user.tenant_id,
-                                  department_only=department_only, include_hidden=include_hidden, order_by=order_by)
+    @classmethod
+    async def management_status(
+        cls, login_user: UserPayload, department_only: bool = True, include_hidden: bool = True, order_by: str = "name"
+    ) -> list[dict]:
+        await cls._ensure_tenant_admin(login_user)
+        tenant = get_current_tenant_id() or login_user.tenant_id
+        async with organization_directory_scope():
+            directory = current_directory_scope.get()
+        return await space_status(
+            tenant,
+            department_only=department_only,
+            include_hidden=include_hidden,
+            order_by=order_by,
+            directory=directory,
+        )
 
     @classmethod
     async def get_all_department_spaces(
@@ -515,7 +529,7 @@ class DepartmentKnowledgeSpaceService:
         login_user: UserPayload,
         order_by: str = "update_time",
         include_hidden: bool = False,
-    ) -> list[dict]:
+    ) -> list[KnowledgeSpaceInfoResp]:
         """Return every department knowledge space for the management surface.
 
         ``include_hidden`` is False for the "已创建知识空间" list (hidden spaces
@@ -523,7 +537,18 @@ class DepartmentKnowledgeSpaceService:
         ones so they can be restored).
         """
         await cls._ensure_tenant_admin(login_user)
-        return await cls.management_status(login_user, include_hidden=include_hidden, order_by=order_by)
+        with strict_tenant_filter():
+            bindings = await DepartmentKnowledgeSpaceDao.aget_all()
+            space_ids = [binding.space_id for binding in bindings if include_hidden or not binding.is_hidden]
+            if not space_ids:
+                return []
+            spaces = await KnowledgeDao.async_get_spaces_by_ids(space_ids, order_by=order_by)
+            results = [KnowledgeSpaceInfoResp(**space.model_dump()) for space in spaces]
+            svc = KnowledgeSpaceService(request=request, login_user=login_user)
+            await svc._populate_root_file_counts(results)
+            admitted = get_admitted_request_scope()
+            directory_tenant_id = admitted.tenant_id if admitted is not None and admitted.kind == "tenant" else None
+            return await svc._decorate_department_metadata(results, directory_tenant_id=directory_tenant_id)
 
     @classmethod
     async def set_spaces_hidden(

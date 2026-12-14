@@ -6,7 +6,7 @@ import shutil
 import time
 import traceback
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from contextvars import Token
 from datetime import UTC, datetime
 
@@ -110,6 +110,7 @@ class ConversationBusyError(TaskAlreadyInProgressError):
     holder ends (``RunDispatchService.claim_or_wait``). A subclass of
     ``TaskAlreadyInProgressError`` so every entry point leaves the record alone.
     """
+
 
 _PPTD_PROJECT_DIR = f"{SCRATCH_DIR}/deck"
 
@@ -1440,23 +1441,25 @@ class LinsightWorkflowTask:
         # subagent and no longer strips `task`, so subgraph events ARE emitted
         # with a non-empty namespace. The mapper drops namespaced todos (the main
         # plan stays clean) and tags namespaced tool steps step_type="subagent".
-        async for chunk in task_stream(
+        stream = task_stream(
             agent,
             session_model,
             agent_input,
             config=config,
             stream_mode=["updates", "messages", "values"],
             subgraphs=True,
-        ):
-            mode, raw, namespace = self._unpack_stream_chunk(chunk)
-            # Capture the agent's latest top-level reply as a fallback
-            # answer for the no-TaskEnd case (e.g. a greeting the planner
-            # answers directly without spawning sub-tasks), plus whether it
-            # left tool calls pending (drives the abort classification).
-            if mode == "values" and not namespace and isinstance(raw, dict):
-                self._capture_values_snapshot(raw)
-            for event in await self._normalize_chunk(mapper, mode, raw, namespace):
-                await self._handle_event(agent, event, session_model)
+        )
+        async with aclosing(stream):
+            async for chunk in stream:
+                mode, raw, namespace = self._unpack_stream_chunk(chunk)
+                # Capture the agent's latest top-level reply as a fallback
+                # answer for the no-TaskEnd case (e.g. a greeting the planner
+                # answers directly without spawning sub-tasks), plus whether it
+                # left tool calls pending (drives the abort classification).
+                if mode == "values" and not namespace and isinstance(raw, dict):
+                    self._capture_values_snapshot(raw)
+                for event in await self._normalize_chunk(mapper, mode, raw, namespace):
+                    await self._handle_event(agent, event, session_model)
 
     async def _run_until_terminated(self, execution) -> bool:
         """Run the coroutine ``execution`` until it ends or the run is terminated.
@@ -2335,8 +2338,7 @@ class LinsightWorkflowTask:
                 entries = ls_res.entries or []
                 # The bundled PPT skill keeps its resumable project in the temporary zone.
                 if zone == _PPTD_PROJECT_DIR and not any(
-                    not entry.get("is_dir") and entry.get("path") == f"/{zone}/deck.pptd"
-                    for entry in entries
+                    not entry.get("is_dir") and entry.get("path") == f"/{zone}/deck.pptd" for entry in entries
                 ):
                     continue
                 for entry in entries:
@@ -3214,7 +3216,7 @@ class LinsightWorkflowTask:
                 produced_at=datetime.fromisoformat(file["produced_at"]),
             )
             for file in final_files
-            if file.get("object_path") and file.get("produced_at")
+            if file.get("object_path") and file.get("produced_at") and not file.get("reused_for_preview")
         ]
         try:
             run_id, _ = await task_round(tenant_id, session_model.id)

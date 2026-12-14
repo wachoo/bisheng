@@ -55,9 +55,7 @@ def _gateway_404_error():
         text=_GATEWAY_404_PAGE,
         request=httpx.Request("POST", "https://provider.example/v1/chat/completions"),
     )
-    return openai.NotFoundError(
-        f"model=test-model: {_GATEWAY_404_PAGE}", response=response, body=_GATEWAY_404_PAGE
-    )
+    return openai.NotFoundError(f"model=test-model: {_GATEWAY_404_PAGE}", response=response, body=_GATEWAY_404_PAGE)
 
 
 def test_gateway_html_404_returns_friendly_task_error():

@@ -520,6 +520,8 @@ class KnowledgeSpaceService(KnowledgeUtils):
     async def _decorate_department_metadata(
         self,
         spaces: list[KnowledgeSpaceInfoResp],
+        *,
+        directory_tenant_id: int | None = None,
     ) -> list[KnowledgeSpaceInfoResp]:
         if not spaces:
             return spaces
@@ -528,8 +530,15 @@ class KnowledgeSpaceService(KnowledgeUtils):
         if not bindings:
             return spaces
         binding_map = {binding.space_id: binding for binding in bindings}
-        departments = await DepartmentDao.aget_by_ids([binding.department_id for binding in bindings])
-        department_name_map = {dept.id: dept.name for dept in departments}
+        department_ids = [binding.department_id for binding in bindings]
+        if directory_tenant_id is None:
+            departments = await DepartmentDao.aget_by_ids(department_ids)
+            department_name_map = {dept.id: dept.name for dept in departments}
+        else:
+            from bisheng.department.application.directory import department_display_records
+
+            departments = await department_display_records(directory_tenant_id, department_ids)
+            department_name_map = {dept_id: department.name for dept_id, department in departments.items()}
         for space in spaces:
             binding = binding_map.get(int(space.id))
             if binding is None:
@@ -1150,8 +1159,11 @@ class KnowledgeSpaceService(KnowledgeUtils):
 
     async def _require_read_permission(self, space_id: int) -> Knowledge:
         space = await KnowledgeDao.aquery_by_id(space_id)
-        if (not space or space.type != KnowledgeTypeEnum.SPACE.value
-                or space.tenant_id != (get_current_tenant_id() or self.login_user.tenant_id)):
+        if (
+            not space
+            or space.type != KnowledgeTypeEnum.SPACE.value
+            or space.tenant_id != (get_current_tenant_id() or self.login_user.tenant_id)
+        ):
             raise SpaceNotFoundError()
         await self._require_action("knowledge_space", space_id, "visible")
         return space
@@ -1167,8 +1179,11 @@ class KnowledgeSpaceService(KnowledgeUtils):
         callers must also authorize the requested container before scanning.
         """
         space = await KnowledgeDao.aquery_by_id(space_id)
-        if (not space or space.type != KnowledgeTypeEnum.SPACE.value
-                or space.tenant_id != (get_current_tenant_id() or self.login_user.tenant_id)):
+        if (
+            not space
+            or space.type != KnowledgeTypeEnum.SPACE.value
+            or space.tenant_id != (get_current_tenant_id() or self.login_user.tenant_id)
+        ):
             raise SpaceNotFoundError()
         parent_folder = None
         if parent_id:
@@ -1201,8 +1216,11 @@ class KnowledgeSpaceService(KnowledgeUtils):
 
     async def _require_space_info_permission(self, space_id: int) -> tuple[Knowledge, bool]:
         space = await KnowledgeDao.aquery_by_id(space_id)
-        if (not space or space.type != KnowledgeTypeEnum.SPACE.value
-                or space.tenant_id != (get_current_tenant_id() or self.login_user.tenant_id)):
+        if (
+            not space
+            or space.type != KnowledgeTypeEnum.SPACE.value
+            or space.tenant_id != (get_current_tenant_id() or self.login_user.tenant_id)
+        ):
             raise SpaceNotFoundError()
         if await self._check_action(
             "knowledge_space",
@@ -2350,7 +2368,8 @@ class KnowledgeSpaceService(KnowledgeUtils):
                 if system_scope:
                     action_map = {
                         str(space.id): frozenset(("visible", "edit", "manage_permission"))
-                        for space in spaces if not requires_space_content_grant(space)
+                        for space in spaces
+                        if not requires_space_content_grant(space)
                     }
                 check_spaces = [space for space in spaces if str(space.id) not in action_map]
                 if check_spaces:

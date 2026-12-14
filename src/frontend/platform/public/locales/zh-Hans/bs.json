@@ -342,8 +342,8 @@
     }
   },
   "menu": {
-    "companyBoardRoleScope": "开启领导看板后，持有此角色的用户可查看公司级汇总。台账填报和反馈处置需使用全部部门角色。",
-    "companyBoardDepartmentAdminHint": "部门管理员可配置监控看板。领导看板由公司管理员授权。",
+    "companyBoardRoleScope": "开启驾驶舱后，持有此角色的用户可查看公司级汇总。台账和反馈处置需使用全部部门角色。",
+    "companyBoardDepartmentAdminHint": "部门管理员可配置监控。驾驶舱由公司管理员授权。",
     "companyBoards": "公司看板",
     "companyLeadboard": "驾驶舱",
     "companyMonitorboard": "监  控",

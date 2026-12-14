@@ -18,6 +18,8 @@ from bisheng.knowledge.domain.models.department_knowledge_space import (
     DepartmentKnowledgeSpace,
     DepartmentKnowledgeSpaceDao,
 )
+from bisheng.knowledge.domain.models.knowledge import AuthTypeEnum, Knowledge, KnowledgeState, KnowledgeTypeEnum
+from bisheng.knowledge.domain.models.knowledge_file import KnowledgeFile
 from bisheng.knowledge.domain.schemas.knowledge_space_schema import (
     DepartmentKnowledgeSpaceBatchCreateReq,
     DepartmentKnowledgeSpaceBatchItem,
@@ -100,3 +102,59 @@ async def test_child_hide_cannot_update_root_or_other_tenant_bindings(directory_
         async with directory_db.sessions() as session:
             rows = (await session.exec(select(DepartmentKnowledgeSpace))).all()
             assert {row.tenant_id: row.is_hidden for row in rows} == {1: False, 2: True, 3: False}
+
+
+async def test_admin_lists_restricted_space_metadata_using_mounted_department(directory_db, monkeypatch):
+    from bisheng.knowledge.domain.models import department_knowledge_space, knowledge, knowledge_file
+    from bisheng.knowledge.domain.repositories import space_status
+
+    await directory_db.create(DepartmentKnowledgeSpace, Knowledge, KnowledgeFile)
+    for data_module in (department_knowledge_space, knowledge, knowledge_file, space_status):
+        monkeypatch.setattr(data_module, "get_async_db_session", directory_db.sessions)
+    monkeypatch.setattr("bisheng.permission.application.relation_api.is_tenant_admin", AsyncMock(return_value=True))
+
+    with bypass_tenant_filter():
+        async with directory_db.sessions() as db:
+            for tenant, dept in [(2, 30), (3, 40)]:
+                db.add(
+                    Knowledge(
+                        id=100 + tenant,
+                        tenant_id=tenant,
+                        name=f"Private space {tenant}",
+                        description="Space description",
+                        type=KnowledgeTypeEnum.SPACE.value,
+                        state=KnowledgeState.REBUILDING.value,
+                        auth_type=AuthTypeEnum.PRIVATE,
+                    )
+                )
+                db.add(DepartmentKnowledgeSpace(tenant_id=tenant, department_id=dept, space_id=100 + tenant))
+            db.add(
+                Knowledge(
+                    id=104,
+                    tenant_id=2,
+                    name="Unfinished copy",
+                    type=KnowledgeTypeEnum.SPACE.value,
+                    state=KnowledgeState.COPYING.value,
+                    auth_type=AuthTypeEnum.PRIVATE,
+                    copy_source_id=102,
+                )
+            )
+            db.add(DepartmentKnowledgeSpace(tenant_id=2, department_id=20, space_id=104))
+            await db.commit()
+
+    user = UserPayload(user_id=77, tenant_id=2, user_role=[])
+    token = admitted_request_scope.set(SimpleNamespace(kind="tenant", tenant_id=2))
+    try:
+        with tenant_execution_scope(2):
+            rows = await module.DepartmentKnowledgeSpaceService.get_all_department_spaces(request=None, login_user=user)
+            status = await module.DepartmentKnowledgeSpaceService.management_status(user)
+    finally:
+        admitted_request_scope.reset(token)
+
+    assert [(row.id, row.department_name) for row in rows] == [(102, "leaf")]
+    assert rows[0].description == "Space description"
+    assert rows[0].file_num == 0
+    assert [(row["id"], row["department_name"], row["state"]) for row in status] == [
+        (102, "leaf", KnowledgeState.REBUILDING.value),
+        (104, "A", KnowledgeState.COPYING.value),
+    ]

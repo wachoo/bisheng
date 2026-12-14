@@ -559,14 +559,10 @@ async def get_final_result_file(
                 reason,
             )
             continue
-        final_result_files.append(
-            {
-                "file_name": file_info["file_name"],
-                "file_path": file_info["file_path"],
-                "file_md5": file_info["file_md5"],
-                "file_id": file_info["file_id"],
-            }
-        )
+        result_file = {key: file_info[key] for key in ("file_name", "file_path", "file_md5", "file_id")}
+        if _is_unmodified_leftover(file_info, baseline_paths):
+            result_file["reused_for_preview"] = True
+        final_result_files.append(result_file)
 
     async def upload_file_to_minio(final_file_info: dict) -> dict | None:
         """Upload files toMinIOand returns file information"""

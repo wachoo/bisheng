@@ -342,8 +342,8 @@
     }
   },
   "menu": {
-    "companyBoardRoleScope": "Enabling the leadership dashboard lets members with this role view company-wide summaries. Register and feedback permissions require an all-departments role.",
-    "companyBoardDepartmentAdminHint": "Department administrators can enable the monitoring dashboard. Company administrators grant access to the leadership dashboard.",
+    "companyBoardRoleScope": "Enabling the cockpit lets members with this role view company-wide summaries. Ledger and feedback permissions require an all-departments role.",
+    "companyBoardDepartmentAdminHint": "Department administrators can configure monitoring. Company administrators grant access to the cockpit.",
     "companyBoards": "Company dashboards",
     "companyLeadboard": "Cockpit",
     "companyMonitorboard": "Monitoring",

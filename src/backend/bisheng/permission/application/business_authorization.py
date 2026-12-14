@@ -38,6 +38,7 @@ def _tenant_admin_business_visibility(actor: PermissionActor, target: VerifiedPe
         and actor.data_scope == DATA_SCOPE_ALL
         and actor.current_tenant_id in actor.tenant_admin_tenant_ids
         and target.tenant_id == actor.current_tenant_id
+        and not target.requires_content_grant
     )
 
 
@@ -170,13 +171,13 @@ async def check_business_action(
         actor=actor,
         action=action,
     )
-    if _tenant_admin_business_visibility(actor, target, action):
-        return True
     if resource_type in _KNOWLEDGE_RESOURCES and actor.super_admin and actor.data_scope == DATA_SCOPE_ALL:
         if target.tenant_id != actor.current_tenant_id:
             return False
         if not target.requires_content_grant:
             return True
+    if _tenant_admin_business_visibility(actor, target, action):
+        return True
     runtime = await get_f048_runtime()
     return await runtime.check_action(actor, target, action)
 
@@ -289,15 +290,15 @@ async def batch_check_business_actions(
                 continue
             if isinstance(resolution, BaseException):
                 raise resolution
-            if _tenant_admin_business_visibility(actor, resolution, action):
-                result[resource_id].add(action)
-                continue
             if resource_type in _KNOWLEDGE_RESOURCES and actor.super_admin and actor.data_scope == DATA_SCOPE_ALL:
                 if resolution.tenant_id != actor.current_tenant_id:
                     continue
                 if not resolution.requires_content_grant:
                     result[resource_id].add(action)
                     continue
+            if _tenant_admin_business_visibility(actor, resolution, action):
+                result[resource_id].add(action)
+                continue
             targets.append(resolution)
             target_ids.append(resource_id)
         for offset in range(0, len(targets), _MAX_BATCH_CHECKS):

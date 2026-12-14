@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -13,6 +14,7 @@ from bisheng.linsight.domain import utils as linsight_utils
 from bisheng.linsight.domain.models.linsight_session_version import LinsightSessionVersion
 from bisheng.linsight.domain.task_exec import LinsightWorkflowTask
 from bisheng.workstation.domain.services import chat_service
+from bisheng.workstation.domain.services.workbench_deliveries import copied_workbench_deliveries
 
 
 @pytest.fixture
@@ -120,6 +122,22 @@ FOREIGN = "/tmp-dir/cccccccccccccccccccccccccccccccc.xlsx"
 TOOL_FINISHED_MS = 1_798_000_000_123
 
 
+def test_workspace_copy_deduplicates_only_the_matching_publication_and_keeps_its_own_time():
+    files = [
+        {"workspace_file_id": "a", "file_name": "report.xlsx", "object_name": "chat/answers/report.xlsx"},
+        {"workspace_file_id": "b", "file_name": "chart.svg", "object_name": "chat/answers/chart.svg"},
+        {"file_name": "uncopied.md", "object_name": "workspace/output/uncopied.md"},
+    ]
+    events = {
+        "a": {"publication_key": sha256(PUBLISHED.encode()).hexdigest(), "produced_at_ms": TOOL_FINISHED_MS},
+        "b": {"produced_at_ms": TOOL_FINISHED_MS},
+    }
+    copies = copied_workbench_deliveries(files, events, "bisheng", [deliveries.SessionDelivery(PUBLISHED)])
+    assert [(file.object_path, file.produced_at) for file in copies] == [
+        ("/bisheng/chat/answers/chart.svg", datetime.fromtimestamp(TOOL_FINISHED_MS / 1000, tz=UTC))
+    ]
+
+
 def _code_event(urls, *, status=0, error=None, name=chat_service.CODE_INTERPRETER_TOOL_KEY):
     return {
         "type": "tool_call",
@@ -204,11 +222,14 @@ def test_daily_e2b_images_require_a_successful_upload_receipt(error):
     assert [file.object_path for file in files] == ([image] if error is None else [])
 
 
-@pytest.mark.parametrize(("error", "stopped", "expected"), [
-    (None, False, "success"),
-    ({"name": "RuntimeError", "value": "failed"}, False, "failed"),
-    (None, True, "cancelled"),
-])
+@pytest.mark.parametrize(
+    ("error", "stopped", "expected"),
+    [
+        (None, False, "success"),
+        ({"name": "RuntimeError", "value": "failed"}, False, "failed"),
+        (None, True, "cancelled"),
+    ],
+)
 async def test_direct_projector_records_board_turn_for_verified_owner(monkeypatch, error, stopped, expected):
     from bisheng.common.services.config_service import settings
     from bisheng.company_board.domain.services import deliveries, workbench_observation
@@ -222,7 +243,7 @@ async def test_direct_projector_records_board_turn_for_verified_owner(monkeypatc
     monkeypatch.setattr(deliveries, "record_session_deliveries", record)
     monkeypatch.setattr(type(settings), "get_minio_conf", lambda _: MinioConf(sharepoint="objects.test"))
     (tmp_path_file,) = [PUBLISHED]
-    delivery = object()
+    delivery = deliveries.SessionDelivery(tmp_path_file)
     monkeypatch.setattr(workbench_deliveries, "daily_chat_deliveries", lambda *a, **k: [delivery])
 
     subject = SessionSubject.natural_person(tenant_id=3, user_id=7)
@@ -230,8 +251,13 @@ async def test_direct_projector_records_board_turn_for_verified_owner(monkeypatc
         chat_id="chat-1", user_id=7, tenant_id=3, api_subject_type=None, is_delete=False, name="报告"
     )
     projector = DirectRunProjector(
-        run_id="run-1", conversation_id="chat-1", user_id=7, sender="model",
-        subject=subject, conversation=conversation, question_message_id=51,
+        run_id="run-1",
+        conversation_id="chat-1",
+        user_id=7,
+        sender="model",
+        subject=subject,
+        conversation=conversation,
+        question_message_id=51,
     )
     turn = direct_run_turn.open_turn("chat-1", "run-1")
     turn.observation = clock
@@ -261,8 +287,13 @@ async def test_direct_projector_skips_board_turn_for_foreign_session(monkeypatch
         chat_id="chat-1", user_id=9, tenant_id=3, api_subject_type=None, is_delete=False, name="报告"
     )
     projector = DirectRunProjector(
-        run_id="run-1", conversation_id="chat-1", user_id=7, sender="model",
-        subject=subject, conversation=conversation, question_message_id=51,
+        run_id="run-1",
+        conversation_id="chat-1",
+        user_id=7,
+        sender="model",
+        subject=subject,
+        conversation=conversation,
+        question_message_id=51,
     )
     await projector._record_board_turn(SimpleNamespace(id=52, user_id=7), error=None, stopped=False)
     daily.assert_not_awaited()

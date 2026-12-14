@@ -561,11 +561,13 @@ class DirectRunProjector:
             len(citation_items),
             error is not None,
         )
-        await self._record_board_turn(saved, error=error, stopped=stopped)
+        await self._record_board_turn(saved, files, error=error, stopped=stopped)
         if self._on_persisted is not None:
             await self._on_persisted(saved)
 
-    async def _record_board_turn(self, saved: ChatMessage, *, error: dict[str, Any] | None, stopped: bool) -> None:
+    async def _record_board_turn(
+        self, saved: ChatMessage, files: list[dict] | None = None, *, error: dict[str, Any] | None, stopped: bool
+    ) -> None:
         """Project this saved turn into the workbench department metrics.
 
         Same rules as the legacy daily stream: only a natural person's own saved
@@ -593,17 +595,23 @@ class DirectRunProjector:
         db_content = {"msg": self.final_msg, "events": self.events}
         try:
             await daily_receipt(subject, conversation, saved.id, self._question_message_id, status, clock)
-            if not any(event.get("tool_name") == chat_service.CODE_INTERPRETER_TOOL_KEY for event in self.events):
+            if self._content_safety or (not self._files and not self.events):
                 return
             from bisheng.common.services.config_service import settings
             from bisheng.company_board.domain.services.deliveries import record_session_deliveries
-            from bisheng.workstation.domain.services.workbench_deliveries import daily_chat_deliveries
+            from bisheng.workstation.domain.services.workbench_deliveries import (
+                copied_workbench_deliveries,
+                daily_chat_deliveries,
+            )
 
             storage = settings.get_minio_conf()
-            files = daily_chat_deliveries(
+            outputs = daily_chat_deliveries(
                 db_content, tmp_bucket=storage.tmp_bucket, storage_hosts=(storage.sharepoint, storage.endpoint)
             )
-            if files:
+            outputs.extend(
+                copied_workbench_deliveries(files or [], self._files, storage.public_bucket or "bisheng", outputs)
+            )
+            if outputs:
                 await record_session_deliveries(
                     source="workbench",
                     tenant_id=subject.tenant_id,
@@ -611,7 +619,7 @@ class DirectRunProjector:
                     asset_id="workbench",
                     run_id=str(saved.id),
                     message_id=saved.id,
-                    files=files,
+                    files=outputs,
                 )
         except Exception:
             logger.exception(

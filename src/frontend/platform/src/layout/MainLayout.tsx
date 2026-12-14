@@ -254,8 +254,10 @@ export default function MainLayout() {
                                 (isSuperAdmin || user.web_menu?.includes("company_" + board)) &&
                                 window.APP_CONFIG?.companyBoardMenus?.[board] !== false &&
                                 <NavLink key={board} to={"/" + board} className={pendingNavClass("company_" + board)}>
-                                    <Outlined.Dashboard />
-                                    <span>{t(board === "leadboard" ? "menu.companyLeadboard" : "menu.companyMonitorboard")}</span>
+                                    <Outlined.Dashboard className="h-4 w-4 my-4 mr-2 shrink-0" />
+                                    <span className="mx-[14px] max-w-[48px] text-[14px] leading-[48px]">
+                                        {t(board === "leadboard" ? "menu.companyLeadboard" : "menu.companyMonitorboard")}
+                                    </span>
                                 </NavLink>
                             ))}
                             {showAdminNav("board") && window.APP_CONFIG?.companyBoardMenus?.dashboard !== false && (
@@ -272,8 +274,10 @@ export default function MainLayout() {
                             {(isSuperAdmin || (user.web_menu?.includes("company_monitorboard") && user.web_menu?.includes("company_board_ledger"))) &&
                                 window.APP_CONFIG?.companyBoardMenus?.monitorboard !== false && (
                                 <NavLink to={ledgerPath} className={pendingNavClass("company_board_ledger")}>
-                                    <Outlined.Edit />
-                                    <span>{t("menu.companyBoardLedger")}</span>
+                                    <Outlined.Edit className="h-4 w-4 my-4 mr-2 shrink-0" />
+                                    <span className="mx-[14px] max-w-[48px] text-[14px] leading-[48px]">
+                                        {t("menu.companyBoardLedger")}
+                                    </span>
                                 </NavLink>
                             )}
                             {(showAdminNav("build") || canManageWorkbenchConfig) && (

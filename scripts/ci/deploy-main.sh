@@ -86,6 +86,15 @@ docker info >/dev/null 2>&1 \
 [[ -d "$APP_DIR/src/backend" ]] || die "缺少后端源码目录：$APP_DIR/src/backend"
 [[ -d "$APP_DIR/src/frontend" ]] || die "缺少前端源码目录：$APP_DIR/src/frontend"
 
+# 部署目录必须对运行 runner 的用户可写：fetch 写 .git/FETCH_HEAD，checkout -f 改工作区，发布写回 .env。
+# 常见于部署目录曾被 root 克隆/操作过，runner 用户只剩只读权限（git 报 “无法打开 .git/FETCH_HEAD：权限不够”）。
+if [[ "$SKIP_GIT_SYNC" != "1" ]]; then
+  if [[ ! -w "$APP_DIR" || ! -w "$APP_DIR/.git" ]]; then
+    die "部署目录不可写：$APP_DIR 属主 $(stat -c '%U:%G' "$APP_DIR" 2>/dev/null || echo 未知)，当前用户 $(id -un)。在部署机执行：sudo chown -R $(id -un):$(id -gn) $APP_DIR（docker/data 下的 bind mount 需先记录并恢复原属主，见 docs/ci-cd-main-deploy.md）"
+  fi
+fi
+[[ -w "$COMPOSE_DIR" ]] || die "docker 目录不可写：$COMPOSE_DIR（发布要写回 .env），属主 $(stat -c '%U:%G' "$COMPOSE_DIR" 2>/dev/null || echo 未知)，当前用户 $(id -un)"
+
 # 前端 Dockerfile 用 RUN --mount=type=cache 缓存 pnpm store，需要 BuildKit。
 export DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-1}"
 

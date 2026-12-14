@@ -306,11 +306,11 @@
     "bottomText": "Bisheng"
   },
   "menu": {
-    "companyBoardRoleScope": "Company-wide roles may receive leadership, register and feedback permissions. Department roles may receive monitoring access.",
+    "companyBoardRoleScope": "Company-wide roles may receive cockpit, ledger and feedback permissions. Department roles may receive monitoring access.",
     "companyBoards": "Company dashboards",
-    "companyLeadboard": "Leadership",
+    "companyLeadboard": "Cockpit",
     "companyMonitorboard": "Monitoring",
-    "companyBoardLedger": "Edit registers",
+    "companyBoardLedger": "Ledger",
     "companyBoardFeedback": "Resolve feedback",
     "tenant": "Tenant",
     "languageChinese": "中文",

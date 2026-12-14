@@ -100,8 +100,6 @@ typings/
 
 # dotenv environment variables file
 .env
-.env.test
-.env.ali
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
@@ -344,7 +342,9 @@ base.Dockerfile.fast
 # Local development overrides — keep them on the workstation (runbook/Makefile assume they exist locally)
 docker/.env.local*
 docker/.env.bak*
-docker/.env.gzb
+docker/.env.gzb*
+docker/.env.test*
+docker/.env.ali*
 docker/docker-compose.local*.yml
 docker/docker-compose.gzb*.yml
 docker/docker-compose.yml.bak*

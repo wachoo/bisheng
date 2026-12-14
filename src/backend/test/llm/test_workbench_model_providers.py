@@ -82,6 +82,7 @@ async def test_public_workstation_config_only_loads_final_model_catalog(monkeypa
         endpoint,
         "bisheng_settings",
         SimpleNamespace(
+            credit_billing=SimpleNamespace(enabled=False),
             dsh=SimpleNamespace(enabled=False),
             async_get_knowledge=AsyncMock(return_value=SimpleNamespace(image_parser_enabled=False)),
             aget_all_config=AsyncMock(return_value={}),

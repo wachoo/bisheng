@@ -271,6 +271,43 @@ async def test_offline_title_model_does_not_block_workbench_candidates(admitted_
 
 
 @pytest.mark.parametrize("synchronous", [False, True])
+async def test_offline_list_entry_does_not_block_workbench(admitted_defaults, synchronous):
+    with Session(admitted_defaults.engine) as session, session.begin():
+        native.seed_default(
+            session,
+            key="linsight_llm",
+            payload={"models": [{"id": "11"}, {"id": "22"}], "chat_default_model_id": "22"},
+        )
+        session.execute(update(LLMModel).where(LLMModel.id == 11).values(online=False))
+    config = (
+        LLMService.get_workbench_llm_candidates_sync()
+        if synchronous
+        else await LLMService.get_workbench_llm_candidates()
+    )
+    assert [model.id for model in config.models] == ["22"]
+    assert config.chat_default_model_id == "22"
+    with pytest.raises(ResourceReferenceInvalidError):
+        await LLMService.get_workbench_llm(slots=("models.11.id",))
+
+
+@pytest.mark.parametrize("synchronous", [False, True])
+@pytest.mark.parametrize("slot", ["chat_default_model_id", "linsight_default_model_id", "type_mismatch"])
+async def test_workbench_list_filter_preserves_strict_checks(admitted_defaults, synchronous, slot):
+    payload = {"models": [{"id": "11"}]}
+    if slot != "type_mismatch":
+        payload[slot] = "11"
+    with Session(admitted_defaults.engine) as session, session.begin():
+        native.seed_default(session, key="linsight_llm", payload=payload)
+        change = {"model_type": "embedding"} if slot == "type_mismatch" else {"online": False}
+        session.execute(update(LLMModel).where(LLMModel.id == 11).values(**change))
+    with pytest.raises(ResourceReferenceInvalidError):
+        if synchronous:
+            LLMService.get_workbench_llm_candidates_sync()
+        else:
+            await LLMService.get_workbench_llm_candidates()
+
+
+@pytest.mark.parametrize("synchronous", [False, True])
 async def test_offline_chat_model_still_fails_admission(admitted_defaults, synchronous):
     with Session(admitted_defaults.engine) as session, session.begin():
         native.seed_default(session, key="linsight_llm", payload={"chat_default_model_id": "11"})

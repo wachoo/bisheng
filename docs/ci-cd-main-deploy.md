@@ -144,3 +144,4 @@ sudo usermod -aG docker gitlab-runner && sudo systemctl restart gitlab-runner
 - **首次构建依赖外网**：`dataelement/bisheng-backend:base.v10`、`node:20-alpine`、`nginx` 需要能拉到。
 - **磁盘**：每次发布新增两个镜像，定期 `docker image prune -a`（保留最近几个版本更稳妥）。
 - **排障**：`sudo journalctl -u gitlab-runner -f` 看 job 执行；脚本输出每行带时间戳，`docker compose ps` 结果在末尾打印。
+- **`error: 无法打开 .git/FETCH_HEAD：权限不够`**：部署目录属主不是 runner 用户（多为曾被 root 克隆/操作过）。按第 5 步 `chown` 给 runner 用户（先记录 `docker/data/*` 的 bind mount 属主再恢复）。

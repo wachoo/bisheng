@@ -14,22 +14,26 @@
 # 与手工流程的差异（为了让发布可重复、可无人值守）：
 #   * 用 fetch + checkout -f -B 取代 pull：部署目录是远端分支的镜像，本地改动一律丢弃。
 #     git 的 checkout 是 unlink + 新建文件，正在运行的脚本读的是旧 inode，不会被写坏。
-#   * 构建完成后把镜像 tag 写回 docker/.env（BISHENG_BACKEND_IMAGE / BISHENG_FRONTEND_IMAGE），
-#     写入前先备份 .env，再用 docker compose config 校验插值是否完整。
+#   * 镜像 tag 沿用 docker/.env 里的 BISHENG_BACKEND_IMAGE / BISHENG_FRONTEND_IMAGE，
+#     不生成 <version>-<sha> 这类一次性 tag，也不修改 .env。tag 后缀由 VERSION 指定
+#     （bisheng-backend:${VERSION} / bisheng-frontend:${VERSION}）；.env 里可以直接写
+#     `BISHENG_BACKEND_IMAGE=bisheng-backend:${VERSION}`，脚本按 Compose 的插值规则展开
+#     （环境变量 VERSION 优先，其次 .env 里定义的 VERSION）。
+#     构建前把当前镜像另存为 <image>-prev（只保留最近一次），回滚时把 -prev tag 回原 tag 即可。
 #   * 镜像 ID 与运行中容器一致的服务不重建，避免每次发布都无谓重启 backend。
 #   * flock 串行化并发发布（CI 与人工同时操作时后到者直接失败）。
 #
 # 用法：
 #   bash scripts/ci/deploy-main.sh                     # 拉 origin/main → 构建 → 发布
-#   IMAGE_TAG=v3.0.2 bash scripts/ci/deploy-main.sh    # 固定镜像 tag（覆盖发布）
+#   VERSION=v3.1.0 bash scripts/ci/deploy-main.sh      # 覆盖 tag 后缀（需与 .env 一致）
 #   SKIP_GIT_SYNC=1 bash scripts/ci/deploy-main.sh     # 用当前目录代码（本地调试）
 #
 # 环境变量：
 #   APP_DIR         部署目录（git clone 位置）   默认 /Data1/app/digitalemployeeplatform
 #   DEPLOY_BRANCH   发布分支                     默认 main
 #   DEPLOY_REMOTE   远端名                       默认 origin
-#   VERSION         镜像 tag 前缀                默认 v3.0.2
-#   IMAGE_TAG       完整镜像 tag                 默认 <VERSION>-<CI_COMMIT_SHORT_SHA 或时间戳>
+#   DEPLOY_FETCH_URL 拉取代码的仓库地址（含凭据） 默认 CI 下取 CI_REPOSITORY_URL
+#   VERSION         前后端镜像 tag 后缀          默认取 docker/.env 的 VERSION；环境变量优先
 #   SKIP_GIT_SYNC   1 = 跳过 git 同步            默认 0
 #   LOCK_FILE       并发锁文件                   默认 /tmp/bisheng-deploy.lock
 # =============================================================================
@@ -38,20 +42,8 @@ set -Eeuo pipefail
 APP_DIR="${APP_DIR:-/Data1/app/digitalemployeeplatform}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
 DEPLOY_REMOTE="${DEPLOY_REMOTE:-origin}"
-VERSION="${VERSION:-v3.0.2}"
 SKIP_GIT_SYNC="${SKIP_GIT_SYNC:-0}"
 LOCK_FILE="${LOCK_FILE:-/tmp/bisheng-deploy.lock}"
-
-if [[ -z "${IMAGE_TAG:-}" ]]; then
-  if [[ -n "${CI_COMMIT_SHORT_SHA:-}" ]]; then
-    IMAGE_TAG="${VERSION}-${CI_COMMIT_SHORT_SHA}"
-  else
-    IMAGE_TAG="${VERSION}-$(date +%Y%m%d-%H%M%S)"
-  fi
-fi
-
-BACKEND_IMAGE="bisheng-backend:${IMAGE_TAG}"
-FRONTEND_IMAGE="bisheng-frontend:${IMAGE_TAG}"
 
 COMPOSE_DIR="${APP_DIR}/docker"
 COMPOSE_FILE="${COMPOSE_DIR}/docker-compose.yml"
@@ -86,6 +78,76 @@ docker info >/dev/null 2>&1 \
 [[ -d "$APP_DIR/src/backend" ]] || die "缺少后端源码目录：$APP_DIR/src/backend"
 [[ -d "$APP_DIR/src/frontend" ]] || die "缺少前端源码目录：$APP_DIR/src/frontend"
 
+# 部署目录必须对运行 runner 的用户可写：fetch 写 .git/FETCH_HEAD，checkout -f 改工作区。
+# 常见于部署目录曾被 root 克隆/操作过，runner 用户只剩只读权限（git 报 “无法打开 .git/FETCH_HEAD：权限不够”）。
+if [[ "$SKIP_GIT_SYNC" != "1" ]]; then
+  if [[ ! -w "$APP_DIR" || ! -w "$APP_DIR/.git" ]]; then
+    die "部署目录不可写：$APP_DIR 属主 $(stat -c '%U:%G' "$APP_DIR" 2>/dev/null || echo 未知)，当前用户 $(id -un)。在部署机执行：sudo chown -R $(id -un):$(id -gn) $APP_DIR（docker/data 下的 bind mount 需先记录并恢复原属主，见 docs/ci-cd-main-deploy.md）"
+  fi
+fi
+
+# 镜像仓库名与 tag 后缀取自 docker/.env；.env 里的 ${VERSION} 按 Compose 的插值规则展开
+env_value() {
+  local key="$1" line value
+  line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?${key}=" "$ENV_FILE" | tail -n 1 || true)"
+  [[ -n "$line" ]] || return 1
+  value="${line#*=}"
+  value="${value%\"}"; value="${value#\"}"
+  value="${value%\'}"; value="${value#\'}"
+  printf '%s' "$value"
+}
+image_repo() {
+  local ref="$1" last="${1##*/}"
+  if [[ "$last" == *:* ]]; then printf '%s' "${ref%:*}"; else printf '%s' "$ref"; fi
+}
+expand_version() {
+  printf '%s' "${1//\$\{VERSION\}/$EFFECTIVE_VERSION}"
+}
+
+# 与 Compose 的 .env 插值优先级一致：进程环境变量 VERSION（CI Variables）优先，其次 .env 里的 VERSION
+ENV_VERSION="$(env_value VERSION || true)"
+RAW_BACKEND_IMAGE="$(env_value BISHENG_BACKEND_IMAGE || true)"
+RAW_FRONTEND_IMAGE="$(env_value BISHENG_FRONTEND_IMAGE || true)"
+
+if [[ -n "${VERSION:-}" ]]; then
+  VERSION_SOURCE="env"
+  EFFECTIVE_VERSION="$VERSION"
+  if [[ -n "$ENV_VERSION" && "$ENV_VERSION" != "$VERSION" ]]; then
+    warn "环境变量 VERSION=${VERSION} 会覆盖 docker/.env 里的 VERSION=${ENV_VERSION}（与 docker compose 的插值行为一致）"
+  fi
+elif [[ -n "$ENV_VERSION" ]]; then
+  VERSION_SOURCE="file"
+  EFFECTIVE_VERSION="$ENV_VERSION"
+else
+  die "未确定镜像版本：请在 docker/.env 里定义 VERSION=... 或通过环境变量 VERSION 传入"
+fi
+VERSION="$EFFECTIVE_VERSION"
+
+# docker compose 解析 .env 里的 ${VERSION} 时，若进程环境里没有 VERSION，只能引用同文件里前面定义的值；
+# 这里提前拦截顺序错误，避免脚本按 vX 构建、compose 却展开成空
+if [[ "$VERSION_SOURCE" == "file" ]]; then
+  version_line="$(grep -nE '^[[:space:]]*(export[[:space:]]+)?VERSION=' "$ENV_FILE" | tail -n 1 | cut -d: -f1 || true)"
+  check_ref_order() {
+    local raw="$1" key="$2" ref_line
+    [[ "$raw" == *'${VERSION}'* ]] || return 0
+    ref_line="$(grep -nE "^[[:space:]]*(export[[:space:]]+)?${key}=" "$ENV_FILE" | tail -n 1 | cut -d: -f1 || true)"
+    [[ -n "$version_line" && -n "$ref_line" && "$version_line" -lt "$ref_line" ]] \
+      || die "docker/.env 里的 VERSION 必须定义在 ${key} 之前（${key} 引用了 \${VERSION}，docker compose 按顺序插值，否则会展开为空）"
+  }
+  check_ref_order "$RAW_BACKEND_IMAGE" BISHENG_BACKEND_IMAGE
+  check_ref_order "$RAW_FRONTEND_IMAGE" BISHENG_FRONTEND_IMAGE
+fi
+
+ENV_BACKEND_IMAGE="$(expand_version "$RAW_BACKEND_IMAGE")"
+ENV_FRONTEND_IMAGE="$(expand_version "$RAW_FRONTEND_IMAGE")"
+[[ -n "$ENV_BACKEND_IMAGE" ]] || die "docker/.env 缺少 BISHENG_BACKEND_IMAGE"
+[[ -n "$ENV_FRONTEND_IMAGE" ]] || die "docker/.env 缺少 BISHENG_FRONTEND_IMAGE"
+BACKEND_IMAGE="$(image_repo "$ENV_BACKEND_IMAGE"):${VERSION}"
+FRONTEND_IMAGE="$(image_repo "$ENV_FRONTEND_IMAGE"):${VERSION}"
+if [[ "$BACKEND_IMAGE" != "$ENV_BACKEND_IMAGE" || "$FRONTEND_IMAGE" != "$ENV_FRONTEND_IMAGE" ]]; then
+  die "VERSION=${VERSION} 与 docker/.env 的镜像 tag 不一致：.env 展开后为 ${ENV_BACKEND_IMAGE} / ${ENV_FRONTEND_IMAGE}。请让 VERSION 与 .env 一致，或把 .env 里的镜像写成 <repo>:${VERSION}"
+fi
+
 # 前端 Dockerfile 用 RUN --mount=type=cache 缓存 pnpm store，需要 BuildKit。
 export DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-1}"
 
@@ -99,20 +161,49 @@ fi
 
 compose() { docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
 
+# CentOS 7 自带 git 1.8.3，没有 `git -C`（1.8.5 才加入），统一用子 shell 进入部署目录
+app_git() { ( cd "$APP_DIR" && git "$@" ); }
+
 # ─── 1. 同步代码 ─────────────────────────────────────────────────────────────
 if [[ "$SKIP_GIT_SYNC" != "1" ]]; then
   [[ -d "$APP_DIR/.git" ]] || die "$APP_DIR 不是 git 仓库（或用 SKIP_GIT_SYNC=1 跳过同步）"
   info "同步代码：${DEPLOY_REMOTE}/${DEPLOY_BRANCH}（部署目录本地改动会被丢弃）"
-  git -C "$APP_DIR" fetch --prune "$DEPLOY_REMOTE" \
-    "+refs/heads/${DEPLOY_BRANCH}:refs/remotes/${DEPLOY_REMOTE}/${DEPLOY_BRANCH}"
-  git -C "$APP_DIR" checkout -f -B "$DEPLOY_BRANCH" "${DEPLOY_REMOTE}/${DEPLOY_BRANCH}"
+  # 部署目录的 origin 若是 HTTP，通常没有凭据；job 里没有 TTY，git 无法交互输入用户名/密码。
+  # CI 环境优先使用 CI_REPOSITORY_URL（内含 gitlab-ci-token），手工执行时可显式设置 DEPLOY_FETCH_URL。
+  fetch_url="${DEPLOY_FETCH_URL:-${CI_REPOSITORY_URL:-}}"
+  if [[ -n "$fetch_url" ]]; then
+    info "拉取地址使用 CI 注入的仓库地址（含凭据，不打印）"
+    app_git fetch --prune "$fetch_url" \
+      "+refs/heads/${DEPLOY_BRANCH}:refs/remotes/${DEPLOY_REMOTE}/${DEPLOY_BRANCH}" \
+      || die "拉取代码失败：CI 注入的仓库地址不可用；手工执行请设置 DEPLOY_FETCH_URL"
+  else
+    app_git fetch --prune "$DEPLOY_REMOTE" \
+      "+refs/heads/${DEPLOY_BRANCH}:refs/remotes/${DEPLOY_REMOTE}/${DEPLOY_BRANCH}" \
+      || die "拉取代码失败：$APP_DIR 的 $DEPLOY_REMOTE 是 HTTP 且没有凭据。手工执行请设置 DEPLOY_FETCH_URL，或给 origin 配置 deploy token（见 docs/ci-cd-main-deploy.md）"
+  fi
+  app_git checkout -f -B "$DEPLOY_BRANCH" "${DEPLOY_REMOTE}/${DEPLOY_BRANCH}"
 else
   warn "SKIP_GIT_SYNC=1：使用 $APP_DIR 当前代码"
 fi
-COMMIT="$(git -C "$APP_DIR" rev-parse --short HEAD)"
+COMMIT="$(app_git rev-parse --short HEAD)"
 info "部署 commit：${COMMIT}"
 
-# ─── 2. 构建镜像 ─────────────────────────────────────────────────────────────
+# ─── 2. 备份当前镜像并构建 ───────────────────────────────────────────────────
+# 只保留最近一次：每次构建前把当前 tag 另存为 <image>-prev，旧的 -prev 自动成为悬空镜像
+backup_image() {
+  local image="$1" backup
+  case "$image" in
+    *:*) backup="${image}-prev" ;;
+    *)   backup="${image}:latest-prev" ;;
+  esac
+  if docker image inspect "$image" >/dev/null 2>&1; then
+    docker tag "$image" "$backup"
+    info "已备份当前镜像 ${image} → ${backup}"
+  else
+    warn "本地没有 ${image}，跳过备份（首次发布）"
+  fi
+}
+
 build_image() {
   local image="$1" context="$2" started=$SECONDS
   info "构建 ${image}（上下文 ${context}）"
@@ -120,42 +211,12 @@ build_image() {
   info "构建完成 ${image}，耗时 $((SECONDS - started))s"
 }
 
+backup_image "$BACKEND_IMAGE"
+backup_image "$FRONTEND_IMAGE"
 build_image "$BACKEND_IMAGE" "$APP_DIR/src/backend"
 build_image "$FRONTEND_IMAGE" "$APP_DIR/src/frontend"
 
-# ─── 3. 写回 docker/.env ────────────────────────────────────────────────────
-env_backup="${ENV_FILE}.bak-$(date +%Y%m%d-%H%M%S)"
-cp -p "$ENV_FILE" "$env_backup"
-info "已备份 .env → ${env_backup}"
-
-temporary_env="$(mktemp "${ENV_FILE}.XXXXXX")"
-if ! awk -v backend="$BACKEND_IMAGE" -v frontend="$FRONTEND_IMAGE" '
-    BEGIN {
-      values["BISHENG_BACKEND_IMAGE"] = backend
-      values["BISHENG_FRONTEND_IMAGE"] = frontend
-    }
-    {
-      key = $0
-      sub(/=.*/, "", key)
-      sub(/^[[:space:]]*(export[[:space:]]+)?/, "", key)
-      sub(/[[:space:]]+$/, "", key)
-      if (key in values) {
-        if (!seen[key]++) print key "=" values[key]
-      } else print
-    }
-    END {
-      for (key in values) if (!seen[key]) print key "=" values[key]
-    }
-  ' "$ENV_FILE" > "$temporary_env"; then
-  rm -f "$temporary_env"
-  die "写入 .env 失败，原文件未改动"
-fi
-chmod --reference="$ENV_FILE" "$temporary_env" 2>/dev/null || chmod 600 "$temporary_env"
-mv "$temporary_env" "$ENV_FILE"
-info "镜像版本已写入 .env："
-info "  BISHENG_BACKEND_IMAGE=${BACKEND_IMAGE}"
-info "  BISHENG_FRONTEND_IMAGE=${FRONTEND_IMAGE}"
-
+# ─── 3. 校验 compose 配置（.env 不变，tag 已在 .env 里）──────────────────────
 compose config -q || die "docker compose 配置校验失败，请检查 $ENV_FILE"
 
 # ─── 4. 启动服务 ─────────────────────────────────────────────────────────────

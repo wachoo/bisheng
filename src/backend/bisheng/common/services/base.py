@@ -1,6 +1,6 @@
 from bisheng.core.cache import InMemoryCache
-from bisheng.core.cache.redis_manager import get_redis_client_sync, get_redis_client
-from bisheng.core.storage.minio.minio_manager import get_minio_storage_sync, get_minio_storage
+from bisheng.core.cache.redis_manager import get_redis_client, get_redis_client_sync
+from bisheng.core.storage.minio.minio_manager import get_minio_storage, get_minio_storage_sync
 
 
 class BaseService:

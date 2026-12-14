@@ -3,6 +3,7 @@ import json
 import os
 import re
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from loguru import logger
@@ -514,6 +515,20 @@ def select_deliverables(
 
 
 # Get the final result file
+async def _upload_final_result_file(session_version_id: str, file_info: dict) -> dict:
+    # Keep ASCII storage keys and preserve the original name for the download UI.
+    ext = os.path.splitext(file_info["file_name"])[1]
+    object_name = f"linsight/final_result/{session_version_id}/{file_info['file_id']}{ext}"
+    storage = await get_minio_storage()
+    await storage.put_object(bucket_name=storage.bucket, object_name=object_name, file=file_info["file_path"])
+    return {
+        **file_info,
+        "file_url": object_name,
+        "object_path": f"/{storage.bucket}/{object_name}",
+        "produced_at": datetime.now(UTC).isoformat(),
+    }
+
+
 async def get_final_result_file(
     session_model: LinsightSessionVersion,
     file_details,
@@ -554,18 +569,7 @@ async def get_final_result_file(
     async def upload_file_to_minio(final_file_info: dict) -> dict | None:
         """Upload files toMinIOand returns file information"""
         try:
-            # ASCII-only object key (file_id + ext) — non-ASCII keys break presigned
-            # signatures on some S3-compatible backends (Huawei OBS → 403). Display
-            # name stays on final_file_info["file_name"].
-            ext = os.path.splitext(final_file_info["file_name"])[1]
-            object_name = f"linsight/final_result/{session_model.id}/{final_file_info['file_id']}{ext}"
-            # Use async upload if available, otherwise wrap sync call
-            minio_client = await get_minio_storage()
-            await minio_client.put_object(
-                bucket_name=minio_client.bucket, object_name=object_name, file=final_file_info["file_path"]
-            )
-            final_file_info["file_url"] = object_name
-            return final_file_info
+            return await _upload_final_result_file(session_model.id, final_file_info)
         except Exception as e:
             logger.error(f"Upload files toMinIOKalah {final_file_info['file_name']}: {e}")
             return None
@@ -745,25 +749,17 @@ async def build_fallback_report_file(session_model: LinsightSessionVersion, answ
             f.write(answer)
         file_md5 = await util.async_calculate_md5(local_path)
 
-        # ASCII-only object key (file_id + ext): FALLBACK_REPORT_NAME is Chinese
-        # ("报告.md"), and a non-ASCII key breaks presigned signatures on some
-        # S3-compatible backends (Huawei OBS → 403). The Chinese name is kept as the
-        # display/download file_name.
-        file_id = uuid.uuid4().hex[:8]
-        ext = os.path.splitext(FALLBACK_REPORT_NAME)[1]
-        object_name = f"linsight/final_result/{session_model.id}/{file_id}{ext}"
-        minio_client = await get_minio_storage()
-        await minio_client.put_object(bucket_name=minio_client.bucket, object_name=object_name, file=local_path)
-        logger.info("Fallback report synthesized from answer (no output/ deliverable was produced)")
-        return [
+        file = await _upload_final_result_file(
+            session_model.id,
             {
                 "file_name": FALLBACK_REPORT_NAME,
                 "file_path": local_path,
                 "file_md5": file_md5,
-                "file_id": file_id,
-                "file_url": object_name,
-            }
-        ]
+                "file_id": uuid.uuid4().hex[:8],
+            },
+        )
+        logger.info("Fallback report synthesized from answer (no output/ deliverable was produced)")
+        return [file]
     except Exception as e:
         logger.warning(f"fallback report generation failed: {e}")
         return []
@@ -1016,22 +1012,26 @@ async def persist_task_turn_message(session_model: LinsightSessionVersion) -> Ch
             )
         row = matched[0]
         row.message = answer
-        return await ChatMessageDao.aupdate_message_model(row)
-
-    return await ChatMessageDao.ainsert_one(
-        ChatMessage(
-            user_id=session_model.user_id,
-            chat_id=session_model.session_id,
-            flow_id="",
-            type="over",
-            is_bot=True,
-            sender="AI",
-            category="task",
-            message=answer,
-            extra=json.dumps({"linsight_session_version_id": svid}),
-            source=0,
+        message = await ChatMessageDao.aupdate_message_model(row)
+    else:
+        message = await ChatMessageDao.ainsert_one(
+            ChatMessage(
+                user_id=session_model.user_id,
+                chat_id=session_model.session_id,
+                flow_id="",
+                type="over",
+                is_bot=True,
+                sender="AI",
+                category="task",
+                message=answer,
+                extra=json.dumps({"linsight_session_version_id": svid}),
+                source=0,
+            )
         )
-    )
+    from bisheng.company_board.domain.services.workbench_observation import task_receipt
+
+    await task_receipt(session_model, message)
+    return message
 
 
 async def get_task_feedback_by_version(session_id: str) -> dict[str, dict]:

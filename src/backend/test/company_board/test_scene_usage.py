@@ -133,7 +133,7 @@ class AnnualSceneServiceTest(IsolatedAsyncioTestCase):
                     run("foreign", "y", 10, tenant=2),
                     run("tool", "x", 11, kind="tool"),
                     run("unlinked", "old", 12),
-                    run("before", "x", 13, at=datetime(2025, 12, 31, 15, 59)),
+                    run("before", "x", 7, at=datetime(2025, 12, 31, 15, 59)),
                     run("after", "x", 14, at=datetime(2026, 11, 30, 16)),
                 ]
             )
@@ -144,6 +144,8 @@ class AnnualSceneServiceTest(IsolatedAsyncioTestCase):
 
             with patch("bisheng.company_board.domain.services.scene_usage.employee_service_counts", counts):
                 result = await annual_service(1, year, end, entries, assets, [])
+                history = db.exec(employee_service_query(1, None, datetime(2026, 11, 30, 16), ["x", "y"])).all()
+                self.assertIn((None, 5, 2), history)
         self.assertEqual((result["uses"], result["users"]), (4, 2))
         employees = {e["asset_id"]: e for e in result["employees"]}
         self.assertEqual(set(employees), {"assistant:x", "assistant:y", "flow:x"})

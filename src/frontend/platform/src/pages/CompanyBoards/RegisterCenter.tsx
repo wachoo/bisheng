@@ -6,19 +6,17 @@ import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { userContext } from "@/contexts/userContext";
 import { getBoardAccess } from "@/controllers/API/companyBoards";
 import { currentBoardMonth } from "./boardPeriod";
+import { SpaceAttribution } from "./planning/SpaceAttribution";
 import { PlanForm } from "./planning/PlanForm";
-import { ResearchOperationsForm } from "./ResearchOperationsForm";
 import "./boards.css";
 import "./registers.css";
 
-const sections = ["annual", "knowledge", "research"] as const;
+const sections = ["annual", "knowledge", "spaceAttribution"] as const;
 type Section = (typeof sections)[number];
 const legacySection: Record<string, Section> = {
   case: "annual", goal: "annual", topic: "annual", scene: "annual", release: "annual",
-  "scene-team": "annual", recognition: "annual",
+  "scene-team": "annual",
   collection: "knowledge", "collection-meta": "knowledge",
-  project: "research", subject: "research", expense: "research", receivable: "research",
-  receipt: "research", estimate: "research", "value-rate": "research",
 };
 const assetKinds = [ "scene-asset", "asset-profile"];
 
@@ -42,12 +40,12 @@ export default function RegisterCenter() {
       <div className="cb-frame">
         <header className="cb-heading">
           <h1>{t("registers.title")}</h1>
-          <label className="cb-period">
+          {section !== "spaceAttribution" && <label className="cb-period">
             {t("year")}
             <select value={year} onChange={(event) => setParams({ year: event.target.value })}>
               {Array.from({ length: 101 }, (_, i) => 2100 - i).map((y) => <option key={y}>{y}</option>)}
             </select>
-          </label>
+          </label>}
         </header>
         {access.isError ? (
           <div role="alert" className="cb-panel">{t("loadFailed")} <Button onClick={() => void access.refetch()}>{t("retry")}</Button></div>
@@ -60,8 +58,7 @@ export default function RegisterCenter() {
             <nav className="br-sections" aria-label={t("registers.title")}>
               {sections.map((item) => <Link key={item} aria-current={section === item ? "page" : undefined} to={href(item)}>{t("forms." + item)}</Link>)}
             </nav>
-            {section === "research" ? <ResearchOperationsForm key={year} year={year} /> :
-              section ? <PlanForm key={section + year} year={year} kind={section} /> :
+            {section === "spaceAttribution" ? <SpaceAttribution /> : section ? <PlanForm key={section + year} year={year} kind={section} /> :
                 <p role="status" className="cb-panel">{t(assetKinds.includes(kind ?? "") ? "forms.assetMoved" : "registers.unknown")}</p>}
           </>
         )}

@@ -176,13 +176,10 @@ class RetrievalFacadeService:
 
         token = set_current_permission_actor(identity.actor)
         try:
-            rows = await cls._enumerate_accessible_rows(identity)
+            rows = await cls._enumerate_accessible_rows(identity, name=name, limit=limit)
         finally:
             reset_current_permission_actor(token)
 
-        if name:
-            needle = name.strip().lower()
-            rows = [row for row in rows if needle in (row.name or "").lower()]
         return [
             AccessibleKnowledge(
                 knowledge_id=row.id,
@@ -365,7 +362,14 @@ class RetrievalFacadeService:
             raise KnowledgeUnreachableError(unreachable_ids=sorted(set(resolution.unreachable)))
 
     @classmethod
-    async def _enumerate_accessible_rows(cls, identity: RetrievalIdentity, *, strict_cap: bool = False) -> list:
+    async def _enumerate_accessible_rows(
+        cls,
+        identity: RetrievalIdentity,
+        *,
+        strict_cap: bool = False,
+        name: str | None = None,
+        limit: int = RETRIEVAL_SCOPE_MAX,
+    ) -> list:
         """Everything this identity may retrieve from, both supported types.
 
         ``strict_cap`` is what separates the two callers: a retrieval over an
@@ -383,21 +387,33 @@ class RetrievalFacadeService:
             # enumeration must actually reach it.
             is_admin = False
 
+        needle = (name or "").strip().lower()
         if is_admin:
+            wanted = RETRIEVAL_SCOPE_MAX + 1 if strict_cap else min(limit, RETRIEVAL_SCOPE_MAX)
+            if wanted <= 0:
+                return []
             rows: list = []
             for knowledge_type in (KnowledgeTypeEnum.SPACE, KnowledgeTypeEnum.NORMAL):
-                # Tenant-scoped by the automatic filter (C3); one page beyond the
-                # cap so an over-wide scope is detected rather than truncated.
-                rows.extend(
-                    await KnowledgeDao.aget_all_knowledge(
-                        None,
-                        knowledge_type,
-                        limit=RETRIEVAL_SCOPE_MAX + 1,
+                cursor = None
+                while True:
+                    batch = await KnowledgeDao.aget_all_knowledge(
+                        None, knowledge_type, limit=RETRIEVAL_SCOPE_MAX, cursor=cursor
                     )
-                )
-            rows = [row for row in rows if cls.is_supported_knowledge_type(row.type)]
-            if strict_cap and len(rows) > RETRIEVAL_SCOPE_MAX:
-                raise RetrievalScopeTooLargeError(limit=RETRIEVAL_SCOPE_MAX)
+                    candidates = [
+                        row
+                        for row in batch
+                        if row.tenant_id == actor.current_tenant_id
+                        and row.type == knowledge_type.value
+                        and needle in (row.name or "").lower()
+                    ]
+                    rows.extend(await cls._filter_visible(identity, candidates, _ScopeResolution(), explicit_ids=set()))
+                    if len(rows) >= wanted:
+                        if strict_cap:
+                            raise RetrievalScopeTooLargeError(limit=RETRIEVAL_SCOPE_MAX)
+                        return rows[:wanted]
+                    if len(batch) < RETRIEVAL_SCOPE_MAX:
+                        break
+                    cursor = (batch[-1].update_time, batch[-1].id)
             return rows
 
         runtime = await get_f048_runtime()
@@ -416,7 +432,7 @@ class RetrievalFacadeService:
         if not candidate_ids:
             return []
         rows = await KnowledgeDao.aget_list_by_ids(candidate_ids)
-        rows = [row for row in rows if cls.is_supported_knowledge_type(row.type)]
+        rows = [row for row in rows if cls.is_supported_knowledge_type(row.type) and needle in (row.name or "").lower()]
 
         # ``visible`` enumeration is a superset of the concrete gates, so confirm.
         resolution = _ScopeResolution()

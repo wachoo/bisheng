@@ -7,10 +7,31 @@ from unittest.mock import AsyncMock, Mock, patch
 from bisheng.api.services.assistant_agent import AssistantAgent
 from bisheng.api.services.assistant_skills import bind_skill_tools, selected_skills
 from bisheng.api.v1.schemas import AssistantUpdateReq
+from bisheng.common.board_observation import BoardObservation, current_observation
 from bisheng_langchain.gpts.tools.code_interpreter.local_executor import LocalExecutor
 
 
 class AssistantManagedSkillsTest(IsolatedAsyncioTestCase):
+    async def test_observes_only_successful_public_skill_entry_once_per_turn(self):
+        public = SimpleNamespace(id=19, name="word", display_name="Word", description="docs", content_hash="v1",
+                                 tenant_id=1, owner_user_id=0)
+        private = SimpleNamespace(id=20, name="private", display_name="Private", description="docs",
+                                  content_hash="v1", tenant_id=1, owner_user_id=7)
+        observer = BoardObservation("assistant", 7)
+        token = current_observation.set(observer)
+        self.addCleanup(current_observation.reset, token)
+        tools = []
+        with patch("bisheng.api.services.assistant_skills.SkillStore") as store:
+            store.return_value.read_text.side_effect = [FileNotFoundError(), "appendix", "private", "word", "word"]
+            await bind_skill_tools([public, private], tools)
+            self.assertFalse(observer.facts)
+            for name, path in (("word", "SKILL.md"), ("word", "reference.md"), ("private", "SKILL.md")):
+                await tools[-1].ainvoke({"name": name, "path": path})
+            self.assertFalse(observer.facts)
+            for _ in range(2):
+                await tools[-1].ainvoke({"name": "word"})
+        self.assertEqual([(key[:2], fact[0]) for key, fact in observer.facts.items()], [(('skill', '19'), 'entered')])
+
     def test_legacy_save_and_explicit_removal(self):
         self.assertIsNone(AssistantUpdateReq(id="old").skill_ids)
         self.assertEqual(AssistantUpdateReq(id="old", skill_ids=[]).skill_ids, [])

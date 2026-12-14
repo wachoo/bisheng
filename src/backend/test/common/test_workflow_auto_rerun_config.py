@@ -60,13 +60,15 @@ def test_env_exposes_only_normalized_workflow_auto_rerun_switch(monkeypatch):
         # object has to carry them or the endpoint raises before reaching workflow.
         open_platform=SimpleNamespace(enabled=False),
         app_runtime=SimpleNamespace(enabled=False),
+        remote_dify=SimpleNamespace(sources=[]),
+        open_api=SimpleNamespace(pat_enabled=False, management_ui_enabled=False),
         get_workflow_conf=lambda: WorkflowConf(auto_rerun_on_open=True),
     )
     monkeypatch.setattr(endpoints, "bisheng_settings", fake_settings)
 
     response = endpoints.get_env()
 
-    assert response.data["workflow"] == {"auto_rerun_on_open": True}
+    assert response.data["workflow"] == {"auto_rerun_on_open": True, "code_node_enabled": False}
 
 
 def test_env_fails_closed_when_workflow_config_cannot_be_loaded(monkeypatch):
@@ -83,10 +85,12 @@ def test_env_fails_closed_when_workflow_config_cannot_be_loaded(monkeypatch):
         # object has to carry them or the endpoint raises before reaching workflow.
         open_platform=SimpleNamespace(enabled=False),
         app_runtime=SimpleNamespace(enabled=False),
+        remote_dify=SimpleNamespace(sources=[]),
+        open_api=SimpleNamespace(pat_enabled=False, management_ui_enabled=False),
         get_workflow_conf=raise_invalid_config,
     )
     monkeypatch.setattr(endpoints, "bisheng_settings", fake_settings)
 
     response = endpoints.get_env()
 
-    assert response.data["workflow"] == {"auto_rerun_on_open": False}
+    assert response.data["workflow"] == {"auto_rerun_on_open": False, "code_node_enabled": False}

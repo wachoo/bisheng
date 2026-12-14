@@ -2,6 +2,8 @@
 
 本文档面向 BiSheng 项目的开发者，涵盖环境搭建、服务启动、新模块开发约定、工作流节点扩展、API 端点添加、测试和代码风格规范。后端使用 Python 3.11（pyproject `requires-python >=3.11`）+ uv 管理依赖（2.4.0 版本已从 Poetry 迁移到 uv），前端使用 React + TypeScript + Vite。
 
+分支用途、合并请求和各环境的发布顺序见[代码提交与分支规范](../git-branch-workflow.md)。
+
 ## 环境搭建
 
 ### 后端环境

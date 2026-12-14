@@ -113,6 +113,7 @@ async function main() {
     await save();
     const afterEdit=await read("planning/"+year);
     const edited=afterEdit.items.find(item => item.name===names.scene);
+    assert.equal(Object.hasOwn(edited,"recognition"),false);
     assert.deepEqual(edited.asset_keys,[linked[0].id]);
     assert.deepEqual([...edited.support_department_ids].sort(),support.slice(0,2).map(d=>d.id).sort());
     const before=await read("overview?board=lead&year=2026&month=5");
@@ -219,7 +220,13 @@ async function main() {
     await page.getByRole("dialog").getByRole("button",{name:"删除专题",exact:true}).click();
     await archivedPanel.waitFor({state:"detached"});
     assert(!(await read("planning/"+year)).items.some(row=>row.name===archivedName));
-    console.log("Annual plans, departments, classified knowledge, and both board projections reconciled. Representative selected, replaced, opened and cleared. Topic starred, unstarred and archived.");
+    // A saved work estimate link opens the runtime hours ledger.
+    await page.goto(base + "/leadboard?" + new URLSearchParams({
+      period: year + "-05", detail: "labor:year", laborMode: "equiv", title: "等效人工工作量",
+    }));
+    await page.getByRole("heading", {name:"数字员工总工时", exact:true}).waitFor();
+    await page.getByRole("heading", {name:"执行记录", exact:true}).waitFor();
+    console.log("Annual plans, departments, classified knowledge, and both board projections reconciled. Representative selected, replaced, opened and cleared. Topic starred, unstarred and archived. The saved hours link opens the runtime ledger.");
   } finally { await browser.close(); }
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

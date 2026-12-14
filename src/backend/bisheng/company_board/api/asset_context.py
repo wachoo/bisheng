@@ -10,6 +10,11 @@ from bisheng.company_board.domain.services.asset_context import (
     today,
 )
 from bisheng.company_board.domain.services.boards import tenant_for
+from bisheng.company_board.domain.services.space_attribution import (
+    SpaceAttributionInput,
+    save_space_attribution,
+    space_attribution_settings,
+)
 
 router = APIRouter(prefix="/asset-context")
 
@@ -17,6 +22,16 @@ router = APIRouter(prefix="/asset-context")
 @router.get("/options")
 async def asset_context_options(user: UserPayload = Depends(UserPayload.get_login_user)):
     return resp_200(await options(tenant_for(user), today().year))
+
+
+@router.get("/spaces/attribution")
+async def read_space_rules(user: UserPayload = Depends(UserPayload.get_login_user)):
+    return resp_200(await space_attribution_settings(user))
+
+
+@router.put("/spaces/attribution")
+async def update_space_rules(body: SpaceAttributionInput, user: UserPayload = Depends(UserPayload.get_login_user)):
+    return resp_200(await save_space_attribution(user, body))
 
 
 @router.get("/{asset_key}")

@@ -11,6 +11,7 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.tools import StructuredTool
 from sqlalchemy.ext.asyncio import create_async_engine
+from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from bisheng.api.services.assistant_agent import AssistantAgent
@@ -141,7 +142,7 @@ class LocalWebRuntimeTests(IsolatedAsyncioTestCase):
     async def test_web_handshake_caches_delivery_tool_and_validates_each_turn(self):
         async def create(file: str):
             """Produce an artifact in the test interpreter."""
-            return {"file_list": [file]}
+            return {"exitcode": 0, "file_list": [file]}
 
         underlying = StructuredTool.from_function(coroutine=create, name="bisheng_code_interpreter")
         tool = ToolExecutor.init_by_tool_instance(
@@ -161,7 +162,7 @@ class LocalWebRuntimeTests(IsolatedAsyncioTestCase):
         client.init_gpts_callback = callbacks
         client.gpts_async_callback = []
         client.get_latest_history = AsyncMock(return_value=[])
-        client.add_message = AsyncMock(return_value=None)
+        client.add_message = AsyncMock(return_value=SimpleNamespace(id=9001))
         client.send_response, client.generate_session_title = AsyncMock(), AsyncMock()
         assistant = SimpleNamespace(id="asset", name="demo", status=AssistantStatus.ONLINE.value)
         self.enterContext(patch("bisheng.common.chat.client.AssistantDao.get_one_assistant", return_value=assistant))
@@ -189,13 +190,14 @@ class LocalWebRuntimeTests(IsolatedAsyncioTestCase):
 
         async def respond(prompt, history, callbacks):
             config = {"callbacks": callbacks}
-            link = "/private/test/" + prompt
-            await registered["bisheng_code_interpreter"].ainvoke({"file": link}, config=config)
+            link = "/tmp-dir/" + prompt * 32 + ".xlsx"
+            receipt = await registered["bisheng_code_interpreter"].ainvoke({"file": link}, config=config)
+            current_assistant_turn.get().record_executor_result(receipt)
             deliver = registered["register_assistant_delivery"]
             results.append(await deliver.ainvoke({"file_links": [link]}, config=config))
             if prompt == "b":
-                results.append(await deliver.ainvoke({"file_links": ["/private/test/a"]}, config=config))
-                results.append(await deliver.ainvoke({"file_links": ["https://forged/private/test/b"]}, config=config))
+                results.append(await deliver.ainvoke({"file_links": ["/tmp-dir/" + "a" * 32 + ".xlsx"]}, config=config))
+                results.append(await deliver.ainvoke({"file_links": ["https://forged" + link]}, config=config))
             return [AIMessage(content="ok")]
 
         agent.run = respond
@@ -260,6 +262,30 @@ class LocalWebRuntimeTests(IsolatedAsyncioTestCase):
         self.assertIsNone(current_observation.get())
         summary = await self.query()
         self.assertEqual((summary["file_outputs"], summary["successful_tasks"]), (1, 1))
+
+    async def test_saved_assistant_output_counts_without_registration(self):
+        client = self.web_chat_client()
+        workbook = "/tmp-dir/" + "a" * 32 + ".xlsx"
+
+        async def respond(prompt, history, callbacks):
+            turn = current_assistant_turn.get()
+            turn.record_executor_result({"exitcode": 0, "file_list": [workbook]})
+            turn.record_executor_result({"exitcode": 1, "file_list": ["/tmp-dir/" + "b" * 32 + ".pdf"]})
+            draft = "/tmp-dir/" + "c" * 32 + ".docx"
+            observer = current_observation.get()
+            observer.record_outputs({"file_list": [draft]})
+            observer.register_outputs([draft])
+            return [AIMessage(content="[参考资料](https://example.com/unrelated.pdf)")]
+
+        client.gpts_agent.run = respond
+        with patch("bisheng.common.chat.client.save_message_citations", AsyncMock()):
+            await client.handle_gpts_message({"inputs": {"input": "generate workbook"}})
+        self.assertEqual((await self.query())["deliverables"], 1)
+        async with AsyncSession(self.engine) as db:
+            files = (await db.exec(select(BoardRuntimeEvent).where(BoardRuntimeEvent.kind == "file"))).all()
+        self.assertEqual([(row.output_category, row.output_source, row.terminal_message_id) for row in files], [
+            ("spreadsheet", "assistant", 9001),
+        ])
 
     async def test_real_turn_handler_counts_both_outcomes_and_excludes_preview(self):
         client = self.web_chat_client()

@@ -39,6 +39,7 @@ def _data(**kwargs) -> APIChatCompletion:
 
 @pytest.fixture
 def stream_env(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("bisheng.common.image_view.loop.image_view_configured", AsyncMock(return_value=False))
     inserted: list = []
     conversation = SimpleNamespace(chat_id="chat-1", user_id=7, name="New Chat")
     message = SimpleNamespace(id=101)

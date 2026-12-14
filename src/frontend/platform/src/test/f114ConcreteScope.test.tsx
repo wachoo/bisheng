@@ -13,6 +13,11 @@ it('keeps temporary uploads shared while protecting knowledge-scoped uploads',()
   expect(requiresManagementScope('post','/api/v1/knowledge/upload/')).toBe(false)
   expect(requiresManagementScope('post','/api/v1/knowledge/upload/3')).toBe(true)
 })
+it('pins the tenant when saving an asset topic without requiring a header for reads',()=>{
+  const path='/api/v1/company-boards/asset-context/app%3A1'
+  expect(requiresManagementScope('get',path)).toBe(false)
+  expect(requiresManagementScope('put',path)).toBe(true)
+})
 it('never derives an authorization scope from saved browser storage or global values',()=>{
   vi.stubGlobal('localStorage',{getItem:vi.fn(()=> '999'),setItem:vi.fn()})
   expect(managementRequestScope()).toBeNull()

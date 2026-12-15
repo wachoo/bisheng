@@ -466,7 +466,10 @@ async def test_legacy_department_admin_list_preserves_space_metadata(include_hid
         ),
     ):
         rows = await service.get_all_department_spaces(
-            request=SimpleNamespace(), login_user=_make_login_user(), order_by="name", include_hidden=include_hidden,
+            request=SimpleNamespace(),
+            login_user=_make_login_user(),
+            order_by="name",
+            include_hidden=include_hidden,
         )
     load.assert_awaited_once_with(expected_ids, order_by="name")
     assert [row.id for row in rows] == expected_ids

@@ -38,6 +38,7 @@ export function annualReleases(data: BoardOverview) {
 export function strategyRows(data: BoardOverview) {
   const topics = data.ledger.filter((row) => row.kind === "topic");
   const scenes = data.ledger.filter((row) => row.kind === "scene");
+  const plans = data.ledger.filter((row) => row.kind === "release");
   const published = annualReleases(data);
   const workers = published.filter((row) => /^(assistant|flow|app):/.test(row.asset_key || ""));
   const onlineEmployeeIds = new Set(data.assets.filter((asset) => asset.kind === "employee").map((asset) => asset.id));
@@ -58,7 +59,7 @@ export function strategyRows(data: BoardOverview) {
       name: data.assets.find((a) => a.id === r.asset_id)?.name || r.asset_id,
     }))
     .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
-  return { topics, scenes, published, workers, onlineWorkers, depRanks, workerRanks };
+  return { topics, scenes, plans, published, workers, onlineWorkers, depRanks, workerRanks };
 }
 
 export function sceneAssetIds(

@@ -21,7 +21,11 @@ import { userContext } from "@/contexts/userContext";
 import { changeAssistantStatusApi, deleteAssistantApi, updateAssistantBasicInfoApi } from "@/controllers/API/assistant";
 import { createAssistantsApi, getAssistantDetailApi, saveAssistanttApi } from "@/controllers/API/assistant";
 import { deleteFlowFromDatabase, getAppsApi, getFlowApi } from "@/controllers/API/flow";
-import { updateHostedAppMetaApi, type HostedAppAction, type HostedAppActionResult } from "@/controllers/API/hostedApp";
+import {
+    updateHostedAppMetaApi,
+    type HostedAppAction,
+    type HostedAppActionResult,
+} from "@/controllers/API/hostedApp";
 import { REMOTE_DIFY_STATES } from "@/controllers/API/remoteDify";
 import { copyReportTemplate, createWorkflowApi, onlineWorkflow } from "@/controllers/API/workflow";
 import { handleUiRequest } from "@/controllers/request";
@@ -227,8 +231,6 @@ export default function Apps() {
     const canUnpublish = (item: AppListRow) => appActions.can(item, 'unpublish');
     const canManage = (item: AppListRow) => appActions.can(item, 'manage_permission');
     const canDelete = (item: AppListRow) => appActions.can(item, 'delete');
-    // Remote Dify rows carry their own answer when the list projected it; the
-    // lazy app-resource actions are the fallback.
     const hasRemoteAction = (item: AppListRow, action: HostedAppAction) =>
         item.allowed_actions?.includes(action) ?? appActions.can(item, action);
     const visibleApps = appRows;
@@ -333,7 +335,7 @@ export default function Apps() {
     const handleHostedAppChanged = (kind: HostedAppActionKind, result: HostedAppActionResult | null) => {
         if (kind !== 'delete' && result?.app_id && result.state) {
             refreshData(
-                (row) => row.flow_type === AppNumType.HOSTED_APP && String(row.id) === String(result.app_id),
+                (row) => String(row.id) === String(result.app_id),
                 { status: result.state === 'online' ? 2 : 1, app_state: result.state } as Partial<FlowType>,
             )
         }
@@ -446,7 +448,7 @@ export default function Apps() {
                         {
                             visibleApps.map((item) => isRemoteDify(item) ? (
                                 <RemoteDifyCard
-                                    key={item.flow_type + ":" + item.id}
+                                    key={item.id}
                                     item={item}
                                     canEdit={hasRemoteAction(item, 'edit')}
                                     canPublish={hasRemoteAction(item, 'publish')}
@@ -455,7 +457,7 @@ export default function Apps() {
                                     onPermission={hasRemoteAction(item, 'manage_permission') ? handleOpenPermission : undefined}
                                     onChanged={(state) => {
                                         if (state) refreshData(
-                                            (row) => row.flow_type === AppNumType.REMOTE_DIFY && String(row.id) === String(item.id),
+                                            (row) => String(row.id) === String(item.id),
                                             { status: state === 'online' ? 2 : 1, app_state: state } as Partial<FlowType>,
                                         )
                                         reload()
@@ -471,7 +473,7 @@ export default function Apps() {
                                     onEditDetails={(app) => createAppModalRef.current?.edit(AppType.HOSTED_APP, app)}
                                     onPermission={handleOpenPermission}
                                     onChanged={handleHostedAppChanged}
-                                    actions={appActions.actions(item)}
+                                    actions={item.allowed_actions ?? appActions.actions(item)}
                                     onLoadActions={() => appActions.load(item)}
                                     menuLoading={appActions.loading(item)}
                                     menuError={appActions.error(item)}
@@ -515,6 +517,7 @@ export default function Apps() {
                                     onEditDetails={canEdit(item)
                                         ? () => createAppModalRef.current?.edit(AppNumToType[item.flow_type], item)
                                         : undefined}
+                                    onSetting={handleUiRequest(handleSetting)}
                                     onMenuOpen={(row) => { void appActions.load(row); }}
                                     menuLoading={appActions.loading(item)}
                                     menuError={appActions.error(item)}
@@ -585,7 +588,7 @@ export default function Apps() {
             <RemoteDifyDialog
                 key={remoteTarget.appId ?? 'new'}
                 appId={remoteTarget.appId}
-                canPublish={appRows.some((row) => isRemoteDify(row) && String(row.id) === remoteTarget.appId && hasRemoteAction(row, 'publish'))}
+                canPublish={appRows.some((row) => String(row.id) === remoteTarget.appId && hasRemoteAction(row, 'publish'))}
                 onClose={() => setRemoteTarget(null)}
                 onChange={reload}
             />

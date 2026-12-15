@@ -2,6 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getLicenseStatus } from "./API/license";
 import { getDepartmentLimitDetailApi, ldapLoginApi } from "./API/pro";
+import { getWeComSsoApi } from "./API/user";
 import { acceptManagementScope } from "./managementScope";
 import request from "./request";
 import { handleLdapEncrypt } from "@/pages/LoginPage/utils";
@@ -59,6 +60,15 @@ it("reads gateway license status without a management tenant", async () => {
 
     await expect(getLicenseStatus()).resolves.toEqual(license);
     expect(sent).toEqual([{ endpoint: "get /api/license/status", tenant: undefined, data: undefined }]);
+});
+
+it("discovers WeCom sign-in before a session or management tenant exists", async () => {
+    const endpoint = "get /api/v1/user/wecom/availability";
+    const data = { enabled: true, mode: "qr", login_path: "/api/v1/user/wecom/authorize" };
+    const sent = mockGateway({ [endpoint]: { status_code: 200, data } });
+
+    await expect(getWeComSsoApi()).resolves.toEqual(data);
+    expect(sent).toEqual([{ endpoint, tenant: undefined, data: undefined }]);
 });
 
 it("blocks an ordinary business request if management scope cannot be established", async () => {

@@ -577,6 +577,15 @@ class DirectRunner:
         turn = direct_run_turn.open_turn(ctx.conversation_id, ctx.run_id)
         # The citation audit line names the model (design §7 item 17).
         turn.model = ctx.model_id
+        # Board metrics (workbench department observation) are for saved personal
+        # Web turns only; the Open API has no personal workbench.
+        observation = self._create_observation(ctx)
+        turn.observation = observation
+        observation_token = None
+        if observation is not None:
+            from bisheng.common.board_observation import current_observation
+
+            observation_token = current_observation.set(observation)
 
         mapper = StreamEventMapper(svid=ctx.run_id)
         # The stream carries tool output cut at 8000 characters; the hooks (the
@@ -649,6 +658,12 @@ class DirectRunner:
             except Exception:
                 logger.exception("direct run={}: could not flush the event writer", ctx.run_id)
             run_metrics.deactivate(metrics_token)
+            if observation is not None and observation.since is not None:
+                observation.finish()
+            if observation_token is not None:
+                from bisheng.common.board_observation import current_observation
+
+                current_observation.reset(observation_token)
             # The terminal event has reached the hooks; nothing reads the turn after this.
             direct_run_turn.close_turn(ctx.run_id, turn)
 
@@ -680,6 +695,14 @@ class DirectRunner:
     def _redis_of_lease(self) -> Any:
         """The Redis client that holds the conversation state."""
         return getattr(self.lease, "_redis", None) or self._redis
+
+    @staticmethod
+    def _create_observation(ctx: DirectRunContext) -> Any:
+        if ctx.unattended:
+            return None
+        from bisheng.common.board_observation import BoardObservation
+
+        return BoardObservation("workbench", ctx.user_id)
 
     async def _execute(
         self,
@@ -1073,8 +1096,7 @@ class DirectRunner:
         gate: _SafetyGate,
         intake: AttachmentIntake | None,
     ) -> str:
-        from bisheng.common.board_observation import BoardObservation, observe_workbench_skill_reads
-        from bisheng.company_board.domain.services.workbench_observation import direct_segment, personal_workbench
+        from bisheng.common.board_observation import observe_workbench_skill_reads
         from bisheng_langchain.linsight.event import NeedUserInput
 
         # The agent is built while the quota is checked. Admission is awaited in
@@ -1108,33 +1130,26 @@ class DirectRunner:
             },
             run_metrics.current(),
         )
-        workbench = (
-            None if ctx.unattended else await personal_workbench(ctx.tenant_id, ctx.user_id, ctx.conversation_id)
-        )
-        clock = None
-        if workbench:
-            clock = BoardObservation("workbench", ctx.user_id)
-            config = {**config, "callbacks": [*(config.get("callbacks") or []), clock]}
-            clock.start()
+        turn = direct_run_turn.current(ctx.run_id)
+        observation = getattr(turn, "observation", None)
+        if observation is not None:
+            observation.start()
+            config = {**config, "callbacks": [*(config.get("callbacks") or []), observation]}
 
         interrupted = False
-        try:
-            with observe_workbench_skill_reads(ctx.tenant_id, clock):
-                stream = agent.astream(graph_input, config=config, stream_mode=STREAM_MODES, subgraphs=True)
-                try:
-                    async for chunk in stream:
-                        mode, raw, namespace = _unpack(chunk)
-                        # Internal summarisation model calls are excluded by the stream.
-                        for event in await output.feed(mode, raw, namespace):
-                            if isinstance(event, NeedUserInput):
-                                interrupted = True
-                        if gate.hit is not None:
-                            return _WORK_BLOCKED
-                finally:
-                    await stream.aclose()
-        finally:
-            if clock:
-                await direct_segment(clock, workbench[0], ctx.run_id)
+        with observe_workbench_skill_reads(ctx.tenant_id, observation):
+            stream = agent.astream(graph_input, config=config, stream_mode=STREAM_MODES, subgraphs=True)
+            try:
+                async for chunk in stream:
+                    mode, raw, namespace = _unpack(chunk)
+                    # Internal summarisation model calls are excluded by the stream.
+                    for event in await output.feed(mode, raw, namespace):
+                        if isinstance(event, NeedUserInput):
+                            interrupted = True
+                    if gate.hit is not None:
+                        return _WORK_BLOCKED
+            finally:
+                await stream.aclose()
         if interrupted:
             # The rest of the answer comes after the user's reply; the resumed
             # execution scans the whole text.
@@ -1495,7 +1510,7 @@ class DirectRunner:
         )
 
     async def _default_sync_workspace(self, ctx: DirectRunContext, backend: Any, file_dir: str) -> None:
-        """Restore the current conversation's workspace inputs for the interpreter.
+        """Fetch ``output/``, ``uploads/`` and ``large_tool_results/`` into the local cache.
 
         Reuses ``LinsightWorkflowTask._sync_workspace_originals``: the method reads
         only ``file_dir``, ``_baseline_files`` and ``_workspace_backend`` of its

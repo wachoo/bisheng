@@ -21,7 +21,11 @@ from bisheng.common.services.config_service import settings
 from bisheng.common.services.failure_context import FailureContextAdapter
 from bisheng.common.services.llm_error_classifier import ErrorType, classify_for_event, unwrap
 from bisheng.company_board.domain.services.workbench_observation import (
-    accepted_task_round, bind_task_round, remember_task_round, task_round, task_stream,
+    accepted_task_round,
+    bind_task_round,
+    remember_task_round,
+    task_round,
+    task_stream,
 )
 from bisheng.core.cache.utils import CACHE_DIR, create_cache_folder_async, resolve_inside
 from bisheng.core.context.tenant import bypass_tenant_filter, current_tenant_id, set_current_tenant_id
@@ -98,8 +102,6 @@ LINSIGHT_RUN_LOCK_KEY_PREFIX = "linsight:run_lock:"
 # Pause between attempts of a resume that found the driver lock still held.
 _RESUME_LOCK_RETRY_SECONDS = 1.0
 
-_PPTD_PROJECT_DIR = f"{SCRATCH_DIR}/deck"
-
 
 class ConversationBusyError(TaskAlreadyInProgressError):
     """Another run holds the conversation; this run's queue item now waits for it (F004).
@@ -108,6 +110,9 @@ class ConversationBusyError(TaskAlreadyInProgressError):
     holder ends (``RunDispatchService.claim_or_wait``). A subclass of
     ``TaskAlreadyInProgressError`` so every entry point leaves the record alone.
     """
+
+
+_PPTD_PROJECT_DIR = f"{SCRATCH_DIR}/deck"
 
 
 async def ensure_linsight_permission_runtime(manager=None) -> dict:
@@ -1295,9 +1300,8 @@ class LinsightWorkflowTask:
         session_version_id: str,
         question: str,
         tenant_id: int | None = None,
-        run_id: str | None = None,
-        *,
         turn_token: str | None = None,
+        run_id: str | None = None,
     ) -> None:
         """Continue a finished conversation with a new user turn (F035 multi-turn).
 
@@ -1312,13 +1316,15 @@ class LinsightWorkflowTask:
         """
         self.session_version_id = session_version_id
         self._run_id_hint = run_id
-        self._queue_item = self._encode_own_queue_item(tenant_id=tenant_id, continue_question=question, run_id=run_id)
-        if turn_token:
+        self._queue_item = self._encode_own_queue_item(tenant_id=tenant_id, continue_question=question)
+        if turn_token is None:
+            turn_token = self._queue_item.get("turn_token")
+        else:
             self._queue_item["turn_token"] = turn_token
         trace_id_var.set(self.session_version_id)
         logger.info(f"Continue the conversation: session_version_id={self.session_version_id}")
         tenant_context_token: Token | None = None
-        round_context_token = bind_task_round(session_version_id, self._queue_item["turn_token"])
+        round_context_token = bind_task_round(session_version_id, turn_token)
         try:
             tenant_context_token = await self._restore_tenant_context(
                 session_version_id,
@@ -1446,7 +1452,10 @@ class LinsightWorkflowTask:
         async with aclosing(stream):
             async for chunk in stream:
                 mode, raw, namespace = self._unpack_stream_chunk(chunk)
-                # Capture the top-level reply and pending tool calls for the no-TaskEnd case.
+                # Capture the agent's latest top-level reply as a fallback
+                # answer for the no-TaskEnd case (e.g. a greeting the planner
+                # answers directly without spawning sub-tasks), plus whether it
+                # left tool calls pending (drives the abort classification).
                 if mode == "values" and not namespace and isinstance(raw, dict):
                     self._capture_values_snapshot(raw)
                 for event in await self._normalize_chunk(mapper, mode, raw, namespace):
@@ -2329,8 +2338,7 @@ class LinsightWorkflowTask:
                 entries = ls_res.entries or []
                 # The bundled PPT skill keeps its resumable project in the temporary zone.
                 if zone == _PPTD_PROJECT_DIR and not any(
-                    not entry.get("is_dir") and entry.get("path") == f"/{zone}/deck.pptd"
-                    for entry in entries
+                    not entry.get("is_dir") and entry.get("path") == f"/{zone}/deck.pptd" for entry in entries
                 ):
                     continue
                 for entry in entries:
@@ -3186,16 +3194,15 @@ class LinsightWorkflowTask:
         msg = await linsight_execute_utils.persist_task_turn_message(session_model)
         final_files = (session_model.output_result or {}).get("final_files") or []
         await self._persist_report_citations(session_model, msg, final_files)
-        try:
-            await self._record_task_deliveries(session_model, msg, final_files)
-        except Exception:
-            logger.exception("Could not update the board for saved task {}", session_model.id)
-
-    async def _record_task_deliveries(self, session_model, msg, final_files):
         tenant_id = current_tenant_id.get()
         if not final_files or not tenant_id or tenant_id != session_model.tenant_id:
             return
-        conversation = await MessageSessionDao.async_get_one(session_model.session_id)
+        try:
+            conversation = await MessageSessionDao.async_get_one(session_model.session_id)
+        except SQLAlchemyError:
+            # Attribution is optional telemetry after the task result was saved.
+            logger.exception("Could not verify delivery ownership for task {}", session_model.id)
+            return
         subject = SessionSubject.natural_person(tenant_id=tenant_id, user_id=session_model.user_id)
         if conversation is None or not subject.matches(conversation):
             return

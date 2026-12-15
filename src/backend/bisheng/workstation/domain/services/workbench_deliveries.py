@@ -51,6 +51,15 @@ def receipt_time(milliseconds) -> datetime | None:
         return None
 
 
+def receipt_time(milliseconds) -> datetime | None:
+    if type(milliseconds) is not int or milliseconds <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(milliseconds / 1000, tz=UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def daily_chat_deliveries(
     answer: dict, *, tmp_bucket: str | None, storage_hosts: Collection[str | None]
 ) -> list[SessionDelivery]:

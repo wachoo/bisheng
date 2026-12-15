@@ -19,12 +19,16 @@ from bisheng.company_board.domain.repositories.asset_context import (
 from bisheng.company_board.domain.repositories.catalog import load_catalog
 from bisheng.company_board.domain.repositories.ledger import list_ledger
 from bisheng.company_board.domain.repositories.planning import category_key, knowledge_targets
+from bisheng.company_board.domain.repositories.space_attribution import (
+    department_by_space,
+    latest_rules,
+    selected_binding,
+)
 from bisheng.company_board.domain.services.knowledge_progress import (
     default_knowledge_category,
     legacy_connections,
     system_other_category_id,
 )
-from bisheng.company_board.domain.repositories.space_attribution import department_by_space, latest_rules, selected_binding
 from bisheng.core.database import get_async_db_session
 from bisheng.database.models.app import App
 from bisheng.database.models.assistant import Assistant
@@ -128,9 +132,7 @@ async def attach_asset_topics(tenant, year, cutoff, assets, rows):
             prior = binding = None
             edited_assets.add(asset["id"])
         ident, name = (
-            (prior["topic"], prior["topic_name"])
-            if binding is None and prior
-            else effective_topic(binding, opts)
+            (prior["topic"], prior["topic_name"]) if binding is None and prior else effective_topic(binding, opts)
         )
         asset["topic_id"] = ident
         if asset["kind"] == "knowledge" and key in by_key:
@@ -189,7 +191,9 @@ async def read_asset_context(user, tenant, key, year):
                 legacy = await legacy_connections(db, tenant, today(), asset_key=key)
             if legacy:
                 category_name = legacy[-1][2]
-                meta.update(knowledge_category_id=category_key(tenant, category_name), knowledge_category_name=category_name)
+                meta.update(
+                    knowledge_category_id=category_key(tenant, category_name), knowledge_category_name=category_name
+                )
         fallback_id = system_other_category_id(tenant)
         if meta.get("knowledge_category_id", fallback_id) == fallback_id:
             default_id = knowledge_options["default_knowledge_category_id"]
@@ -228,9 +232,15 @@ async def save_asset_context(user, tenant, key, data):
     category_id = str(data.knowledge_category_id) if data.knowledge_category_id else None
     if category_id and not key.startswith("knowledge:"):
         raise BoardLedgerInvalidError(msg="只有知识库可以设置业务分类")
-    payload = json.loads(old.payload) if old else {
-        "scenes": prior.get("scenes", []), "case_name": prior.get("case_name", ""), "case_fields": prior.get("case_fields", {})
-    }
+    payload = (
+        json.loads(old.payload)
+        if old
+        else {
+            "scenes": prior.get("scenes", []),
+            "case_name": prior.get("case_name", ""),
+            "case_fields": prior.get("case_fields", {}),
+        }
+    )
     if category_id:
         knowledge_options = await category_options(tenant, day.year)
         category = next((c for c in knowledge_options["categories"] if c["id"] == category_id), None)

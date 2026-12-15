@@ -104,8 +104,7 @@ async def test_used_apps_filter_with_visible_before_pagination():
 
     filter_by_action = AsyncMock(side_effect=filter_visible)
     remote_links = [
-        SimpleNamespace(type_detail=remote_id, update_time=last_used_at)
-        for remote_id in ("dify-1", "dify-hidden")
+        SimpleNamespace(type_detail=remote_id, update_time=last_used_at) for remote_id in ("dify-1", "dify-hidden")
     ]
 
     with (

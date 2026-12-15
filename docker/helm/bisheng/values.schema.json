@@ -57,6 +57,9 @@
         }
       }
     },
+    "remoteDifyOrigins": {
+      "type": "string"
+    },
     "timezone": {
       "type": "string"
     },

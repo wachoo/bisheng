@@ -12,7 +12,11 @@ from bisheng.knowledge.domain.models.knowledge import Knowledge, KnowledgeTypeEn
 
 
 async def space_status(
-    tenant: int, *, department_only: bool = True, include_hidden: bool = True, order_by: str = "name",
+    tenant: int,
+    *,
+    department_only: bool = True,
+    include_hidden: bool = True,
+    order_by: str = "name",
     directory: DirectoryScope | None = None,
 ) -> list[dict]:
     # An ORM-wide tenant criterion on a nullable JOIN would drop ordinary spaces.

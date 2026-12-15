@@ -52,9 +52,7 @@ export function AgentCard({
   const HOSTED_APP_FLOW_TYPE = 35;
   const primaryActionLabel =
     openLabel ??
-    (remoteDify || agent.flow_type === HOSTED_APP_FLOW_TYPE
-      ? localize("com_app_enter_app")
-      : localize("com_app_start_chat"));
+    localize(remoteDify || agent.flow_type === HOSTED_APP_FLOW_TYPE ? "com_app_enter_app" : "com_app_start_chat");
 
   const handleShare = () => {
     onShare?.({ ...agent, can_share: true });

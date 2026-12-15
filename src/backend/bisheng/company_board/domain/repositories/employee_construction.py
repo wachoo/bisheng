@@ -30,7 +30,9 @@ from bisheng.database.models.department import Department, UserDepartment
 def employee_stock(tenant, tree, dialect):
     sources = []
     for _, prefix, source in employee_sources(tenant):
-        ident, name, _, created, owner, *_ = source.selected_columns
+        # Kind-specific trailing columns (app kind, knowledge type, MCP extras) are
+        # not part of the stock projection.
+        ident, name, _, created, owner = source.selected_columns[:5]
         sources.append(
             source.with_only_columns(
                 (literal(prefix + ":") + ident).label("asset_key"),
@@ -189,9 +191,7 @@ async def query_employee_page(tenant, window, department, search, page, page_siz
                     label = topic_names.get(current)
                     prior = old.get(row.asset_key)
                     if row.payload:
-                        current, label = effective_topic(
-                            SimpleNamespace(tenant_id=tenant, payload=row.payload), opts
-                        )
+                        current, label = effective_topic(SimpleNamespace(tenant_id=tenant, payload=row.payload), opts)
                     elif prior and (prior["case_name"] or not label):
                         current, label = prior["topic"], prior["topic_name"]
                     elif not label:

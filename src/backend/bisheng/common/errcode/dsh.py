@@ -421,6 +421,7 @@ class DshModelPricingMissingError(BaseErrorCode):
     ErrorType: str = "service_unavailable_error"
 
 
+
 class DshClientPackageInvalidError(BaseErrorCode):
     """F029: uploaded installer failed platform/version/file-name/type/size validation."""
 

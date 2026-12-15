@@ -14,6 +14,7 @@ from bisheng.common.errcode.permission import (
     PermissionPublishNotReadyError,
     PermissionVersionConflictError,
 )
+from bisheng.core.openfga.authorization_model_f048 import TECHNICAL_MARKER_SUBJECTS
 from bisheng.permission.domain.models import (
     PermissionProjectionOperation,
     ProjectionOperationStatus,
@@ -190,6 +191,7 @@ class ProjectionService:
         finalizer: ProjectionFinalizerPort | None = None,
         events: ProjectionEventPort | None = None,
         stage_batch_size: int = MAX_ATOMIC_TUPLES,
+        reconcile_history_deletes: bool = False,
     ) -> None:
         if not 1 <= stage_batch_size <= MAX_ATOMIC_TUPLES:
             raise ValueError("stage_batch_size must be between 1 and 90")
@@ -200,6 +202,7 @@ class ProjectionService:
         self._finalizer = finalizer or _NullFinalizer()
         self._events = events or _NullEvents()
         self._stage_batch_size = stage_batch_size
+        self._reconcile_history_deletes = reconcile_history_deletes
 
     async def execute(self, plan: ProjectionPlan) -> ProjectionOutcome:
         """Prepare, project, verify, and finalize one idempotent plan."""
@@ -495,6 +498,20 @@ class ProjectionService:
             raise PermissionProjectionFailedError(exception=exc) from exc
 
         commit_deltas = tuple(delta for delta in plan.deltas if delta.phase == "COMMIT")
+        # Historical resources may predate both markers. Resolve their actual
+        # state before dispatch so an absent pair never creates a failed Write.
+        if (
+            self._reconcile_history_deletes
+            and plan.operation_type == "RESOURCE_DELETE"
+            and plan.idempotency_key.startswith("history-delete:")
+            and not stage_deltas
+            and len(commit_deltas) == len(TECHNICAL_MARKER_SUBJECTS)
+            and all(d.action == "DELETE" for d in commit_deltas)
+            and {d.key for d in commit_deltas}
+            == {(user, "permission_enabled", plan.scope_key) for user in TECHNICAL_MARKER_SUBJECTS}
+            and await self._classify(commit_deltas) != "BEFORE"
+        ):
+            return await self._resolve_commit(plan, operation, request_checksum=request_checksum, allow_retry=False)
         try:
             commit_checksum = await self._write(commit_deltas)
         except Exception as exc:

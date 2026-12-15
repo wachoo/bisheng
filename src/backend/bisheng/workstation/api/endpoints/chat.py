@@ -119,8 +119,7 @@ async def chat_completions(
         knowledge = await WorkStationService.anormalize_legacy_knowledge_selection(data.use_knowledge_base)
     except ValidationError as exc:
         errors = [
-            {**error, "loc": ("body", "use_knowledge_base", *error["loc"])}
-            for error in exc.errors(include_url=False)
+            {**error, "loc": ("body", "use_knowledge_base", *error["loc"])} for error in exc.errors(include_url=False)
         ]
         raise RequestValidationError(errors) from exc
     if knowledge is not data.use_knowledge_base:

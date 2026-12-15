@@ -265,7 +265,6 @@ class ApprovalExceptionService:
                 reason=reason.strip(),
                 ip_address=ip_address,
             )
-
         operator_user_name = await service._lookup_user_name(operator_user_id)
         async with service.instance_repository.instance_transaction(
             instance_id=instance.id, tenant_id=instance.tenant_id
@@ -781,10 +780,16 @@ class ApprovalExceptionService:
     async def _emit(self, callback, **kwargs):
         from bisheng.approval.domain.repositories.approval_transaction import ApprovalTransaction
 
+        effects = getattr(self, "_decision_effects", None)
+        if effects is not None:
+            effects.append((callback, (), kwargs))
+            return
         if isinstance(self.instance_repository, ApprovalTransaction):
             self.instance_repository.defer(callback, **kwargs)
-        else:
-            await callback(**kwargs)
+            return
+        result = callback(**kwargs)
+        if hasattr(result, "__await__"):
+            await result
 
     @staticmethod
     async def _lookup_user_name(user_id: int | None) -> str | None:

@@ -63,6 +63,7 @@ class DirectTurn:
         self.text = TextHandleRewriter(self.scope.handles)
         self.memory: DailyMemoryTurn | None = None
         self.memory_wiring: Any = None
+        self.observation: Any = None
         self._prepared = False
 
     # ------------------------------------------------------------ preparation

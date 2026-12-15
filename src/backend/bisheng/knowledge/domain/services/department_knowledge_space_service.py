@@ -514,7 +514,11 @@ class DepartmentKnowledgeSpaceService:
         async with organization_directory_scope():
             directory = current_directory_scope.get()
         return await space_status(
-            tenant, department_only=department_only, include_hidden=include_hidden, order_by=order_by, directory=directory
+            tenant,
+            department_only=department_only,
+            include_hidden=include_hidden,
+            order_by=order_by,
+            directory=directory,
         )
 
     @classmethod

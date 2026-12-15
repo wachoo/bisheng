@@ -75,6 +75,7 @@ async def daily_receipt(subject, conversation, message_id, question_id, status, 
             ]
             if clock:
                 events.extend(model_receipts(clock, key, tenant, user, department))
+                events.extend(skill_receipts(clock, key, tenant, user, department))
             await insert_events(events)
     except Exception:
         # The saved answer and its independent delivery projection also work when

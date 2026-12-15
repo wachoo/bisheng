@@ -309,6 +309,7 @@ export const router = createBrowserRouter(
                   ),
                 },
 
+
                 // grants, so the page needs no plugin gate of its own).
                 { path: "square", element: suspended(<SquarePage />) },
                 {

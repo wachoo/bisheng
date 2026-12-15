@@ -1023,8 +1023,8 @@ class RedisCallback(BaseCallback):
         )
         if msg_id:
             chat_response.message_id = msg_id
-        self._capture_output_deliveries(chat_response, msg_id)
         self._remember_pending_input(chat_response)
+        self._capture_output_deliveries(chat_response, msg_id)
         self.send_chat_response(chat_response)
 
     def on_output_input(self, data: OutputMsgInputData):
@@ -1047,6 +1047,6 @@ class RedisCallback(BaseCallback):
         )
         if msg_id:
             chat_response.message_id = msg_id
-        self._capture_output_deliveries(chat_response, msg_id)
         self._remember_pending_input(chat_response)
+        self._capture_output_deliveries(chat_response, msg_id)
         self.send_chat_response(chat_response)

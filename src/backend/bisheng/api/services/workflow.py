@@ -1106,12 +1106,14 @@ class WorkFlowService(BaseService):
             candidate_types = [flow_type]
         else:
             return {}
-        resource_types = [
-            (value, resource_type)
-            for value in candidate_types
-            for resource_type in (cls._FLOW_TYPE_TO_RESOURCE_TYPE.get(value),)
-            if resource_type is not None
-        ]
+        resource_types = list(
+            dict.fromkeys(
+                resource_type
+                for value in candidate_types
+                for resource_type in (cls._FLOW_TYPE_TO_RESOURCE_TYPE.get(value),)
+                if resource_type is not None
+            )
+        )
         if not resource_types:
             return {}
 
@@ -1123,12 +1125,17 @@ class WorkFlowService(BaseService):
                     resource_type=resource_type,
                     max_results=_APP_VISIBLE_MAX_RESULTS,
                 )
-                for _, resource_type in resource_types
+                for resource_type in resource_types
             )
         )
+        ids_by_resource_type = {
+            resource_type: list(dict.fromkeys(str(object_id) for object_id in result.object_ids))
+            for resource_type, result in zip(resource_types, results, strict=True)
+        }
         return {
-            kind: list(dict.fromkeys(str(object_id) for object_id in result.object_ids))
-            for (kind, _), result in zip(resource_types, results, strict=True)
+            value: list(ids_by_resource_type.get(cls._FLOW_TYPE_TO_RESOURCE_TYPE.get(value), ()))
+            for value in candidate_types
+            if cls._FLOW_TYPE_TO_RESOURCE_TYPE.get(value) is not None
         }
 
     @classmethod

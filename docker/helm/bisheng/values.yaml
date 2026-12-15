@@ -19,10 +19,10 @@ global:
   internalPlatformPort: 8443
   configRevision: ''
 timezone: Asia/Shanghai
+remoteDifyOrigins: ""  # Space-separated HTTP or HTTPS origins with no path.
 publicUrl: http://localhost:3001
 nameOverride: ''
 fullnameOverride: ''
-remoteDifyOrigins: ""  # Space-separated HTTP or HTTPS origins with no path.
 imagePullSecrets: []
 config:
   existingConfigMap: ''

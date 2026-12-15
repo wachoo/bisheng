@@ -42,3 +42,12 @@ def test_single_alembic_head():
         "or — if the branches are intentional — add a merge revision via "
         "'alembic merge heads'."
     )
+
+
+def test_uat310_upgrade_from_deliveries_includes_local_schema():
+    scripts = _script_directory()
+    # Match Alembic upgrade: include the other branch back to its shared base.
+    steps = scripts.iterate_revisions("head", "f122_merge_deliveries_heads", implicit_base=True)
+    pending = {step.revision for step in steps}
+    assert {"v310_merge_local_heads", "v310_merge_uat310_heads"} <= pending
+    assert "f122_merge_deliveries_heads" not in pending

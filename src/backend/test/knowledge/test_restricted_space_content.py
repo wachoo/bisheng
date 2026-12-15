@@ -96,7 +96,9 @@ async def test_hybrid_tool_rechecks_restricted_space_as_the_task_actor(monkeypat
 
     retrieval = AsyncMock(side_effect=retrieve)
     monkeypatch.setattr(WorkStationService, "queryChunksFromDB", retrieval)
-    tool = SearchKnowledgeBase(allowed_knowledge_ids={"10"}, login_user=SimpleNamespace(user_id=9), knowledge_actor=actor)
+    tool = SearchKnowledgeBase(
+        allowed_knowledge_ids={"10"}, login_user=SimpleNamespace(user_id=9), knowledge_actor=actor
+    )
     context_before = get_current_permission_actor()
     request = {"query": "example", "knowledge_id": "10"}
     assert json.loads(await tool.ainvoke(request))["状态"] == "失败"

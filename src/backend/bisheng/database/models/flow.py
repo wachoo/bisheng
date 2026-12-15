@@ -910,9 +910,16 @@ class FlowDao(FlowBase):
                     [str(value) for value in (app_type_ids.get(FlowType.ASSISTANT.value) or ()) if value is not None]
                 )
             )
+            hosted_ids = [
+                str(value) for value in (app_type_ids.get(FlowType.HOSTED_APP.value) or ()) if value is not None
+            ]
+            remote_dify_ids = [
+                str(value) for value in (app_type_ids.get(FlowType.REMOTE_DIFY.value) or ()) if value is not None
+            ]
             app_select = app_select.where(
-                App.id.in_(
-                    [str(value) for value in (app_type_ids.get(FlowType.HOSTED_APP.value) or ()) if value is not None]
+                or_(
+                    and_(App.app_kind == "remote_dify", App.id.in_(remote_dify_ids)),
+                    and_(App.app_kind != "remote_dify", App.id.in_(hosted_ids)),
                 )
             )
 

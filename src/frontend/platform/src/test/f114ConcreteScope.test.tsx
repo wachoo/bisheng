@@ -1,19 +1,19 @@
 import { beforeEach,expect,it,vi } from 'vitest'
 import { acceptManagementScope,managementRequestScope,requiresManagementScope } from '@/controllers/managementScope'
 beforeEach(()=>acceptManagementScope(null))
-it('scopes platform business reads and writes with exceptions for independent calls',()=>{
+it('protects only dedicated management writes; shared reads and calls keep their contract',()=>{
   expect(requiresManagementScope('get','/api/v1/apps/a')).toBe(true)
   expect(requiresManagementScope('post','/api/v2/assistant/invoke')).toBe(false)
-  expect(requiresManagementScope('post','/api/v1/apps/a/versions/v/preview?purpose=approval')).toBe(false)
+  expect(requiresManagementScope('post','/api/v1/apps/a/versions/v/preview?purpose=approval')).toBe(true)
   expect(requiresManagementScope('post','/api/v1/apps/a/actions/resume')).toBe(true)
   expect(requiresManagementScope('patch','/api/v1/apps/a/data/tables/t/rows/1')).toBe(true)
 })
-it('applies the browser tenant to temporary and knowledge-scoped uploads',()=>{
+it('keeps temporary uploads shared while protecting knowledge-scoped uploads',()=>{
   expect(requiresManagementScope('post','/api/v1/knowledge/upload')).toBe(true)
   expect(requiresManagementScope('post','/api/v1/knowledge/upload/')).toBe(true)
   expect(requiresManagementScope('post','/api/v1/knowledge/upload/3')).toBe(true)
 })
-it('uses the browser tenant when reading or saving an asset classification',()=>{
+it('pins the tenant when saving an asset topic without requiring a header for reads',()=>{
   const path='/api/v1/company-boards/asset-context/app%3A1'
   expect(requiresManagementScope('get',path)).toBe(true)
   expect(requiresManagementScope('put',path)).toBe(true)

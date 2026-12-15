@@ -82,12 +82,12 @@ def encode_queue_item(
     }
     if tenant_id is not None:
         item["tenant_id"] = tenant_id
-    if continue_question is not None:
-        item["turn_token"] = f"{datetime.now(UTC):%Y%m%d%H%M%S%f}-{uuid.uuid4().hex}"
     if run_id is not None:
         # F004: the run id the send entry (``run_dispatch.submit``) gave this run.
         # Without it the executor uses the session version id as the run id.
         item["run_id"] = run_id
+    if continue_question is not None:
+        item["turn_token"] = f"{datetime.now(UTC):%Y%m%d%H%M%S%f}-{uuid.uuid4().hex}"
     return item
 
 
@@ -104,8 +104,8 @@ def parse_queue_item(raw: Any) -> dict:
             "user_input": raw.get("user_input"),
             "continue_question": raw.get("continue_question"),
             "tenant_id": raw.get("tenant_id"),
-            **({"turn_token": raw["turn_token"]} if raw.get("turn_token") else {}),
             "run_id": raw.get("run_id"),
+            **({"turn_token": raw["turn_token"]} if raw.get("turn_token") else {}),
         }
     # Legacy bare-string item == new task.
     return {

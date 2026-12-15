@@ -66,7 +66,9 @@ export default function MainLayout() {
   const isAppsExploreRoute = Boolean(
     matchPath({ path: "/apps/explore", end: true }, pathForMatch),
   );
-  const isRemoteDifyRoute = Boolean(matchPath({ path: `/${REMOTE_DIFY_ROUTE}`, end: true }, pathForMatch));
+  const isRemoteDifyRoute = Boolean(
+    matchPath({ path: `/${REMOTE_DIFY_ROUTE}`, end: true }, pathForMatch),
+  );
   const isAppChatRoute = /^\/app(\/|$)/.test(pathname);
   const isChannelRoute = /^\/channel(\/|$)/.test(pathname);
   const isSettingsRoute = /^\/settings(\/|$)/.test(pathname);
@@ -102,8 +104,8 @@ export default function MainLayout() {
     isKnowledgeRoute ||
     isChannelRoute ||
     isAppChatRoute ||
-    isSettingsRoute ||
-    isRemoteDifyRoute;
+    isRemoteDifyRoute ||
+    isSettingsRoute;
   const [systemMenuOpen, setSystemMenuOpen] = useRecoilState(
     store.mobileSystemMenuOpenState,
   );
@@ -226,11 +228,9 @@ export default function MainLayout() {
   if (/^\/(c|linsight)(\/|$)/.test(pathname) && pathname !== "/c/skills")
     lastSectionPaths.home = pathname;
   else if (/^\/(apps|app)(\/|$)/.test(pathname)) {
-    // 应用广场与远程 Dify 应用都是应用中心的子页；从其它模块再点「应用」时应回到应用中心
-    lastSectionPaths.apps =
-      isRemoteDifyRoute || pathname.startsWith("/apps/explore")
-        ? "/apps"
-        : pathname;
+    lastSectionPaths.apps = isRemoteDifyRoute || pathname.startsWith("/apps/explore")
+      ? "/apps"
+      : pathname;
   } else if (/^\/channel(\/|$)/.test(pathname))
     lastSectionPaths.channel = pathname;
   else if (pathname.startsWith("/knowledge"))

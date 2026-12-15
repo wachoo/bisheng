@@ -1,7 +1,7 @@
 """F029: distinguish Intel and Apple Silicon macOS installers.
 
 Revision ID: v310_f029_client_package_arch
-Revises: v310_merge_f122_f124
+Revises: f124_remote_dify_app_kind
 Create Date: 2026-12-10
 
 Changes:
@@ -24,7 +24,7 @@ from bisheng.core.database.alembic_helpers.online import (
 )
 
 revision = "v310_f029_client_package_arch"
-down_revision = "v310_merge_f122_f124"
+down_revision = "f124_remote_dify_app_kind"
 branch_labels = None
 depends_on = None
 

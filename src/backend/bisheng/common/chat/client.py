@@ -588,6 +588,7 @@ class ChatClient:
             if res:
                 await self.record_saved_deliveries(turn, answer, res, observation)
             with self._conversation_scope():
+                await self.record_saved_deliveries(turn, answer, res, observation)
                 if res:
                     await save_message_citations(
                         message_id=res.id,

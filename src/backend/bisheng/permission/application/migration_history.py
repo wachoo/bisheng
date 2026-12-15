@@ -72,6 +72,7 @@ async def open_history_runtime(settings, *, pin, sessions, apply, store=None, sh
                 marker=components.marker,
                 decision=None,
                 projection=ProjectionService(
+                    reconcile_history_deletes=True,
                     **{
                         name: getattr(components, name)
                         for name in ("repository", "marker", "scope_guard", "fga", "finalizer")

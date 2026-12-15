@@ -31,8 +31,7 @@ spec:
           image: {{ include "bisheng.image" (list . .Values.frontend.image) | quote }}
           imagePullPolicy: {{ .Values.frontend.image.pullPolicy }}
           ports:
-            - name: http
-              containerPort: {{ .Values.frontend.service.port }}
+            - {name: http, containerPort: {{ .Values.frontend.service.port }}}
 {{- if .Values.frontend.service.clientPort }}
             - name: client
               containerPort: {{ .Values.frontend.service.clientPort }}
@@ -44,12 +43,10 @@ spec:
             - {name: internal-tls, containerPort: {{ .Values.global.internalPlatformPort }}}
 {{- end }}
           env:
-            - name: TZ
-              value: {{ .Values.timezone | quote }}
-            - name: BS_REMOTE_DIFY_ORIGINS
-              value: {{ .Values.remoteDifyOrigins | default "" | quote }}
+            - {name: TZ, value: {{ .Values.timezone | quote }}}
+            - {name: BS_REMOTE_DIFY_ORIGINS, value: {{ .Values.remoteDifyOrigins | default "" | quote }}}
 {{- with .Values.frontend.extraEnv }}
-{{- toYaml . | nindent 12 }}
+{{ toYaml . | nindent 12 }}
 {{- end }}
           resources: {{ toYaml .Values.frontend.resources | nindent 12 }}
 {{- with .Values.frontend.startupProbe }}

@@ -12,7 +12,7 @@ import {
   strategyRows,
   strategyTopicAssets,
 } from "./StrategyModel";
-import { aggregation, fmt, pct, useDetailTrends } from "./ActivityData";
+import { aggregation, fmt, pct, useBoardTrends, useDetailTrends } from "./ActivityData";
 
 const sceneAttribution =
   "按执行当日数字员工唯一有效的场景关系统计。员工由多个场景共用且本次归属未确认时，该次执行仅计入公司总量。";
@@ -134,16 +134,17 @@ export function StrategyDetail(props: PrototypeDetailProps) {
   if (!props.target.startsWith("strategy:")) return null;
   return <DetailBody key={props.target} {...props} />;
 }
-function DetailBody({ data, registers, target, open, board, range }: PrototypeDetailProps) {
+function DetailBody({ data, registers, target, period, open, board, range }: PrototypeDetailProps) {
   const { t: serviceText } = useTranslation("companyBoards", { keyPrefix: "sceneService" });
   const { t: boardText } = useTranslation("companyBoards");
   const { t: caseText } = useTranslation("topicExample");
   const { t: activityText } = useTranslation("activityCharts");
   const [, route, arg] = target.split(":");
+  const boardTrends = useBoardTrends(data, board).data;
   const trends = useDetailTrends(board, ["assets", "worker-ranking"].includes(route)).data;
-  const trend = trends?.total;
+  const trend = trends?.total ?? boardTrends?.months.find((m) => m.month === data.month);
   const days = rangeDays(range, data.cutoff, trends?.buckets[0]?.start_date);
-  const { topics, scenes, published, depRanks, workerRanks } =
+  const { topics, scenes, plans, published, workers, onlineWorkers, depRanks, workerRanks } =
     strategyRows(data);
   const [q, search] = useState("");
   const [topic, pickTopic] = useState("all");
@@ -466,6 +467,55 @@ function DetailBody({ data, registers, target, open, board, range }: PrototypeDe
             }
           />
         </Panel>
+      </>
+    );
+  }
+  if (route === "annual" || route === "month") {
+    const subset = onlineWorkers.filter(
+      (r) =>
+        (route === "annual" || Number(r.effective_date?.slice(5, 7)) === Number(arg)) &&
+        (department === "all" || String(r.department_id) === department) &&
+        match(assetName(r.asset_key), dept(r.department_id)),
+    );
+    return (
+      <>
+        <div className="al-toolbar">
+          {depSelect}
+          {searchBox}
+        </div>
+        <Panel name={"资产清单 · " + subset.length + " 项"}>
+          <Table
+            heads={["资产名称", "类型", "归属部门", "首次投产 / 发布", "关联专题"]}
+            rows={subset.map((r) => [
+              link(
+                constructionAssetTarget(r.asset_key!, route === "month" ? arg : undefined),
+                assetName(r.asset_key),
+              ),
+              kindLabel(r.asset_key),
+              dept(r.department_id),
+              r.effective_date,
+              top(scenes.find((s) => s.id === r.parent_id)?.parent_id || null),
+            ])}
+          />
+        </Panel>
+        {route === "annual" && (
+          <Panel name="按投产月份查看">
+            {Array.from({ length: Number(period.slice(5, 7)) }, (_, i) => (
+              <span key={i}>
+                {link(
+                  "strategy:month:" + (i + 1),
+                  i + 1 + " 月新增数字员工",
+                  i +
+                    1 +
+                    "月 · " +
+                    workers.filter((w) => Number(w.effective_date?.slice(5, 7)) === i + 1).length +
+                    " 位",
+                )}
+                　
+              </span>
+            ))}
+          </Panel>
+        )}
       </>
     );
   }

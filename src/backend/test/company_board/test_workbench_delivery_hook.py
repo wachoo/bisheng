@@ -1,4 +1,3 @@
-import json
 from datetime import UTC, datetime
 from hashlib import sha256
 from types import SimpleNamespace
@@ -6,16 +5,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from bisheng.company_board.domain.services import deliveries, workbench_observation
+from bisheng.chat_session.domain.session_subject import SessionSubject
+from bisheng.company_board.domain.services import deliveries
 from bisheng.core.config.settings import MinioConf
 from bisheng.core.context.tenant import current_tenant_id, set_current_tenant_id
 from bisheng.database.models.session import MessageSessionDao
 from bisheng.linsight.domain import utils as linsight_utils
-from bisheng.linsight.domain import task_exec
 from bisheng.linsight.domain.models.linsight_session_version import LinsightSessionVersion
 from bisheng.linsight.domain.task_exec import LinsightWorkflowTask
 from bisheng.workstation.domain.services import chat_service
-from bisheng.workstation.domain.services.run_projector_direct import DirectRunProjector
 from bisheng.workstation.domain.services.workbench_deliveries import copied_workbench_deliveries
 
 
@@ -34,9 +32,9 @@ async def test_completed_task_records_formal_uploaded_results_for_users(
     monkeypatch, tmp_path, recorder, completion, api_subject_type
 ):
     task = LinsightWorkflowTask()
-    work_dir = tmp_path / "work"
-    work_dir.mkdir()
-    task.file_dir = str(work_dir)
+    file_dir = tmp_path / "session"
+    file_dir.mkdir()
+    task.file_dir = str(file_dir)
     task._state_manager = AsyncMock()
     task._state_manager.get_execution_tasks.return_value = [SimpleNamespace(session_version_id="version-1")]
     task._complete_session_pseudo_task = AsyncMock()
@@ -46,13 +44,16 @@ async def test_completed_task_records_formal_uploaded_results_for_users(
     task._last_assistant_text = "月度报告"
     task._partial_salvage = "已完成的分析"
     task._partial_error = RuntimeError("step ceiling")
+    from bisheng.linsight.domain import task_exec as task_exec_module
 
-    output = work_dir / "output"
+    monkeypatch.setattr(task_exec_module, "task_round", AsyncMock(return_value=("version-1", None)))
+
+    output = file_dir / "output"
     output.mkdir()
     if completion != "partial":
         (output / "月度报告.md").write_text("# 月度报告", encoding="utf-8")
         (output / "无法上传.md").write_text("# 无法上传", encoding="utf-8")
-    scratch = work_dir / "scratch"
+    scratch = file_dir / "scratch"
     scratch.mkdir()
     (scratch / "draft.txt").write_text("internal", encoding="utf-8")
     uploaded = []
@@ -73,8 +74,6 @@ async def test_completed_task_records_formal_uploaded_results_for_users(
         return SimpleNamespace(id=52, create_time=datetime(2025, 12, 31, tzinfo=UTC))
 
     monkeypatch.setattr(linsight_utils, "persist_task_turn_message", persist_message)
-    round_id = workbench_observation.run_key(3, "task", "version-1")
-    monkeypatch.setattr(task_exec, "task_round", AsyncMock(return_value=(round_id, None)))
     monkeypatch.setattr(
         MessageSessionDao,
         "async_get_one",
@@ -105,7 +104,7 @@ async def test_completed_task_records_formal_uploaded_results_for_users(
         "tenant_id": 3,
         "user_id": 7,
         "asset_id": "workbench",
-        "run_id": round_id,
+        "run_id": "version-1",
         "message_id": 52,
     }
     (delivery,) = call["files"]
@@ -224,88 +223,77 @@ def test_daily_e2b_images_require_a_successful_upload_receipt(error):
 
 
 @pytest.mark.parametrize(
-    ("terminal_type", "owner_id", "api_subject_type", "expected_status"),
+    ("error", "stopped", "expected"),
     [
-        ("run_finished", 7, None, "success"),
-        ("run_stopped", 7, None, "cancelled"),
-        ("run_finished", 9, None, None),
-        ("run_finished", 7, "service_account", None),
+        (None, False, "success"),
+        ({"name": "RuntimeError", "value": "failed"}, False, "failed"),
+        (None, True, "cancelled"),
     ],
 )
-async def test_daily_turn_records_files_for_the_verified_owner(
-    monkeypatch, recorder, terminal_type, owner_id, api_subject_type, expected_status
-):
+async def test_direct_projector_records_board_turn_for_verified_owner(monkeypatch, error, stopped, expected):
     from bisheng.common.services.config_service import settings
-    from bisheng.database.models.flow import FlowType
+    from bisheng.company_board.domain.services import deliveries, workbench_observation
+    from bisheng.workstation.domain.services import direct_run_turn, workbench_deliveries
+    from bisheng.workstation.domain.services.run_projector_direct import DirectRunProjector
 
-    terminal = AsyncMock()
-    monkeypatch.setattr(workbench_observation, "daily_receipt", terminal)
-    monkeypatch.setattr(
-        MessageSessionDao,
-        "async_get_one",
-        AsyncMock(
-            return_value=SimpleNamespace(
-                tenant_id=3,
-                user_id=owner_id,
-                api_subject_type=api_subject_type,
-                is_delete=False,
-                flow_type=FlowType.WORKSTATION.value,
-            )
-        ),
-    )
+    daily = AsyncMock()
+    record = AsyncMock()
+    clock = object()
+    monkeypatch.setattr(workbench_observation, "daily_receipt", daily)
+    monkeypatch.setattr(deliveries, "record_session_deliveries", record)
     monkeypatch.setattr(type(settings), "get_minio_conf", lambda _: MinioConf(sharepoint="objects.test"))
-    monkeypatch.setattr(chat_service, "save_message_citations", AsyncMock())
+    (tmp_path_file,) = [PUBLISHED]
+    delivery = deliveries.SessionDelivery(tmp_path_file)
+    monkeypatch.setattr(workbench_deliveries, "daily_chat_deliveries", lambda *a, **k: [delivery])
 
-    saved = []
-
-    def insert(row):
-        row.id = 52
-        saved.append(row)
-        return row
-
-    monkeypatch.setattr(chat_service.ChatMessageDao, "ainsert_one", AsyncMock(side_effect=insert))
-
-    async def record(**data):
-        assert saved[0].id == data["message_id"]
-        assert json.loads(saved[0].message)["msg"] == f"[测算表]({PUBLISHED})"
-
-    recorder.side_effect = record
-    projector = DirectRunProjector(
-        run_id="run-1", conversation_id="chat-1", user_id=7, sender="model", question_message_id=51
+    subject = SessionSubject.natural_person(tenant_id=3, user_id=7)
+    conversation = SimpleNamespace(
+        chat_id="chat-1", user_id=7, tenant_id=3, api_subject_type=None, is_delete=False, name="报告"
     )
-    token = set_current_tenant_id(3)
+    projector = DirectRunProjector(
+        run_id="run-1",
+        conversation_id="chat-1",
+        user_id=7,
+        sender="model",
+        subject=subject,
+        conversation=conversation,
+        question_message_id=51,
+    )
+    turn = direct_run_turn.open_turn("chat-1", "run-1")
+    turn.observation = clock
     try:
-        await projector.on_event(
-            {
-                "type": "tool_call",
-                "data": {
-                    "call_id": "tool-1",
-                    "name": "bisheng_code_interpreter",
-                    "status": "end",
-                    "output": {"exitcode": 0, "file_list": [f"https://objects.test{PUBLISHED}?signed=1"]},
-                },
-            }
-        )
-        await projector.on_event({"type": "text", "data": {"text": f"[测算表]({PUBLISHED})"}})
-        await projector.on_event({"type": terminal_type})
+        projector.final_msg = f"[测算表]({tmp_path_file})"
+        projector.events = [_code_event([])]
+        await projector._record_board_turn(SimpleNamespace(id=52, user_id=7), error=error, stopped=stopped)
     finally:
-        current_tenant_id.reset(token)
+        direct_run_turn.close_turn("run-1", turn)
 
-    if expected_status is None:
-        recorder.assert_not_awaited()
-        terminal.assert_not_awaited()
-        return
-    terminal.assert_awaited_once()
-    assert terminal.await_args.args[2:5] == (52, 51, expected_status)
-    recorder.assert_awaited_once()
-    call = recorder.await_args.kwargs
-    assert {key: call[key] for key in ("source", "tenant_id", "user_id", "asset_id", "run_id", "message_id")} == {
-        "source": "workbench",
-        "tenant_id": 3,
-        "user_id": 7,
-        "asset_id": "workbench",
-        "run_id": workbench_observation.run_key(3, "direct", "run-1"),
-        "message_id": 52,
-    }
-    (delivery,) = call["files"]
-    assert delivery.object_path == PUBLISHED
+    daily.assert_awaited_once()
+    assert daily.await_args.args[2:6] == (52, 51, expected, clock)
+    call = record.await_args.kwargs
+    assert call["source"] == "workbench" and call["asset_id"] == "workbench"
+    assert (call["tenant_id"], call["user_id"], call["run_id"], call["message_id"]) == (3, 7, "52", 52)
+    assert call["files"] == [delivery]
+
+
+async def test_direct_projector_skips_board_turn_for_foreign_session(monkeypatch):
+    from bisheng.company_board.domain.services import workbench_observation
+    from bisheng.workstation.domain.services.run_projector_direct import DirectRunProjector
+
+    daily = AsyncMock()
+    monkeypatch.setattr(workbench_observation, "daily_receipt", daily)
+    subject = SessionSubject.natural_person(tenant_id=3, user_id=7)
+    conversation = SimpleNamespace(
+        chat_id="chat-1", user_id=9, tenant_id=3, api_subject_type=None, is_delete=False, name="报告"
+    )
+    projector = DirectRunProjector(
+        run_id="run-1",
+        conversation_id="chat-1",
+        user_id=7,
+        sender="model",
+        subject=subject,
+        conversation=conversation,
+        question_message_id=51,
+    )
+    await projector._record_board_turn(SimpleNamespace(id=52, user_id=7), error=None, stopped=False)
+    daily.assert_not_awaited()

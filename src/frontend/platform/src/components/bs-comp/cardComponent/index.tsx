@@ -274,13 +274,13 @@ export default function CardComponent<T>({
                   {t(menuLoading ? 'knowledgeRowActions.loading' : 'error.checkFailed', { ns: 'permission' })}
                 </DropdownItem>
               ) : <>
-                {!hasPlainActions && !showDelete && !showDisabledDeleteItem && (
-                  <DropdownItem disabled>{t('knowledgeRowActions.empty', { ns: 'permission' })}</DropdownItem>
-                )}
                 {onEditDetails && (
                   <DropdownItem icon={<Outlined.Edit />} onSelect={() => onEditDetails(data)}>
                     {i18n.t('editBasicInfo', { ns: 'flow' })}
                   </DropdownItem>
+                )}
+                {!hasPlainActions && !showDelete && !showDisabledDeleteItem && (
+                  <DropdownItem disabled>{t('knowledgeRowActions.empty', { ns: 'permission' })}</DropdownItem>
                 )}
                 {onPermission && (
                   <DropdownItem icon={<Shield />} onSelect={() => onPermission(data)}>

@@ -161,6 +161,8 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
                 asset["context_key"] = f"toolset:{extra[0]}"
                 asset["builtin_tool"] = extra[2] == ToolPresetType.PRESET.value
                 asset["name"] = mcp_display_name(extra[1], name)
+            if prefix == "app" and extra and extra[0] == "remote_dify":
+                asset["execution_observation"] = EXTERNAL_EXECUTION_OBSERVATION
             if prefix == "knowledge":
                 asset["knowledge_type"] = extra[0]
             if prefix == "skill" and extra[0]:

@@ -85,7 +85,12 @@ def batch_visibility(monkeypatch):
     state.files = AsyncMock(side_effect=load_files)
     state.space = AsyncMock(
         return_value=SimpleNamespace(
-            id=10, tenant_id=1, type=KnowledgeTypeEnum.SPACE.value, state=1, model_transition=None, auth_type="public"
+            id=10,
+            tenant_id=1,
+            type=KnowledgeTypeEnum.SPACE.value,
+            state=1,
+            model_transition=None,
+            auth_type="public",
         )
     )
     state.single_file = AsyncMock(side_effect=AssertionError("files must be loaded in batches"))

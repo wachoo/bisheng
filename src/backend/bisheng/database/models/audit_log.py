@@ -765,11 +765,11 @@ class AuditLogDao(AuditLogBase):
             object_name=object_name,
             note=note,
         )
-        await astamp_audit_logs([entry])
         if session is not None:
             session.add(entry)
             await session.flush()
             return entry
+        await astamp_audit_logs([entry])
         with bypass_tenant_filter():
             async with get_async_db_session() as session:
                 session.add(entry)

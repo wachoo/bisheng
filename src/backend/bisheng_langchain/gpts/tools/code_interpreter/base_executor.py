@@ -490,7 +490,9 @@ class BaseExecutor(ABC):
         lines = "\n".join(f"- {old} -> {new}" for old, new in moved)
         return RELOCATED_PATH_NOTICE_HEADER + lines
 
-    def sync_to_workspace(self, dir_path: str, rel_paths: list[str], *, publications: dict[str, str] | None = None) -> int:
+    def sync_to_workspace(
+        self, dir_path: str, rel_paths: list[str], *, publications: dict[str, str] | None = None
+    ) -> int:
         """Mirror this run's files into the session workspace prefix. Returns the count.
 
         The executor writes to a LOCAL working dir that is deleted when the task

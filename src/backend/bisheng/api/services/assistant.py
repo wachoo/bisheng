@@ -17,10 +17,10 @@ from bisheng.api.v1.schemas import (
     AssistantUpdateReq,
     StreamData,
 )
-from bisheng.assistant.domain.repositories.basic_info import save_basic_info
 from bisheng.assistant.application.execution_admission import AssistantExecutionAdmission
 from bisheng.assistant.application.reference_validation import authorize_assistant_knowledge_bindings
 from bisheng.assistant.domain.repositories.assistant_repository import AssistantRepository
+from bisheng.assistant.domain.repositories.basic_info import save_basic_info
 from bisheng.assistant.domain.services.reference_extractor import (
     extract_assistant_references,
     unresolved_assistant_model_name,

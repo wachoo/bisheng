@@ -4,7 +4,6 @@ import { LoadingIcon } from "@/components/bs-icons/loading";
 import { Checkbox } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
 
-
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import json from "../../../package.json";

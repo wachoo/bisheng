@@ -170,8 +170,12 @@ export function HostedAppCard({
   const appRef = { appId: String(item.id), name: item.name, state }
 
   const handleCheckedChange = async (checked: boolean) => {
-    const result = await onLoadActions()
-    if (result.hasError || !result.actions.includes(checked ? "publish" : "unpublish")) return false
+    if (loadedActions === undefined) {
+      const result = await onLoadActions()
+      if (result.hasError || !result.actions.includes(checked ? "publish" : "unpublish")) return false
+    } else if (!actions[checked ? "publish" : "unpublish"]) {
+      return false
+    }
     return checked ? await resumeApp(appRef) : await stopApp(appRef)
   }
 
@@ -195,6 +199,10 @@ export function HostedAppCard({
       isAdmin={isAdmin}
       checked={online}
       onClick={() => {
+        if (loadedActions !== undefined) {
+          navigate(`/build/apps/${item.id}`)
+          return
+        }
         void onLoadActions().then(result => {
           if (!result.hasError) navigate(`/build/apps/${item.id}`)
         }).catch(showApiError)
@@ -204,7 +212,7 @@ export function HostedAppCard({
       onAddTemp={undefined}
       showCopy={false}
       onPermission={actions.managePermission ? onPermission : undefined}
-      onMenuOpen={() => { void onLoadActions() }}
+      onMenuOpen={loadedActions === undefined ? () => { void onLoadActions() } : undefined}
       menuLoading={menuLoading}
       menuError={menuError}
       onDelete={actions.delete ? handleDelete : undefined}

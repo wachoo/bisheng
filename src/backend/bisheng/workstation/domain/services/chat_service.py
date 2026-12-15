@@ -55,6 +55,9 @@ from bisheng.common.schemas.telemetry.event_data_schema import (
 )
 from bisheng.common.services import telemetry_service
 from bisheng.common.services.failure_context import FailureContextAdapter
+from bisheng.company_board.domain.services.workbench_observation import (
+    daily_receipt,
+)
 from bisheng.core.logger import trace_id_var
 from bisheng.core.storage.chat_attachment import promote_chat_attachments
 from bisheng.database.models.flow import FlowType
@@ -1282,6 +1285,36 @@ async def _agent_initialize_chat(
     return ws_config, conversation, message, bisheng_llm, model_info, is_new_conversation
 
 
+def _personal_workbench_subject(conversation):
+    """The personal-owner subject of a saved conversation, or None when it is not one.
+
+    Board metrics only count saved turns of a natural person's own session; a
+    service-account / public / deleted session is skipped (``owns_personal_workbench``).
+    """
+    tenant_id = getattr(conversation, "tenant_id", None)
+    user_id = getattr(conversation, "user_id", None)
+    if type(tenant_id) is not int or type(user_id) is not int or getattr(conversation, "is_delete", False):
+        return None
+    return SessionSubject.natural_person(tenant_id=tenant_id, user_id=user_id)
+
+
+async def record_blocked_workbench_receipt(
+    conversation, answer_message_id: int | None, question_message_id: int | None, subject=None
+) -> None:
+    """Count a saved blocked turn in the workbench department metrics (best effort)."""
+    if answer_message_id is None or question_message_id is None:
+        return
+    subject = subject or _personal_workbench_subject(conversation)
+    if subject is None:
+        return
+    try:
+        await daily_receipt(subject, conversation, answer_message_id, question_message_id, "failed", None)
+    except Exception:
+        logger.exception(
+            "could not record blocked workbench turn chat_id={}", getattr(conversation, "chat_id", None)
+        )
+
+
 async def persist_blocked_workbench_answer(conversation, model_info, auto_reply: str) -> ChatMessage:
     """Record the auto-reply of a blocked input and mark the conversation.
 
@@ -1305,21 +1338,14 @@ async def persist_blocked_workbench_answer(conversation, model_info, auto_reply:
     return resp
 
 
-async def observe_blocked_workbench(conversation, message, answer):
-    from bisheng.company_board.domain.services.workbench_observation import daily_receipt
-
-    tenant = getattr(conversation, "tenant_id", None)
-    if tenant and conversation.user_id:
-        subject = SessionSubject.natural_person(tenant_id=tenant, user_id=conversation.user_id)
-        await daily_receipt(subject, conversation, answer.id, message.id, "failed", None)
-
-
-def _respond_blocked_workbench(conversation, message, model_info, data: APIChatCompletion, auto_reply: str):
+def _respond_blocked_workbench(
+    conversation, message, model_info, data: APIChatCompletion, auto_reply: str, subject=None
+):
     """Short SSE: user row already persisted; write auto-reply and close the turn."""
 
     async def event_stream():
         resp = await persist_blocked_workbench_answer(conversation, model_info, auto_reply)
-        await observe_blocked_workbench(conversation, message, resp)
+        await record_blocked_workbench_receipt(conversation, resp.id, message.id, subject=subject)
         for chunk in iter_blocked_sse(
             conversation_id=conversation.chat_id,
             user_message_id=message.id,

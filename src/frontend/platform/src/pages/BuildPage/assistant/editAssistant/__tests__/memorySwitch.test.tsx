@@ -11,7 +11,6 @@ import ja from '../../../../../../public/locales/ja/bs.json';
 
 vi.mock('@/components/Pro/security/AssistantSetting', () => ({ default: () => null }));
 vi.mock('@/components/bs-comp/selectComponent/knowledge', () => ({ default: () => null }));
-vi.mock('../WorkstationKnowledgeSelect', () => ({ default: () => null }));
 vi.mock('@/components/bs-comp/sheets/ToolsSheet', () => ({ default: () => null }));
 vi.mock('../ModelSelect', () => ({ default: () => null }));
 vi.mock('../Temperature', () => ({ default: () => null }));

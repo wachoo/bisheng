@@ -49,7 +49,7 @@ export default function ChatInput({ readOnly, v }) {
         const response = await request.postMultiPart('/api/v1/assistant/' + assistantId + '/chat-attachments', body);
         return response.data;
     }, key => localize('shared:app_chat.assistantFiles.' + key));
-    const { accepts, inputRef, setChatFiles, handleRestart, handleSendClick, handleStopClick } = useAreaText(draft.restore);
+    const { accepts, inputRef, setChatFiles, handleRestart, handleSendClick, handleStopClick } = useAreaText(draft.restore, handleSubmit);
     const [fileUploading, setFileUploading] = useState(false);
     const [fileCount, setFileCount] = useState(0);
     const [audioOpening] = useRecordingAudioLoading();
@@ -57,6 +57,19 @@ export default function ChatInput({ readOnly, v }) {
     const showVoice = modelData?.asr_model?.id;
 
     const inputFilesRef = useRef(null);
+
+    function handleSubmit(suggestion = '') {
+        if (readOnly || inputDisabled || showStop || fileUploading || audioOpening) return;
+        if (assistantId && draft.hasAttachments) {
+            const question = suggestion || inputRef.current?.value.trim() || localize('shared:app_chat.assistantFiles.prompt');
+            if (!draft.canSend(question)) return;
+            handleSendClick(question, draft.values);
+            draft.clear();
+        } else {
+            handleSendClick(suggestion);
+            setFileCount(0);
+        }
+    }
 
     // handle drop and paste
     const { isDragging, handlePaste } = useFileDropAndPaste({
@@ -84,14 +97,7 @@ export default function ChatInput({ readOnly, v }) {
         showRestart={showReRun && !inputMsg.code && !showStop}
         labels={{ attach: localize('shared:app_chat.attach'), send: localize('shared:app_chat.send'), stop: localize('com_ui_stop'), restart: localize('com_ui_restart') }}
         placeholder={placeholder} hint={bishengConfig?.dialog_tips}
-        onSend={() => {
-            if (assistantId && draft.hasAttachments) {
-                const question = inputRef.current?.value.trim() || localize('shared:app_chat.assistantFiles.prompt');
-                if (!draft.canSend(question)) return;
-                handleSendClick(question, draft.values);
-                draft.clear();
-            } else { handleSendClick(); setFileCount(0); }
-        }} onStop={handleStopClick} onRestart={handleRestart}
+        onSend={handleSubmit} onStop={handleStopClick} onRestart={handleRestart}
         onAttach={assistantId ? draft.open : showUpload ? () => inputFilesRef.current?.openPicker() : undefined} attachmentDisabled={audioOpening}
         onPaste={assistantId ? draft.onPaste : handlePaste} onDropFiles={assistantId ? draft.files : undefined}
         overlay={isDragging ? <DragDropOverlay /> : undefined}

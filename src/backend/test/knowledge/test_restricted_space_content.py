@@ -111,6 +111,30 @@ async def test_hybrid_tool_rechecks_restricted_space_as_the_task_actor(monkeypat
     assert get_current_permission_actor() is context_before
 
 
+@pytest.mark.parametrize("kind", [0, 1])
+async def test_library_and_space_selection_require_visible_for_each_resource(monkeypatch, kind):
+    user = PermissionActor(user_id=5, current_tenant_id=1)
+    library = Knowledge(id=20, tenant_id=1, type=kind, name="library")
+    space = Knowledge(id=10, tenant_id=1, type=3, name="space")
+    monkeypatch.setattr(selections.KnowledgeDao, "aget_list_by_ids", AsyncMock(return_value=[space, library]))
+    grants = {"knowledge_library": {"20": {"visible"}}, "knowledge_space": {"10": {"visible"}}}
+
+    async def check(_, *, resource_type, resource_ids, actions, actor):
+        assert actor == user
+        assert actions == ("visible",)
+        return grants[resource_type]
+
+    monkeypatch.setattr(selections, "batch_check_business_actions", check)
+    assert await selections.selected_knowledge(user, [20], [10], actor=user) == [space, library]
+    grants["knowledge_library"]["20"] = {"use"}
+    with pytest.raises(SpacePermissionDeniedError):
+        await selections.selected_knowledge(user, [20], [10], actor=user)
+    grants["knowledge_library"]["20"] = {"visible"}
+    grants["knowledge_space"]["10"] = set()
+    with pytest.raises(SpacePermissionDeniedError):
+        await selections.selected_knowledge(user, [20], [10], actor=user)
+
+
 @pytest.mark.parametrize("mode", [AuthTypeEnum.PRIVATE, AuthTypeEnum.APPROVAL])
 async def test_restricted_space_selection_uses_verified_type_tenant_and_grant(monkeypatch, mode):
     user = PermissionActor(user_id=5, current_tenant_id=1, super_admin=True)

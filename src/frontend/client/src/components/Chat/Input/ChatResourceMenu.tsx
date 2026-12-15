@@ -1,14 +1,14 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Outlined } from 'bisheng-icons';
 import { Button, Tooltip, TooltipProvider } from '@bisheng/ui';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuCheckboxItem } from '~/components/ui';
-import { ComposerMenuText } from '~/components/ui/ComposerMenuText';
 import { useLocalize } from '~/hooks';
 import { ComposerMenuContext, ComposerSubmenu } from './ComposerSubmenu';
+import { ComposerToolPicker } from './ComposerToolPicker';
 import { KnowledgeSpaceDialog } from './KnowledgeSpaceDialog';
 import { useComposerMenuAnchor } from './useComposerMenuAnchor';
 import type { KnowledgeItem } from './knowledgeTypes';
-import { useAgentToolSelection, isToolGroupEnabled, labelForGroup, type AvailableToolGroup } from './AgentToolSelector';
+import { useAgentToolSelection, type AvailableToolGroup } from './AgentToolSelector';
 
 /** Match Harness: one 16px surface fade, only while more rows remain below. */
 function ComposerMenuScroll({ children }: { children: ReactNode }) {
@@ -72,7 +72,7 @@ export function ChatResourceMenu({ shortcuts, disabled, showKnowledgeSelection, 
   availableTools = EMPTY_TOOLS, showTools, showWebSearch, webSearchActive, onWebSearchChange,
   showResearch, researchActive, onResearchChange, children }: Props) {
   const localize = useLocalize();
-  const { isChecked, toggle } = useAgentToolSelection(showTools ? availableTools : undefined);
+  const toolSelection = useAgentToolSelection(showTools ? availableTools : undefined);
   const trigger = useRef<HTMLButtonElement>(null);
   const shortcutTrigger = useRef<HTMLButtonElement | null>(null);
   const pointerOpened = useRef(false);
@@ -114,8 +114,14 @@ export function ChatResourceMenu({ shortcuts, disabled, showKnowledgeSelection, 
           </svg>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" sideOffset={anchor.sideOffset} alignOffset={anchor.alignOffset} collisionPadding={12}
-        style={{ width: anchor.width }}
+      <DropdownMenuContent side="top" align="start" alignOffset={anchor.alignOffset}
+        collisionPadding={{ top: 12 + anchor.composerTopOffset, right: 12, bottom: 12, left: 12 }}
+        style={{ width: anchor.width, '--dsh-composer-menu-top-offset': `${anchor.composerTopOffset}px` } as CSSProperties}
+        onEscapeKeyDown={(event) => {
+          if (event.isComposing && document.activeElement?.matches('[data-composer-picker-search]')) {
+            event.preventDefault();
+          }
+        }}
         className="dsh-chat-menu dsh-add-menu dsh-command-panel" onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (!selecting) returnFocus();
@@ -132,15 +138,9 @@ export function ChatResourceMenu({ shortcuts, disabled, showKnowledgeSelection, 
         {children}
         {(showTools || showWebSearch) && <ComposerSubmenu pageId="tools" label={localize('com_ui_tools')}
           icon={<Outlined.Hammer size={16} />} disabled={disabled}>
-        {showTools && availableTools.map((group) => <DropdownMenuCheckboxItem key={group.id}
-          aria-label={labelForGroup(group, localize)} indicatorSide="right" checked={isToolGroupEnabled(group) && isChecked(group.id)} disabled={disabled || !isToolGroupEnabled(group)}
-          onCheckedChange={() => toggle(group)} onSelect={(event) => event.preventDefault()} className="gap-2">
-          <ComposerMenuText name={labelForGroup(group, localize)} description={group.description} />
-        </DropdownMenuCheckboxItem>)}
-        {showWebSearch && <DropdownMenuCheckboxItem aria-label={localize('com_tools_web_search')} indicatorSide="right" checked={webSearchActive}
-          disabled={disabled} onCheckedChange={onWebSearchChange} onSelect={(event) => event.preventDefault()} className="gap-2">
-          <ComposerMenuText name={localize('com_tools_web_search')} description={localize('dshChat.searchDescription')} />
-        </DropdownMenuCheckboxItem>}
+          <ComposerToolPicker availableTools={showTools ? availableTools : EMPTY_TOOLS}
+            selection={toolSelection} disabled={disabled} showWebSearch={showWebSearch}
+            webSearchActive={webSearchActive} onWebSearchChange={onWebSearchChange} />
         </ComposerSubmenu>}
         {!page && <>
         {showFileUpload && <DropdownMenuItem aria-label={localize('com_ui_upload_files')} disabled={fileUploadDisabled} onSelect={onFileUploadClick} className="gap-2">

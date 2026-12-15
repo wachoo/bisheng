@@ -14,6 +14,8 @@ from deepagents import create_deep_agent
 from deepagents.backends import StateBackend
 from deepagents.graph import DeepAgentState
 from deepagents.middleware.summarization import SummarizationMiddleware, create_summarization_middleware
+from langchain.agents.middleware.types import ModelRequest, ModelResponse
+from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -104,6 +106,73 @@ def test_known_window_counts_from_the_usage_base():
 
     # 80000 reported + ~10000 for the newer tool result: over 85% of 100000.
     assert total >= 90_000
+
+
+@pytest.mark.parametrize("chars", [595, 120_000])
+async def test_inflated_usage_does_not_block_followup_or_force_summary(chars):
+    window = 1_048_576
+    model = _model(profile={"max_input_tokens": window})
+    mw = BishengSummarizationMiddleware(model, StateBackend(), window)
+    reply = AIMessage(
+        content="答" * chars,
+        response_metadata={"model_provider": "f087-summary-probe"},
+        usage_metadata={"input_tokens": 1_348_965, "output_tokens": 17_248, "total_tokens": 1_366_213},
+    )
+    messages = [HumanMessage("绘图"), reply, HumanMessage("继续")]
+    request = ModelRequest(model=model, messages=messages, tools=[], state={"messages": messages})
+    seen = []
+
+    async def handler(req):
+        assert mw._count_tokens(req.messages, req.system_message, req.tools) == estimate_tokens(messages)
+        seen.append([m.content for m in req.messages])
+        return ModelResponse(result=[AIMessage("ok")])
+
+    await mw.awrap_model_call(request, handler)
+    assert seen == [[m.content for m in messages]]
+    assert model.summary_calls == 0
+    assert reply.usage_metadata["total_tokens"] == 1_366_213
+
+
+def test_reduced_history_does_not_reuse_pre_summary_usage():
+    model = _model(profile={"max_input_tokens": 10_000})
+    mw = BishengSummarizationMiddleware(model, StateBackend(), 10_000)
+    reply = AIMessage("答", usage_metadata={"input_tokens": 9650, "output_tokens": 10, "total_tokens": 9660})
+    _, kept = mw._partition_messages([AIMessage("旧" * 9600), reply, HumanMessage("继续")], 1)
+    reduced = [*mw._build_new_messages_with_path("摘要", None), *kept]
+    system = SystemMessage("规则")
+    tools = [{"name": "fetch", "description": "获取数据"}]
+    assert mw._count_tokens(reduced, system, tools) == estimate_tokens([system, *reduced], tools)
+    assert reply.usage_metadata["total_tokens"] == 9660
+
+
+@pytest.mark.parametrize("new_total", [None, 2500])
+def test_resume_after_summary_counts_only_post_summary_receipts(new_total):
+    model = _model(profile={"max_input_tokens": 10_000})
+    mw = BishengSummarizationMiddleware(model, StateBackend(), 10_000)
+    kept = AIMessage("答", usage_metadata={"input_tokens": 9650, "output_tokens": 10, "total_tokens": 9660})
+    usage = {"input_tokens": 2490, "output_tokens": 10, "total_tokens": new_total} if new_total else None
+    messages = [HumanMessage("旧"), kept, AIMessage("新", usage_metadata=usage), HumanMessage("继续")]
+    summary = mw._build_new_messages_with_path("摘要", None)[0]
+    event = {"summary_message": summary, "cutoff_index": 1}
+    request = ModelRequest(model=model, messages=messages, state={"messages": messages, "_summarization_event": event})
+    effective = mw._get_effective_messages(request)
+    expected = new_total + estimate_tokens(messages[-1:]) if new_total else estimate_tokens(effective)
+    assert mw._count_tokens(effective, None, []) == expected
+    assert kept.usage_metadata["total_tokens"] == 9660
+
+
+async def test_inflated_usage_does_not_bypass_real_system_prompt_overflow():
+    model = _model(profile={"max_input_tokens": 10_000})
+    mw = BishengSummarizationMiddleware(model, StateBackend(), 10_000)
+    reply = AIMessage("答", usage_metadata={"input_tokens": 12000, "output_tokens": 10, "total_tokens": 12010})
+    req = ModelRequest(model=model, messages=[reply, HumanMessage("继续")], system_message=SystemMessage("大" * 11_000))
+
+    async def handler(request):
+        assert mw._count_tokens(request.messages, request.system_message, request.tools) >= 11_000
+        raise ContextOverflowError("provider rejected oversized system prompt")
+
+    with pytest.raises(ContextOverflowError, match="provider rejected"):
+        await mw.awrap_model_call(req, handler)
 
 
 def test_name_survives_the_framework_exclusion():

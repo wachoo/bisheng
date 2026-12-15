@@ -3,7 +3,7 @@
 MR 合入 `main` 后自动构建前后端镜像并发布到部署机，等价于人工执行：
 
 ```bash
-cd /Data1/app/digitalemployeeplatform/src/backend && git pull origin main:main \
+cd /Data1/app/g-work/src/backend && git pull origin main:main \
   && docker build -t bisheng-backend:<tag> .
 cd ../frontend && docker build -t bisheng-frontend:<tag> .
 cd ../../docker && docker compose --env-file .env -f docker-compose.yml up -d backend frontend backend_worker \
@@ -31,7 +31,7 @@ cd ../../docker && docker compose --env-file .env -f docker-compose.yml up -d ba
 > **拓扑**：GitLab 与应用服务器 IP 不同时，runner 仍装在**应用服务器**上，由它主动向 GitLab 拉取 job、拉取代码。GitLab 不需要反向访问应用服务器，防火墙只需放行「应用服务器 → GitLab」的出站 HTTP(S)。
 
 1. **Docker + Compose v2**：`docker compose version` 可用（脚本依赖 compose v2 的 `--env-file` / `exec -T`）。
-2. **部署目录**：`/Data1/app/digitalemployeeplatform` 是仓库 clone，`docker/.env` 已按 `docker/.env.example` 填好；`.env` 不随 git 同步（已 ignore），发布脚本也不修改它 —— 前后端镜像的仓库名取自其中的 `BISHENG_BACKEND_IMAGE` / `BISHENG_FRONTEND_IMAGE`，tag 后缀取 `VERSION`（两者需一致）。
+2. **部署目录**：`/Data1/app/g-work` 是仓库 clone，`docker/.env` 已按 `docker/.env.example` 填好；`.env` 不随 git 同步（已 ignore），发布脚本也不修改它 —— 前后端镜像的仓库名取自其中的 `BISHENG_BACKEND_IMAGE` / `BISHENG_FRONTEND_IMAGE`，tag 后缀取 `VERSION`（两者需一致）。
 3. **连通性自检**（在应用服务器上）：
 
 ```bash
@@ -70,13 +70,13 @@ runner 的 tag 必须与 `.gitlab-ci.yml` 中的 `gwork-deploy` 一致；在 Git
 
 5. **两个账号权限问题**（不同 IP 部署时最容易卡住的两处）：
 
-- **部署目录归 runner 用户**：`gitlab-runner` 要能写 `.git` 和工作区（脚本执行 `git checkout -f`）。新装直接以 `gitlab-runner` 克隆；已有 root 的目录用 `sudo chown -R gitlab-runner:gitlab-runner /Data1/app/digitalemployeeplatform`，但 `docker/` 下若有业务数据 bind mount（mysql、minio 等），chown 前记录并恢复原属主，否则容器起不来：
+- **部署目录归 runner 用户**：`gitlab-runner` 要能写 `.git` 和工作区（脚本执行 `git checkout -f`）。新装直接以 `gitlab-runner` 克隆；已有 root 的目录用 `sudo chown -R gitlab-runner:gitlab-runner /Data1/app/g-work`，但 `docker/` 下若有业务数据 bind mount（mysql、minio 等），chown 前记录并恢复原属主，否则容器起不来：
   ```bash
   stat -c '%u:%g %n' docker/data/*        # chown 前记录
   ```
 - **私有仓库的拉取凭据**：CI 环境下脚本直接用 `CI_REPOSITORY_URL`（内含 `gitlab-ci-token` 的 job token）`git fetch`，不需要额外配置。只有在服务器上**手工**执行脚本时才需要凭据：用 Project → Settings → Repository → **Deploy tokens**（`read_repository`）设置 remote，或给脚本传 `DEPLOY_FETCH_URL`。
   ```bash
-  cd /Data1/app/digitalemployeeplatform && git remote set-url origin \
+  cd /Data1/app/g-work && git remote set-url origin \
     http://<deploy-token-username>:<deploy-token>@10.20.2.33/gitlab/szzb/g-work.git
   ```
   （GitLab 用 HTTPS 自签证书时，runner 注册再加 `--tls-ca-file /etc/gitlab-runner/ca.crt`。）
@@ -123,7 +123,7 @@ sudo usermod -aG docker gitlab-runner && sudo systemctl restart gitlab-runner
 
 | 变量 | 默认 | 说明 |
 |------|------|------|
-| `APP_DIR` | `/Data1/app/digitalemployeeplatform` | 部署目录 |
+| `APP_DIR` | `/Data1/app/g-work` | 部署目录 |
 | `DEPLOY_BRANCH` | `main` | 发布分支 |
 | `DEPLOY_FETCH_URL` | CI 下取 `$CI_REPOSITORY_URL` | 拉取代码用的仓库地址；HTTP 仓库没有凭据时靠它带上 job token |
 | `VERSION` | 环境变量（CI Variables）；未设置时取 `docker/.env` 里的 `VERSION` | 前后端镜像 tag 后缀（`bisheng-backend:<VERSION>` / `bisheng-frontend:<VERSION>`） |
@@ -133,7 +133,7 @@ sudo usermod -aG docker gitlab-runner && sudo systemctl restart gitlab-runner
 > 镜像 tag 不再按 commit 生成：仓库名取自 `docker/.env` 的 `BISHENG_BACKEND_IMAGE` / `BISHENG_FRONTEND_IMAGE`，tag 后缀用 `VERSION`。`.env` 里可以直接引用 `VERSION`：
 >
 > ```dotenv
-> VERSION=v3.0.2
+> VERSION=v3.1.0
 > BISHENG_BACKEND_IMAGE=bisheng-backend:${VERSION}
 > BISHENG_FRONTEND_IMAGE=bisheng-frontend:${VERSION}
 > ```
@@ -144,12 +144,12 @@ sudo usermod -aG docker gitlab-runner && sudo systemctl restart gitlab-runner
 
 ## 回滚
 
-- **回到上一次发布**：脚本每次构建前会把当前镜像打成 `<image>-prev`（如 `bisheng-backend:v3.0.2-prev`），只保留最近一次。回滚就是把它改回原 tag 并重建：
+- **回到上一次发布**：脚本每次构建前会把当前镜像打成 `<image>-prev`（如 `bisheng-backend:v3.1.0-prev`），只保留最近一次。回滚就是把它改回原 tag 并重建：
 
   ```bash
-  cd /Data1/app/digitalemployeeplatform/docker
-  docker tag bisheng-backend:v3.0.2-prev  bisheng-backend:v3.0.2
-  docker tag bisheng-frontend:v3.0.2-prev bisheng-frontend:v3.0.2
+  cd /Data1/app/g-work/docker
+  docker tag bisheng-backend:v3.1.0-prev  bisheng-backend:v3.1.0
+  docker tag bisheng-frontend:v3.1.0-prev bisheng-frontend:v3.1.0
   docker compose --env-file .env -f docker-compose.yml up -d --force-recreate backend frontend backend_worker
   ```
 

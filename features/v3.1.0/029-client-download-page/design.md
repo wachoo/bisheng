@@ -154,7 +154,8 @@
 | `dsh/domain/services/client_package.py` | 校验平台/版本/文件、hash 去重、分块计算 SHA-256、存储、发布冲突检查/删除、列表、升级判断 | 不碰 HTTP |
 | `dsh/domain/repositories/client_package.py` | 表读写、按 hash 查询、同版本已发布冲突查询、最新已发布查询、hash 唯一约束冲突转换 | 不访问对象存储 |
 | `dsh/domain/models/client_package.py` | SQLModel 表声明（版本唯一 + hash 唯一） | — |
-| `platform/.../DshPage/client-download/*` | 管理页签 UI：拖拽、操作开关、发布/下线、删除 | 不直连 axios（走 API 层） |
+| `platform/.../DshPage/client-download/*` | 管理页签 UI：拖拽、「发布」列开关、删除、下载地址预览窗口 | 不直连 axios（走 API 层） |
+| `platform/.../DshPage/client-download/ClientDownloadPreviewPanel.tsx` | 参考外观设置 `BrandPreviewPanel` 的粘性预览窗口，展示并跳转 `dsh/browser-config.download_url` | 不发起额外请求（由 DshPage 已有配置传入） |
 | `platform/src/store/clientPackageUploads.ts` | 全局上传任务状态（C7：不调 HTTP） | 不发起请求 |
 | `platform/src/pages/DshPage/client-download/clientPackageUpload.ts` | 上传管理器：调 API、上报进度、更新 store | 不渲染 UI |
 | `platform/src/components/ClientPackageUploadPanel.tsx` | MainLayout 固定上传进度面板 | 不依赖当前路由 |
@@ -179,6 +180,7 @@
 | 13 | 升级判断若用 `version` 字符串会受手填错误或“换版本不换包/换包不换版本”影响 | 客户端误判是否需要更新 | 统一以数据库保存的 `sha256` 对比，最新包与公开页使用同一 `created_at DESC, id DESC` 排序 |
 | 14 | 移除版本唯一约束后，同一 `(platform, arch, version)` 可同时存在多条记录（hash 不同） | 误以为版本仍唯一或同时发布两条同版本包，会导致客户端下载到哪条不确定 | 上传不按版本拦截；发布时服务检查 `has_published_version_conflict` 并拒绝，列表返回 `has_published_conflict` 禁用开关并提示；需人工下线/删除旧版本再启用新包 |
 | 15 | 前端表格列需区分「发布」状态与「操作」动作 | 开关留在操作列/状态列显示文字不符合最新交互 | 「发布」列使用 `Switch`（冲突时禁用并显示提示），操作列仅保留「删除」按钮 |
+| 16 | 平台 SPA 所有路由共用 `index.html`，静态 `<title>`/favicon 为 BISHENG；分享抓取不会执行 `brand-runtime.js` | 外部分享 `/zh/enterprise/` 时链接卡片仍显示 BISHENG 的 logo 与文案 | Vite 构建插件额外产出 `zh/enterprise/index.html`：G-WORK Desktop 标题/描述/OG 元信息、独立图标、移除 `brand-runtime.js`；页面组件运行时也设置标题与图标兜底 |
 
 ## 6. 对外契约与依赖
 

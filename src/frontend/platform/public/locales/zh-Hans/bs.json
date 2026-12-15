@@ -4460,6 +4460,12 @@
       "download": "下载",
       "footer": "安装包由平台管理员发布；如遇下载问题，请联系管理员。"
     },
+    "clientDownloadPreview": {
+      "title": "预览",
+      "empty": "尚未配置客户端下载地址",
+      "hint": "在新窗口打开已配置的客户端下载地址",
+      "open": "前往客户端下载地址"
+    },
     "enterprisePlugins": "企业插件",
     "businessOn": "已打开",
     "businessOff": "已关闭",

@@ -4460,6 +4460,12 @@
       "download": "ダウンロード",
       "footer": "インストーラーは管理者が公開しています。ダウンロードできない場合は管理者にお問い合わせください。"
     },
+    "clientDownloadPreview": {
+      "title": "プレビュー",
+      "empty": "クライアント ダウンロード URL が設定されていません",
+      "hint": "設定済みのクライアント ダウンロード URL を新しいウィンドウで開きます",
+      "open": "クライアント ダウンロード URL を開く"
+    },
     "enterprisePlugins": "企業プラグイン",
     "businessOn": "有効",
     "businessOff": "無効",

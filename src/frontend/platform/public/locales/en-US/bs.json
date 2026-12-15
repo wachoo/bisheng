@@ -4515,6 +4515,12 @@
       "download": "Download",
       "footer": "Installers are published by your administrator. Contact them if a download fails."
     },
+    "clientDownloadPreview": {
+      "title": "Preview",
+      "empty": "No client download URL is configured",
+      "hint": "Open the configured client download URL in a new window",
+      "open": "Open client download URL"
+    },
     "enterprisePlugins": "Enterprise plugins",
     "businessOn": "Enabled",
     "businessOff": "Disabled",

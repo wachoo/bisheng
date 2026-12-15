@@ -33,7 +33,7 @@ const installer: ClientPackageAdmin = {
     has_published_conflict: false,
 }
 
-function renderAdmin() {
+function renderAdmin(downloadUrl: string | null = null) {
     return render(
         <userContext.Provider
             value={{
@@ -45,7 +45,7 @@ function renderAdmin() {
                 delComponent: vi.fn(),
             }}
         >
-            <ClientDownloadAdmin />
+            <ClientDownloadAdmin downloadUrl={downloadUrl} />
         </userContext.Provider>,
     )
 }
@@ -75,6 +75,34 @@ describe('ClientDownloadAdmin', () => {
         await waitFor(() => expect(setClientPackagePublished).toHaveBeenCalledWith('win-1', true))
         const publishedSwitch = await screen.findByRole('switch', { name: 'dsh.clientDownloadForm.unpublish' })
         expect(publishedSwitch).toHaveAttribute('aria-checked', 'true')
+    })
+
+    it('shows a preview window linking to the configured client download address', async () => {
+        vi.mocked(getAdminClientPackages).mockResolvedValue([])
+        const downloadUrl = 'https://downloads.test/enterprise/'
+
+        renderAdmin(downloadUrl)
+
+        expect(
+            await screen.findByRole('heading', { name: 'dsh.clientDownloadPreview.title' }),
+        ).toBeInTheDocument()
+        expect(screen.getByText('dsh.downloadAddress')).toBeInTheDocument()
+        const links = screen.getAllByRole('link')
+        expect(links).toHaveLength(3)
+        for (const link of links) {
+            expect(link).toHaveAttribute('href', downloadUrl)
+            expect(link).toHaveAttribute('target', '_blank')
+        }
+        expect(screen.getAllByRole('link', { name: 'dsh.clientDownloadPreview.open' })).toHaveLength(2)
+    })
+
+    it('shows the preview empty state when no download address is configured', async () => {
+        vi.mocked(getAdminClientPackages).mockResolvedValue([])
+
+        renderAdmin(null)
+
+        expect(await screen.findByText('dsh.clientDownloadPreview.empty')).toBeInTheDocument()
+        expect(screen.queryByRole('link')).toBeNull()
     })
 
     it('blocks publishing a conflicting version until the old record is resolved', async () => {

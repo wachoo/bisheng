@@ -4463,7 +4463,6 @@
     "clientDownloadPreview": {
       "title": "预览",
       "empty": "尚未配置客户端下载地址",
-      "hint": "在新窗口打开已配置的客户端下载地址",
       "open": "前往客户端下载地址"
     },
     "enterprisePlugins": "企业插件",

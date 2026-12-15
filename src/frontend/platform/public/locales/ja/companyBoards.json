@@ -1,6 +1,12 @@
 {
   "assetDepartments": {
     "field": "所属部門",
+    "skillDirectory": "Skill 一覧",
+    "personalSkill": "個人 Skill",
+    "skillName": "名前",
+    "personalUsageRule": "ワークスペースがスキルの手順を読み込むと、同じ対話ターンで同じスキルを1回だけ集計します。個人スキルの内容は非公開です。",
+    "noSkillRecords": "この期間に利用記録はありません。スキルを選択しただけでは集計されません。",
+    "dailyUsage": "日別の利用回数",
     "skillContent": "Skill の内容",
     "skillDescription": "説明",
     "unassigned": "所属部門が未設定",

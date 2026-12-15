@@ -1,5 +1,54 @@
 /* Shared surfaces and type for the analytical views in the BiSheng shell. */
 @scope (.company-board-screen) {
+  #ai-leader .al-view:is(#al-business, #al-adoption) > .al-stats > .al-stat {
+    --analytics-stat-value-line-height: calc(clamp(28px, 2.4cqw, 36px) * 1.24);
+    grid-template-columns: fit-content(62%) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    align-items: end;
+    column-gap: 12px;
+    /* Retain the height of the original label, value and detail rows. */
+    min-block-size: calc(80px + var(--analytics-stat-value-line-height));
+  }
+
+  #ai-leader .al-view:is(#al-business, #al-adoption) .al-stat-label {
+    grid-column: 1 / -1;
+  }
+
+  #ai-leader .al-view:is(#al-business, #al-adoption) .al-stat-value,
+  #ai-leader .al-view:is(#al-business, #al-adoption) .al-stat-note {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  #ai-leader .al-view:is(#al-business, #al-adoption) .al-stat-value {
+    font-size: clamp(34px, 2.8cqw, 42px);
+    line-height: var(--analytics-stat-value-line-height);
+  }
+
+  #ai-leader .al-view:is(#al-business, #al-adoption) .al-stat-note {
+    justify-self: end;
+    text-align: end;
+  }
+
+  #ai-leader #al-adoption .lv-metric-comparison {
+    justify-content: flex-end;
+  }
+
+  @container board-content (max-width: 1120px) {
+    #ai-leader .al-view:is(#al-business, #al-adoption) > .al-stats > .al-stat {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto 1fr;
+    }
+  }
+
+  #ai-leader .al-view:is(#al-business, #al-adoption) > .al-stats > .al-stat:not(:has(> .al-stat-note)) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+}
+
+@scope (.company-board-screen) {
   #ai-leader :is(#al-business, #al-adoption) {
     --analytics-gap: clamp(12px, 1.15cqw, 20px);
     gap: var(--analytics-gap);

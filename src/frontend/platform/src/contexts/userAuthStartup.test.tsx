@@ -37,6 +37,21 @@ beforeEach(() => {
   mocks.getUser.mockResolvedValue(profile('Alice'));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it('shows the anonymous route after BIAM refusal and accepts a later login without restoring the previous account', async () => {
+  const previous = location.href;
+  history.replaceState(null, '', '/?biam_error=access');
+  try {
+    mocks.initialize.mockResolvedValue(null);
+    mount();
+    expect(screen.getByText('anonymous')).toBeInTheDocument();
+    expect(mocks.initialize).not.toHaveBeenCalled();
+    expect(mocks.getUser).not.toHaveBeenCalled();
+    await act(async () => { mocks.subscription?.({ type: 'login', session: 'b'.repeat(32) }); });
+    await screen.findByText('Alice');
+  } finally {
+    history.replaceState(null, '', previous);
+  }
+});
 it('does not mount business consumers until gateway binding initialization completes', async () => {
   let finish: ((value: null) => void) | undefined;
   mocks.initialize.mockImplementation(() => new Promise(resolve => { finish = resolve; }));

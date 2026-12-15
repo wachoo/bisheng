@@ -700,8 +700,16 @@ class AssistantService(BaseService, AssistantUtils):
         if req.logo:
             changes["logo"] = req.logo
         # F041: persist the 用户知识库权限校验 toggle (None = untouched, keep current value)
-        if req.skill_ids is not None:
-            new_ids = set(req.skill_ids) - set(assistant.skill_ids or [])
+        if req.knowledge_auth is not None:
+            changes["knowledge_auth"] = req.knowledge_auth
+        # F132: the memory switch takes effect on the next turn (None = untouched)
+        if req.memory_enabled is not None:
+            changes["memory_enabled"] = req.memory_enabled
+
+        async def update_skills(_session, locked):
+            if req.skill_ids is None:
+                return
+            new_ids = set(req.skill_ids) - set(locked.skill_ids or [])
             if new_ids:
                 from bisheng.common.errcode.linsight import SkillNotFoundError
                 from bisheng.linsight.domain.services.user_skills import UserSkillsService
@@ -709,12 +717,8 @@ class AssistantService(BaseService, AssistantUtils):
                 records = await UserSkillsService(login_user.user_id).records()
                 if new_ids - {row.id for row, _ in records}:
                     raise SkillNotFoundError()
-            assistant.skill_ids = list(dict.fromkeys(req.skill_ids))
-        if req.knowledge_auth is not None:
-            changes["knowledge_auth"] = req.knowledge_auth
-        # F132: the memory switch takes effect on the next turn (None = untouched)
-        if req.memory_enabled is not None:
-            changes["memory_enabled"] = req.memory_enabled
+            locked.skill_ids = list(dict.fromkeys(req.skill_ids))
+
         assistant = await cls._persist_assistant_changes(
             req.id,
             login_user,
@@ -722,6 +726,7 @@ class AssistantService(BaseService, AssistantUtils):
             tool_ids=req.tool_list,
             flow_ids=req.flow_list,
             knowledge_ids=req.knowledge_list,
+            before_save=update_skills,
         )
         await telemetry_service.log_event(
             user_id=login_user.user_id, event_type=BaseTelemetryTypeEnum.EDIT_APPLICATION, trace_id=trace_id_var.get()

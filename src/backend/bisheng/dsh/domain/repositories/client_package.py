@@ -23,20 +23,25 @@ class DshClientPackageRepository:
             statement = select(DshClientPackage).where(DshClientPackage.id == package_id)
             return (await session.exec(statement)).one_or_none()
 
-    async def get_by_version(self, *, platform: str, arch: str, version: str) -> DshClientPackage | None:
-        async with get_async_db_session() as session:
-            statement = (
-                select(DshClientPackage)
-                .where(col(DshClientPackage.platform) == platform)
-                .where(col(DshClientPackage.arch) == arch)
-                .where(col(DshClientPackage.version) == version)
-            )
-            return (await session.exec(statement)).first()
-
     async def get_by_sha256(self, sha256: str) -> DshClientPackage | None:
         async with get_async_db_session() as session:
             statement = select(DshClientPackage).where(col(DshClientPackage.sha256) == sha256)
             return (await session.exec(statement)).first()
+
+    async def has_published_version_conflict(
+        self, *, platform: str, arch: str, version: str, exclude_id: str | None = None
+    ) -> bool:
+        async with get_async_db_session() as session:
+            statement = (
+                select(DshClientPackage.id)
+                .where(col(DshClientPackage.published).is_(True))
+                .where(col(DshClientPackage.platform) == platform)
+                .where(col(DshClientPackage.arch) == arch)
+                .where(col(DshClientPackage.version) == version)
+            )
+            if exclude_id is not None:
+                statement = statement.where(col(DshClientPackage.id) != exclude_id)
+            return (await session.exec(statement)).first() is not None
 
     async def latest_published(self, *, platform: str, arch: str) -> DshClientPackage | None:
         async with get_async_db_session() as session:

@@ -4428,6 +4428,7 @@
       "uploading": "上传中 {{percent}}%",
       "processing": "上传完成，正在保存…",
       "uploadFailed": "上传失败",
+      "versionConflictHint": "同版本存在已发布安装包，请先下线或删除旧记录后再启用",
       "uploadTasks": "上传任务",
       "clearFinished": "清除已完成",
       "allowedHint": "支持 {{types}}，单文件不超过 {{limit}}",

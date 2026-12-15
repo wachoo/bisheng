@@ -20,6 +20,8 @@ export interface ClientPackagePublic {
 export interface ClientPackageAdmin extends ClientPackagePublic {
     published: boolean;
     created_at: string;
+    /** Another published installer already uses this platform/arch/version. */
+    has_published_conflict: boolean;
 }
 
 export interface ClientPackageUpload {

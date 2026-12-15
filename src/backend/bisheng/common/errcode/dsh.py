@@ -432,10 +432,10 @@ class DshClientPackageInvalidError(BaseErrorCode):
 
 
 class DshClientPackageConflictError(BaseErrorCode):
-    """F029: the same platform already has this version."""
+    """F029: another installer with the same platform/arch/version is still published."""
 
     Code: int = 26178
-    Msg: str = "This version already exists for the platform"
+    Msg: str = "A published installer already exists for this platform version"
     HttpStatus: int = 409
     ClientCode: str = "client_package_conflict"
     ErrorType: str = "conflict_error"

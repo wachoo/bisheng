@@ -1,6 +1,7 @@
 """Admin management and public download of G-WORK Desktop installers."""
 
 import re
+from collections import Counter
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
@@ -23,7 +24,7 @@ class ClientPackagePublish(BaseModel):
     published: bool
 
 
-def _view(row: DshClientPackage, *, admin: bool) -> dict:
+def _view(row: DshClientPackage, *, admin: bool, has_published_conflict: bool = False) -> dict:
     data = {
         "id": row.id,
         "platform": row.platform,
@@ -38,6 +39,7 @@ def _view(row: DshClientPackage, *, admin: bool) -> dict:
     if admin:
         data["published"] = row.published
         data["created_at"] = row.created_at.isoformat()
+        data["has_published_conflict"] = has_published_conflict
     return data
 
 
@@ -121,7 +123,20 @@ async def admin_client_packages(
 ):
     response.headers["Cache-Control"] = "no-store"
     rows = await service.list_admin()
-    return resp_200([_view(row, admin=True) for row in rows])
+    published_versions = Counter((row.platform, row.arch, row.version) for row in rows if row.published)
+    return resp_200(
+        [
+            _view(
+                row,
+                admin=True,
+                has_published_conflict=(
+                    published_versions[(row.platform, row.arch, row.version)] - (1 if row.published else 0)
+                )
+                > 0,
+            )
+            for row in rows
+        ]
+    )
 
 
 @router.post("/dsh/admin/client-packages")
@@ -143,7 +158,7 @@ async def admin_upload_client_package(
             size=size,
             file=file.file,
         )
-        return resp_200(_view(row, admin=True))
+        return resp_200(_view(row, admin=True, has_published_conflict=await service.has_published_conflict(row)))
     finally:
         await file.close()
 
@@ -156,7 +171,7 @@ async def admin_set_client_package_published(
     service: DshClientPackageService = Depends(client_package_service),
 ):
     row = await service.set_published(package_id, body.published)
-    return resp_200(_view(row, admin=True))
+    return resp_200(_view(row, admin=True, has_published_conflict=await service.has_published_conflict(row)))
 
 
 @router.delete("/dsh/admin/client-packages/{package_id}")

@@ -162,8 +162,6 @@ class DshClientPackageService:
         self, *, platform: str, arch: str, version: str, file_name: str, size: int, file: BinaryIO
     ) -> DshClientPackage:
         platform, arch, version, file_name = validate_upload(platform, arch, version, file_name, size)
-        if await self.repository.get_by_version(platform=platform, arch=arch, version=version) is not None:
-            raise DshClientPackageConflictError()
         sha256 = await asyncio.to_thread(_sha256_and_rewind, file)
         if await self.repository.get_by_sha256(sha256) is not None:
             raise DshClientPackageDuplicateError()
@@ -186,11 +184,24 @@ class DshClientPackageService:
             await self._remove_quietly(object_key)
             raise
 
+    async def has_published_conflict(self, row: DshClientPackage) -> bool:
+        return await self.repository.has_published_version_conflict(
+            platform=row.platform,
+            arch=row.arch,
+            version=row.version,
+            exclude_id=row.id,
+        )
+
     async def set_published(self, package_id: str, published: bool) -> DshClientPackage:
-        row = await self.repository.set_published(package_id, published)
+        row = await self.repository.get(package_id)
         if row is None:
             raise DshClientPackageNotFoundError()
-        return row
+        if published and await self.has_published_conflict(row):
+            raise DshClientPackageConflictError()
+        updated = await self.repository.set_published(package_id, published)
+        if updated is None:
+            raise DshClientPackageNotFoundError()
+        return updated
 
     async def delete(self, package_id: str) -> DshClientPackage:
         row = await self.repository.delete(package_id)

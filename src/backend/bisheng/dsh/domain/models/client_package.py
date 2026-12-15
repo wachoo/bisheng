@@ -18,10 +18,7 @@ class DshClientPackage(SQLModelSerializable, table=True):
     distributed for the whole deployment, not per tenant."""
 
     __tablename__ = "dsh_client_package"
-    __table_args__ = (
-        UniqueConstraint("platform", "arch", "version", name="uq_dsh_client_package_platform_arch_version"),
-        UniqueConstraint("sha256", name="uq_dsh_client_package_sha256"),
-    )
+    __table_args__ = (UniqueConstraint("sha256", name="uq_dsh_client_package_sha256"),)
 
     id: str = Field(default_factory=lambda: uuid4().hex, primary_key=True, max_length=32)
     platform: str = Field(max_length=16, index=True)

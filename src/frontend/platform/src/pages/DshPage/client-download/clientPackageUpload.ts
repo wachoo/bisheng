@@ -24,6 +24,7 @@ export function startClientPackageUpload(input: ClientPackageUpload): string {
         progress: 0,
         status: "uploading",
         error: null,
+        has_published_conflict: false,
         created_at: Date.now(),
     });
 
@@ -39,8 +40,8 @@ export function startClientPackageUpload(input: ClientPackageUpload): string {
             });
         },
     })
-        .then(() => {
-            useClientPackageUploads.getState().markSuccess(id);
+        .then((saved) => {
+            useClientPackageUploads.getState().markSuccess(id, Boolean(saved?.has_published_conflict));
         })
         .catch((cause) => {
             const error = showApiError(cause);

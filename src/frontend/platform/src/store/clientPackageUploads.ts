@@ -13,6 +13,7 @@ export interface ClientPackageUploadTask {
     progress: number;
     status: ClientPackageUploadStatus;
     error: string | null;
+    has_published_conflict: boolean;
     created_at: number;
 }
 
@@ -22,7 +23,7 @@ interface ClientPackageUploadsState {
     revision: number;
     addTask: (task: ClientPackageUploadTask) => void;
     updateTask: (id: string, patch: Partial<ClientPackageUploadTask>) => void;
-    markSuccess: (id: string) => void;
+    markSuccess: (id: string, hasPublishedConflict: boolean) => void;
     clearFinished: () => void;
 }
 
@@ -38,10 +39,18 @@ export const useClientPackageUploads = create<ClientPackageUploadsState>((set) =
         set((state) => ({
             tasks: state.tasks.map((task) => (task.id === id ? { ...task, ...patch } : task)),
         })),
-    markSuccess: (id) =>
+    markSuccess: (id, hasPublishedConflict) =>
         set((state) => ({
             tasks: state.tasks.map((task) =>
-                task.id === id ? { ...task, status: "success", progress: 100, error: null } : task,
+                task.id === id
+                    ? {
+                          ...task,
+                          status: "success",
+                          progress: 100,
+                          error: null,
+                          has_published_conflict: hasPublishedConflict,
+                      }
+                    : task,
             ),
             revision: state.revision + 1,
         })),

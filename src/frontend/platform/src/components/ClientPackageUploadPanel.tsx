@@ -74,6 +74,11 @@ export function ClientPackageUploadPanel() {
                                     {task.error || t("dsh.clientDownloadForm.uploadFailed")}
                                 </p>
                             )}
+                            {task.status === "success" && task.has_published_conflict && (
+                                <p role="alert" className="break-words text-caption text-danger">
+                                    {t("dsh.clientDownloadForm.versionConflictHint")}
+                                </p>
+                            )}
                         </li>
                     );
                 })}

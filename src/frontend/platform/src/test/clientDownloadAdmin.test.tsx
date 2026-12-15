@@ -30,6 +30,7 @@ const installer: ClientPackageAdmin = {
     created_at: '2026-12-10T02:00:00',
     published_at: null,
     download_url: null,
+    has_published_conflict: false,
 }
 
 function renderAdmin() {
@@ -74,6 +75,19 @@ describe('ClientDownloadAdmin', () => {
         await waitFor(() => expect(setClientPackagePublished).toHaveBeenCalledWith('win-1', true))
         const publishedSwitch = await screen.findByRole('switch', { name: 'dsh.clientDownloadForm.unpublish' })
         expect(publishedSwitch).toHaveAttribute('aria-checked', 'true')
+    })
+
+    it('blocks publishing a conflicting version until the old record is resolved', async () => {
+        vi.mocked(getAdminClientPackages).mockResolvedValue([
+            { ...installer, published: false, has_published_conflict: true },
+        ])
+
+        renderAdmin()
+
+        expect(await screen.findByText('dsh.clientDownloadForm.versionConflictHint')).toBeInTheDocument()
+        expect(screen.getByRole('switch', { name: 'dsh.clientDownloadForm.publish' })).toBeDisabled()
+        expect(screen.getByRole('button', { name: 'dsh.clientDownloadForm.delete' })).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'dsh.clientDownloadForm.unpublish' })).toBeNull()
     })
 
     it('accepts a dropped installer and reports background upload progress', async () => {

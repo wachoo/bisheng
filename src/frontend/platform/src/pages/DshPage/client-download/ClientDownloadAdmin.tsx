@@ -276,7 +276,7 @@ export function ClientDownloadAdmin() {
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.version")}</th>
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.size")}</th>
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.uploadedAt")}</th>
-                                <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.status")}</th>
+                                <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.publish")}</th>
                                 {canEdit && <th className="py-2 font-normal">{t("dsh.clientDownloadForm.actions")}</th>}
                             </tr>
                         </thead>
@@ -296,17 +296,16 @@ export function ClientDownloadAdmin() {
                                     <td className="py-2 pr-4">{formatSize(row.size)}</td>
                                     <td className="py-2 pr-4">{formatDateTime(row.created_at)}</td>
                                     <td className="py-2 pr-4">
-                                        {row.published
-                                            ? t("dsh.clientDownloadForm.published")
-                                            : t("dsh.clientDownloadForm.unpublished")}
-                                    </td>
-                                    {canEdit && (
-                                        <td className="flex items-center gap-2 py-2">
+                                        <div className="flex flex-col items-start gap-1">
                                             <Switch
                                                 size="small"
                                                 checked={row.published}
-                                                loading={publishingId === row.id}
-                                                disabled={publishingId !== null && publishingId !== row.id}
+                                                loading={canEdit && publishingId === row.id}
+                                                disabled={
+                                                    !canEdit ||
+                                                    row.has_published_conflict ||
+                                                    (publishingId !== null && publishingId !== row.id)
+                                                }
                                                 aria-label={
                                                     row.published
                                                         ? t("dsh.clientDownloadForm.unpublish")
@@ -316,6 +315,15 @@ export function ClientDownloadAdmin() {
                                                     void handlePublished(row, checked);
                                                 }}
                                             />
+                                            {row.has_published_conflict && (
+                                                <span className="text-caption text-danger">
+                                                    {t("dsh.clientDownloadForm.versionConflictHint")}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </td>
+                                    {canEdit && (
+                                        <td className="py-2">
                                             <Button variant="text" onClick={() => handleDelete(row)}>
                                                 <Outlined.Delete className="mr-1 size-4" />
                                                 {t("dsh.clientDownloadForm.delete")}

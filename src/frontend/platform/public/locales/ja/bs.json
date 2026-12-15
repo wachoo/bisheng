@@ -4428,6 +4428,7 @@
       "uploading": "アップロード中 {{percent}}%",
       "processing": "アップロード完了、保存中…",
       "uploadFailed": "アップロード失敗",
+      "versionConflictHint": "同じバージョンの公開済みインストーラーがあります。有効にする前に古い記録を非公開にするか削除してください。",
       "uploadTasks": "アップロード",
       "clearFinished": "完了分をクリア",
       "allowedHint": "{{types}} に対応、1 ファイルあたり最大 {{limit}}",

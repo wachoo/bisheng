@@ -4483,6 +4483,7 @@
       "uploading": "Uploading {{percent}}%",
       "processing": "Uploaded; saving…",
       "uploadFailed": "Upload failed",
+      "versionConflictHint": "A published installer with this version exists. Take the old record offline or delete it before enabling this one.",
       "uploadTasks": "Uploads",
       "clearFinished": "Clear finished",
       "allowedHint": "Supports {{types}}; one file up to {{limit}}",

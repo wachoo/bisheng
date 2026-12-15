@@ -52,7 +52,7 @@ export function ClientDownloadPage() {
     useEffect(() => {
         const previousTitle = document.title;
         const baseUrl = (typeof __APP_ENV__ !== "undefined" && __APP_ENV__?.BASE_URL) || "";
-        const iconHref = `${baseUrl}/assets/g-work-desktop.svg`;
+        const iconHref = `${baseUrl}/api/v1/brand/favicon`;
         const existingIcon = document.querySelector<HTMLLinkElement>("link[rel~='icon']");
         const previousIcon = existingIcon?.getAttribute("href") ?? null;
         const icon = existingIcon ?? document.createElement("link");

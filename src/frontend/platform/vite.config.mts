@@ -43,12 +43,13 @@ function clientDownloadPageHtml(): Plugin {
       if (!fs.existsSync(entry)) return;
       const title = 'G-WORK Desktop';
       const description = '下载 G-WORK Desktop 桌面客户端（Windows / macOS）';
-      const icon = `${app_env.BASE_URL}/assets/g-work-desktop.svg`;
-      const shareImage = `${app_env.BASE_URL}/assets/g-work-desktop.png`;
+      // Share previews use the same uploaded/updated brand favicon as the browser tab.
+      const icon = `${app_env.BASE_URL}/api/v1/brand/favicon`;
+      const shareImage = icon;
       let html = fs.readFileSync(entry, 'utf8');
       html = html.replace(
         /<link rel="icon"[^>]*>/i,
-        `<link rel="icon" type="image/svg+xml" href="${icon}" />`,
+        `<link rel="icon" href="${icon}" />`,
       );
       html = html.replace(
         /<title>[\s\S]*?<\/title>/i,
@@ -60,7 +61,7 @@ function clientDownloadPageHtml(): Plugin {
           `<meta property="og:image" content="${shareImage}" />` +
           `<meta name="twitter:card" content="summary" />`,
       );
-      // The public download page must not inherit tenant/admin brand title or favicon.
+      // Keep G-WORK Desktop title/meta; the favicon comes from the public brand endpoint.
       html = html.replace(
         /<script\b[^>]*\bsrc="[^"]*\/assets\/bisheng\/brand-runtime\.js[^"]*"[^>]*><\/script>/i,
         '',

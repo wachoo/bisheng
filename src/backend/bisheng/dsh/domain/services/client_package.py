@@ -1,6 +1,7 @@
 """Validation, storage and lifecycle of G-WORK Desktop installers."""
 
 import asyncio
+import hashlib
 import re
 from typing import BinaryIO
 from uuid import uuid4
@@ -26,7 +27,20 @@ DEFAULT_ARCH = "x64"
 PUBLIC_PLATFORMS = tuple(PLATFORM_EXTENSIONS)
 # nginx (edge and frontend container) accepts at most 1024m per request body.
 MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
+HASH_CHUNK_BYTES = 1024 * 1024
 _VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+
+
+def _sha256_and_rewind(file: BinaryIO) -> str:
+    """Hash the upload in chunks without loading the installer into memory."""
+    digest = hashlib.sha256()
+    file.seek(0)
+    try:
+        for chunk in iter(lambda: file.read(HASH_CHUNK_BYTES), b""):
+            digest.update(chunk)
+    finally:
+        file.seek(0)
+    return digest.hexdigest()
 
 
 def normalize_platform(value: str) -> str:
@@ -121,6 +135,7 @@ class DshClientPackageService:
         platform, arch, version, file_name = validate_upload(platform, arch, version, file_name, size)
         package_id = uuid4().hex
         object_key = f"client-packages/{package_id}/{file_name}"
+        sha256 = await asyncio.to_thread(_sha256_and_rewind, file)
         await asyncio.to_thread(self.storage.put, object_key, file, size)
         try:
             return await self.repository.create(
@@ -131,6 +146,7 @@ class DshClientPackageService:
                 file_name=file_name,
                 object_key=object_key,
                 size=size,
+                sha256=sha256,
             )
         except Exception:
             # A row that never landed must not leave a downloadable orphan behind.

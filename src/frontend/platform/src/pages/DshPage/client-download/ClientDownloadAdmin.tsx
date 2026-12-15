@@ -40,6 +40,15 @@ function formatSize(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
+// Backend timestamps are UTC without a zone suffix; append Z so the browser
+// converts them to local time instead of treating them as local wall time.
+function formatDateTime(value: string | null): string {
+    if (!value) return "";
+    const zoned = /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`;
+    const date = new Date(zoned);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+}
+
 /** F029: upload, publish and retire G-WORK Desktop installers from /dsh. */
 export function ClientDownloadAdmin() {
     const { t } = useTranslation();
@@ -217,6 +226,7 @@ export function ClientDownloadAdmin() {
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.arch")}</th>
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.version")}</th>
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.size")}</th>
+                                <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.uploadedAt")}</th>
                                 <th className="py-2 pr-4 font-normal">{t("dsh.clientDownloadForm.status")}</th>
                                 {canEdit && <th className="py-2 font-normal">{t("dsh.clientDownloadForm.actions")}</th>}
                             </tr>
@@ -235,6 +245,7 @@ export function ClientDownloadAdmin() {
                                     </td>
                                     <td className="py-2 pr-4">{row.version}</td>
                                     <td className="py-2 pr-4">{formatSize(row.size)}</td>
+                                    <td className="py-2 pr-4">{formatDateTime(row.created_at)}</td>
                                     <td className="py-2 pr-4">
                                         {row.published
                                             ? t("dsh.clientDownloadForm.published")

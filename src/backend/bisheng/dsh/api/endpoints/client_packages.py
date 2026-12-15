@@ -31,6 +31,7 @@ def _view(row: DshClientPackage, *, admin: bool) -> dict:
         "version": row.version,
         "file_name": row.file_name,
         "size": row.size,
+        "sha256": row.sha256,
         "published_at": row.published_at.isoformat() if row.published_at else None,
         "download_url": f"/api/v1/client-packages/{row.id}/download" if row.published else None,
     }
@@ -79,15 +80,18 @@ async def public_client_package_download(
             stream.close()
             stream.release_conn()
 
+    headers = {
+        "Content-Disposition": _attachment_header(row.file_name),
+        "Content-Length": str(row.size),
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if row.sha256:
+        headers["X-Checksum-Sha256"] = row.sha256
     return StreamingResponse(
         chunks(),
         media_type="application/octet-stream",
-        headers={
-            "Content-Disposition": _attachment_header(row.file_name),
-            "Content-Length": str(row.size),
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
+        headers=headers,
     )
 
 

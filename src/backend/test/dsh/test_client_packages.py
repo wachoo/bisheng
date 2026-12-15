@@ -1,5 +1,6 @@
 """F029: installer validation, publication and download gate."""
 
+import hashlib
 import io
 from contextlib import asynccontextmanager
 
@@ -27,8 +28,9 @@ class FakeStorage:
         self.objects = {}
 
     def put(self, object_key, file, size):
-        assert size == len(file.getvalue())
-        self.objects[object_key] = file.getvalue()
+        data = file.read()
+        assert size == len(data)
+        self.objects[object_key] = data
 
     def open_stream(self, object_key):
         return io.BytesIO(self.objects[object_key])
@@ -91,6 +93,7 @@ async def test_upload_rejects_invalid_input(packages, overrides):
 async def test_upload_starts_unpublished_and_duplicate_conflicts(packages):
     row = await packages.upload(**upload_kwargs())
     assert row.published is False
+    assert row.sha256 == hashlib.sha256(b"x" * 1024).hexdigest()
     assert packages.storage.objects[row.object_key] == b"x" * 1024
 
     with pytest.raises(DshClientPackageConflictError):
@@ -146,3 +149,23 @@ def test_validate_upload_normalizes_values():
     assert (platform, arch, version, name) == ("windows", "x64", "3.1.0", "G-WORK-Desktop-3.1.0.EXE")
 
     assert validate_upload(" macOS ", " ARM64 ", "3.1.0", "a.dmg", 1)[1] == "arm64"
+
+
+def test_client_package_view_exposes_sha256_to_public_and_admin():
+    from bisheng.dsh.api.endpoints.client_packages import _view
+
+    row = DshClientPackage(
+        id="pkg-1",
+        platform="windows",
+        arch="x64",
+        version="3.1.0",
+        file_name="G-WORK-Desktop-3.1.0.exe",
+        object_key="client-packages/pkg-1/G-WORK-Desktop-3.1.0.exe",
+        size=1024,
+        sha256="a" * 64,
+    )
+
+    public = _view(row, admin=False)
+    assert public["sha256"] == "a" * 64
+    assert "created_at" not in public
+    assert _view(row, admin=True)["sha256"] == "a" * 64

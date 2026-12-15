@@ -11,6 +11,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from bisheng.common.errcode.dsh import (
     DshClientPackageConflictError,
+    DshClientPackageDuplicateError,
     DshClientPackageInvalidError,
     DshClientPackageNotFoundError,
 )
@@ -59,14 +60,14 @@ async def packages(tmp_path, monkeypatch):
     await engine.dispose()
 
 
-def upload_kwargs(**overrides):
+def upload_kwargs(content: bytes = b"x" * 1024, **overrides):
     values = {
         "platform": "windows",
         "arch": "x64",
         "version": "3.1.0",
         "file_name": "G-WORK-Desktop-3.1.0.exe",
-        "size": 1024,
-        "file": io.BytesIO(b"x" * 1024),
+        "size": len(content),
+        "file": io.BytesIO(content),
     }
     values.update(overrides)
     return values
@@ -102,9 +103,11 @@ async def test_upload_starts_unpublished_and_duplicate_conflicts(packages):
 
 
 async def test_macos_intel_and_apple_silicon_are_distinct_builds(packages):
-    intel = await packages.upload(**upload_kwargs(platform="macos", file_name="G-WORK-Desktop-3.1.0-x64.dmg"))
+    intel = await packages.upload(
+        **upload_kwargs(content=b"intel", platform="macos", file_name="G-WORK-Desktop-3.1.0-x64.dmg")
+    )
     silicon = await packages.upload(
-        **upload_kwargs(platform="macos", arch="arm64", file_name="G-WORK-Desktop-3.1.0-arm64.dmg")
+        **upload_kwargs(content=b"silicon", platform="macos", arch="arm64", file_name="G-WORK-Desktop-3.1.0-arm64.dmg")
     )
     assert (intel.arch, silicon.arch) == ("x64", "arm64")
 
@@ -112,9 +115,46 @@ async def test_macos_intel_and_apple_silicon_are_distinct_builds(packages):
         await packages.upload(**upload_kwargs(platform="macos", arch="arm64", file_name="again.dmg"))
 
 
+async def test_upload_rejects_duplicate_content_hash(packages):
+    await packages.upload(**upload_kwargs())
+    with pytest.raises(DshClientPackageDuplicateError):
+        await packages.upload(**upload_kwargs(version="3.1.1", file_name="renamed.exe"))
+    assert len(packages.storage.objects) == 1
+
+
+async def test_update_check_uses_stored_sha256(packages):
+    older = await packages.upload(**upload_kwargs())
+    newer = await packages.upload(**upload_kwargs(content=b"y" * 1024, version="3.1.1", file_name="newer.exe"))
+
+    assert await packages.check_update(platform="windows", arch="x64", current_sha256=older.sha256) == (None, False)
+
+    await packages.set_published(older.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_sha256=older.sha256)
+    assert (row.id, has_update) == (older.id, False)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_sha256=newer.sha256)
+    assert (row.id, has_update) == (older.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64")
+    assert (row.id, has_update) == (older.id, True)
+
+    await packages.set_published(newer.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_sha256=older.sha256)
+    assert (row.id, has_update) == (newer.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_sha256=newer.sha256)
+    assert (row.id, has_update) == (newer.id, False)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_sha256=newer.sha256.upper())
+    assert (row.id, has_update) == (newer.id, False)
+
+
+async def test_update_check_rejects_invalid_sha256(packages):
+    with pytest.raises(DshClientPackageInvalidError):
+        await packages.check_update(platform="windows", arch="x64", current_sha256="not-a-digest")
+
+
 async def test_public_list_only_published_supported_platforms_and_delete(packages):
     windows = await packages.upload(**upload_kwargs())
-    macos = await packages.upload(**upload_kwargs(platform="macos", file_name="G-WORK-Desktop-3.1.0.dmg"))
+    macos = await packages.upload(
+        **upload_kwargs(content=b"m" * 1024, platform="macos", file_name="G-WORK-Desktop-3.1.0.dmg")
+    )
     assert await packages.list_public() == []
 
     await packages.set_published(windows.id, True)

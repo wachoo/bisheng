@@ -140,7 +140,7 @@ async def _task_outputs(
     prefix = f"linsight/final_result/{version_id}/"
     outputs = []
     for entry in entries:
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or entry.get("reused_for_preview"):
             continue
         key = entry.get("file_url")
         if not isinstance(key, str) or not key.startswith(prefix) or "/" in key[len(prefix) :]:

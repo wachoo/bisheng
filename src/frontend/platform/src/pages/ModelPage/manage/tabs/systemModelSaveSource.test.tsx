@@ -1,0 +1,122 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import AssisModel from './AssisModel';
+import EvaluationModel from './EvaluationModel';
+import { KnowledgeModel } from './KnowledgeModel';
+import WorkflowModel from './WorkflowModel';
+
+const mocks = vi.hoisted(() => ({
+    knowledge: vi.fn(), saveKnowledge: vi.fn(), assistant: vi.fn(), saveAssistant: vi.fn(),
+    evaluation: vi.fn(), saveEvaluation: vi.fn(), workflow: vi.fn(), saveWorkflow: vi.fn(),
+    notice: vi.fn(), toast: vi.fn(), t: (key: string) => key,
+}));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: mocks.t }) }));
+vi.mock('@/controllers/API/finetune', () => ({
+    getKnowledgeModelEnvelope: mocks.knowledge, updateKnowledgeModelConfig: mocks.saveKnowledge,
+    getAssistantModelEnvelope: mocks.assistant, updateAssistantModelConfig: mocks.saveAssistant,
+    getEvaluationModelEnvelope: mocks.evaluation, updateEvaluationModelConfig: mocks.saveEvaluation,
+    getLlmDefaultModelEnvelope: mocks.workflow, setLlmDefaultModel: mocks.saveWorkflow,
+}));
+vi.mock('@/controllers/request', () => ({ showApiError: mocks.notice }));
+vi.mock('./WorkbenchModel', () => ({ defalutPrompt: 'default prompt' }));
+vi.mock('../ModelFieldHint', () => ({ ModelFieldHint: () => null }));
+interface PickerNode { value: string; label: string; disabled?: boolean; children?: PickerNode[] }
+interface PickerProps {
+    value: string[] | null;
+    options: PickerNode[];
+    allowClear?: boolean;
+    onChange: (path: string[] | null) => void;
+    'aria-label': string;
+}
+vi.mock('@bisheng/ui', async (original) => ({
+    ...await original<typeof import('@bisheng/ui')>(),
+    toast: { show: mocks.toast },
+    Cascader: ({ value, options, allowClear, onChange, 'aria-label': label }: PickerProps) => <select
+        aria-label={label} value={value?.at(-1) ?? ''}
+        onChange={event => onChange(event.target.value ? ['provider', event.target.value] : null)}>
+        {allowClear && <option value="">Clear</option>}
+        {options.flatMap(group => (group.children ?? []).map(model => <option key={`${group.value}:${model.value}`} value={model.value} disabled={model.disabled}>{model.label}</option>))}
+    </select>,
+}));
+const options = [{ value: 'provider', label: 'Provider', children: [{ value: '1', label: 'Embedding' }, { value: '7', label: 'Replacement' }, { value: '9', label: 'Original' }] }];
+const inference = { model_id: '9', agent_executor_type: 'function call', knowledge_max_content: 15000, knowledge_sort_index: false, default: true, streaming: false };
+const knowledge = { embedding_model_id: '1', extract_title_model_id: '9', qa_similar_model_id: '9', asr_model_id: null, abstract_enabled: true, auto_tag_enabled: true, abstract_prompt: 'summary', auto_tag_prompt: 'tags' };
+const cases = [
+    { name: 'knowledge', load: mocks.knowledge, save: mocks.saveKnowledge, initial: knowledge, local: { ...knowledge, extract_title_model_id: '7' }, field: 'model.documentSummaryModel', render: () => <KnowledgeModel llmOptions={options} embeddings={options} onBack={vi.fn()} /> },
+    { name: 'assistant', load: mocks.assistant, save: mocks.saveAssistant, initial: { llm_list: [inference], auto_llm: inference }, local: { llm_list: [{ ...inference, model_id: '7' }], auto_llm: inference }, field: 'build.selectModel', render: () => <AssisModel llmOptions={options} onBack={vi.fn()} /> },
+    { name: 'evaluation', load: mocks.evaluation, save: mocks.saveEvaluation, initial: { model_id: '9' }, local: { model_id: '7' }, field: 'build.selectModel', render: () => <EvaluationModel llmOptions={options} onBack={vi.fn()} /> },
+    { name: 'workflow', load: mocks.workflow, save: mocks.saveWorkflow, initial: { model_id: '9' }, local: { model_id: '7' }, field: 'build.selectModel', render: () => <WorkflowModel llmOptions={options} onBack={vi.fn()} /> },
+];
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+it.each(cases)('$name saves the edited value and reloads it', async spec => {
+    spec.load.mockResolvedValueOnce({ data: spec.initial }).mockResolvedValue({ data: spec.local });
+    spec.save.mockResolvedValue(undefined);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>{spec.render()}</QueryClientProvider>);
+    const save = await screen.findByRole('button', { name: 'model.save' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.change(screen.getAllByRole('combobox', { name: spec.field })[0], { target: { value: '7' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(spec.save).toHaveBeenCalledOnce());
+    await waitFor(() => expect(spec.load).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('button', { name: 'model.save' })).toBeEnabled();
+    client.clear();
+});
+
+it.each(cases)('$name preserves its draft when saving fails', async spec => {
+    spec.load.mockResolvedValue({ data: spec.initial });
+    spec.save.mockRejectedValue(new Error('write refused'));
+    const client = new QueryClient();
+    render(<QueryClientProvider client={client}>{spec.render()}</QueryClientProvider>);
+    const save = await screen.findByRole('button', { name: 'model.save' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.change(screen.getAllByRole('combobox', { name: spec.field })[0], { target: { value: '7' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(mocks.notice).toHaveBeenCalledOnce());
+    expect(screen.getAllByRole('combobox', { name: spec.field })[0]).toHaveValue('7');
+    expect(spec.load).toHaveBeenCalledOnce();
+    expect(save).toBeEnabled();
+    client.clear();
+});
+
+it("saving one column preserves another column's unsaved draft", async () => {
+    mocks.evaluation.mockResolvedValueOnce({ data: { model_id: '9' } }).mockResolvedValue({ data: { model_id: '7' } });
+    mocks.workflow.mockResolvedValue({ data: { model_id: '9' } });
+    mocks.saveEvaluation.mockResolvedValue(undefined);
+    const client = new QueryClient();
+    render(<QueryClientProvider client={client}>
+        <section data-testid="evaluation"><EvaluationModel llmOptions={options} onBack={vi.fn()} /></section>
+        <section data-testid="workflow"><WorkflowModel llmOptions={options} onBack={vi.fn()} /></section>
+    </QueryClientProvider>);
+    const evaluation = within(screen.getByTestId('evaluation'));
+    const workflow = within(screen.getByTestId('workflow'));
+    await waitFor(() => expect(evaluation.getByRole('button', { name: 'model.save' })).toBeEnabled());
+    await waitFor(() => expect(workflow.getByRole('button', { name: 'model.save' })).toBeEnabled());
+    fireEvent.change(evaluation.getByRole('combobox'), { target: { value: '7' } });
+    fireEvent.change(workflow.getByRole('combobox'), { target: { value: '7' } });
+    fireEvent.click(evaluation.getByRole('button', { name: 'model.save' }));
+    await waitFor(() => expect(mocks.evaluation).toHaveBeenCalledTimes(2));
+    expect(workflow.getByRole('combobox')).toHaveValue('7');
+    expect(mocks.workflow).toHaveBeenCalledOnce();
+    expect(mocks.saveWorkflow).not.toHaveBeenCalled();
+    client.clear();
+});
+
+it('saving a prompt keeps unsaved model repairs in that column', async () => {
+    mocks.knowledge.mockResolvedValueOnce({ data: knowledge })
+        .mockResolvedValue({ data: { ...knowledge, abstract_prompt: 'saved prompt' } });
+    mocks.saveKnowledge.mockResolvedValue(undefined);
+    const client = new QueryClient();
+    render(<QueryClientProvider client={client}><KnowledgeModel llmOptions={options} embeddings={options} onBack={vi.fn()} /></QueryClientProvider>);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'model.save' })[0]).toBeEnabled());
+    fireEvent.change(screen.getByRole('combobox', { name: 'model.documentSummaryModel' }), { target: { value: '7' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'model.editPromptButton' })[0]);
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'saved prompt' } });
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'model.save' }));
+    await waitFor(() => expect(mocks.saveKnowledge).toHaveBeenCalledWith({ ...knowledge, abstract_prompt: 'saved prompt' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('combobox', { name: 'model.documentSummaryModel' })).toHaveValue('7');
+    client.clear();
+});

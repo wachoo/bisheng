@@ -1,13 +1,19 @@
 """Validation, storage and lifecycle of G-WORK Desktop installers."""
 
 import asyncio
+import hashlib
 import re
 from typing import BinaryIO
 from uuid import uuid4
 
 from loguru import logger
 
-from bisheng.common.errcode.dsh import DshClientPackageInvalidError, DshClientPackageNotFoundError
+from bisheng.common.errcode.dsh import (
+    DshClientPackageConflictError,
+    DshClientPackageDuplicateError,
+    DshClientPackageInvalidError,
+    DshClientPackageNotFoundError,
+)
 from bisheng.dsh.domain.models.client_package import DshClientPackage
 from bisheng.dsh.domain.repositories.client_package import DshClientPackageRepository
 
@@ -26,7 +32,21 @@ DEFAULT_ARCH = "x64"
 PUBLIC_PLATFORMS = tuple(PLATFORM_EXTENSIONS)
 # nginx (edge and frontend container) accepts at most 1024m per request body.
 MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
+HASH_CHUNK_BYTES = 1024 * 1024
 _VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+_SHA256_PATTERN = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def _sha256_and_rewind(file: BinaryIO) -> str:
+    """Hash the upload in chunks without loading the installer into memory."""
+    digest = hashlib.sha256()
+    file.seek(0)
+    try:
+        for chunk in iter(lambda: file.read(HASH_CHUNK_BYTES), b""):
+            digest.update(chunk)
+    finally:
+        file.seek(0)
+    return digest.hexdigest()
 
 
 def normalize_platform(value: str) -> str:
@@ -48,6 +68,17 @@ def normalize_version(value: str) -> str:
     if not _VERSION_PATTERN.fullmatch(version):
         raise DshClientPackageInvalidError()
     return version
+
+
+def normalize_sha256(value: str | None) -> str | None:
+    if value is None:
+        return None
+    digest = value.strip().lower()
+    if not digest:
+        return None
+    if not _SHA256_PATTERN.fullmatch(digest):
+        raise DshClientPackageInvalidError()
+    return digest
 
 
 def normalize_file_name(value: str) -> str:
@@ -115,10 +146,25 @@ class DshClientPackageService:
     async def list_admin(self) -> list[DshClientPackage]:
         return await self.repository.list(published_only=False)
 
+    async def check_update(
+        self, *, platform: str, arch: str, current_sha256: str | None = None
+    ) -> tuple[DshClientPackage | None, bool]:
+        platform = normalize_platform(platform)
+        arch = normalize_arch(platform, arch)
+        current = normalize_sha256(current_sha256)
+        row = await self.repository.latest_published(platform=platform, arch=arch)
+        if row is None:
+            return None, False
+        # The stored digest is the update identity; the version label is metadata only.
+        return row, current is None or row.sha256 != current
+
     async def upload(
         self, *, platform: str, arch: str, version: str, file_name: str, size: int, file: BinaryIO
     ) -> DshClientPackage:
         platform, arch, version, file_name = validate_upload(platform, arch, version, file_name, size)
+        sha256 = await asyncio.to_thread(_sha256_and_rewind, file)
+        if await self.repository.get_by_sha256(sha256) is not None:
+            raise DshClientPackageDuplicateError()
         package_id = uuid4().hex
         object_key = f"client-packages/{package_id}/{file_name}"
         await asyncio.to_thread(self.storage.put, object_key, file, size)
@@ -131,17 +177,31 @@ class DshClientPackageService:
                 file_name=file_name,
                 object_key=object_key,
                 size=size,
+                sha256=sha256,
             )
         except Exception:
             # A row that never landed must not leave a downloadable orphan behind.
             await self._remove_quietly(object_key)
             raise
 
+    async def has_published_conflict(self, row: DshClientPackage) -> bool:
+        return await self.repository.has_published_version_conflict(
+            platform=row.platform,
+            arch=row.arch,
+            version=row.version,
+            exclude_id=row.id,
+        )
+
     async def set_published(self, package_id: str, published: bool) -> DshClientPackage:
-        row = await self.repository.set_published(package_id, published)
+        row = await self.repository.get(package_id)
         if row is None:
             raise DshClientPackageNotFoundError()
-        return row
+        if published and await self.has_published_conflict(row):
+            raise DshClientPackageConflictError()
+        updated = await self.repository.set_published(package_id, published)
+        if updated is None:
+            raise DshClientPackageNotFoundError()
+        return updated
 
     async def delete(self, package_id: str) -> DshClientPackage:
         row = await self.repository.delete(package_id)

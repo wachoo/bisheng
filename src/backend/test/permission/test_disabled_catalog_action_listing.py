@@ -16,14 +16,18 @@ import pytest
 
 from bisheng.common.errcode.permission import InvalidCatalogActionError
 from bisheng.permission.application import business_authorization
+from bisheng.permission.domain.schemas import VerifiedPermissionTarget
+from bisheng.permission.domain.services.permission_action_service import PermissionActor
 
 
-def _target(resource_id: str) -> SimpleNamespace:
-    return SimpleNamespace(resource_type="knowledge_space", resource_id=resource_id, tenant_id=1)
+def _target(resource_id: str) -> VerifiedPermissionTarget:
+    return VerifiedPermissionTarget.from_business_service(
+        resource_type="knowledge_space", resource_id=resource_id, tenant_id=1, resource_version=1, context_version="1"
+    )
 
 
 def _patches(*, batch_check):
-    actor = SimpleNamespace(super_admin=False, current_tenant_id=1, tenant_admin_tenant_ids=(), user_id=7)
+    actor = PermissionActor(current_tenant_id=1, user_id=7)
     registry = SimpleNamespace(resolve=AsyncMock(side_effect=lambda **kw: _target(kw["resource_id"])))
     runtime = SimpleNamespace(batch_check_actions=batch_check)
     return (

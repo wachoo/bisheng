@@ -1,7 +1,6 @@
 // @ts-strict-ignore
 import { AssetContextFields, type AssetContextHandle } from "@/pages/CompanyBoards/AssetContextFields";
 import { Button, Dropdown, DropdownChevron, DropdownItem, Input, Textarea, toast } from '@bisheng/ui';
-import { Outlined } from "bisheng-icons";
 
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 
@@ -15,6 +14,7 @@ import { handleUiRequest, showApiError } from "@/controllers/request";
 import { isValidJSON } from "@/util/utils";
 import { forwardRef,useEffect,useImperativeHandle,useMemo,useRef,useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ToolDepartmentSettings, type SavedTool } from "./ToolDepartmentSettings";
 
 // test chat
 const TestDialog = forwardRef((props, ref) => {
@@ -123,6 +123,7 @@ const McpServerEditorDialog = forwardRef<{ open: (...args: unknown[]) => void },
     const [isDialogOpen, setIsDialogOpen] = useState(false);
     const [isEditMode, setIsEditMode] = useState(false);
     const [availableTools, setAvailableTools] = useState([]);
+    const [savedTools, setSavedTools] = useState<SavedTool[]>([]);
 
     const initialFormState = {
         name: "",
@@ -187,6 +188,7 @@ const McpServerEditorDialog = forwardRef<{ open: (...args: unknown[]) => void },
                 originalName.current = serverData.name;
                 setIsEditMode(true);
                 setAvailableTools((serverData.children ?? []).map(tool => JSON.parse(tool.extra)));
+                setSavedTools(serverData.children ?? []);
                 parseBeforeSaveRef.current = true;
             } else {
                 resetFormState();
@@ -204,6 +206,7 @@ const McpServerEditorDialog = forwardRef<{ open: (...args: unknown[]) => void },
         latestFormData.current = initialFormState;
         serverRef.current = initialFormState;
         setAvailableTools([]);
+        setSavedTools([]);
         setCanDelete(false);
         originalName.current = "";
     };
@@ -343,6 +346,7 @@ const McpServerEditorDialog = forwardRef<{ open: (...args: unknown[]) => void },
 
                     <div className="mt-4 space-y-6 px-6 overflow-y-auto h-[calc(100vh-200px-var(--license-banner-h,0px))]">
                         <AssetContextFields ref={assetContext} assetKey={isEditMode ? "toolset:" + (serverRef.current as { id?: number }).id : undefined} />
+                        {isDialogOpen && isEditMode && <ToolDepartmentSettings tools={savedTools} />}
                         {/* Name input */}
                         <div>
                             <label className="">{t('tools.name')}</label>
@@ -432,8 +436,8 @@ const McpServerEditorDialog = forwardRef<{ open: (...args: unknown[]) => void },
                         <Button variant="outlined" onClick={() => setIsDialogOpen(false)} color="default">
                             {t('cancel')}
                         </Button>
-                        <Button disabled={isLoading} onClick={handleSubmit}>
-                            {isLoading && <Outlined.Loading className="animate-spin mr-1" />}
+                        <Button disabled={isLoading} onClick={handleSubmit} loading={isLoading}>
+
                             {t('save')}
                         </Button>
                     </SheetFooter>

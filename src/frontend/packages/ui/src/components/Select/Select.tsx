@@ -106,11 +106,14 @@ export function Select(props: SelectProps) {
     openRef.current = next;
     if (openProp === undefined) setInnerOpen(next);
     onOpenChange?.(next);
-    if (!next && keyword) {
+  };
+
+  React.useEffect(() => {
+    if (!isOpen && keyword) {
       setKeyword('');
       search('');
     }
-  };
+  }, [isOpen, keyword, search]);
 
   // ---- value ---------------------------------------------------------------
   const { selected, commit } = useSelectedValues(props);
@@ -365,6 +368,7 @@ export function Select(props: SelectProps) {
       allowClear={allowClear}
       clearLabel={clearLabel}
       body={body}
+      hasSearchInput={searchable}
       hasMultipleTags={multiple && hasValue}
       customTrigger={trigger}
       className={className}

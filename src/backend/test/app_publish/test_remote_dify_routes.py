@@ -72,16 +72,16 @@ async def test_remote_dify_http_lifecycle(publish_db, remote_release_app, monkey
     applicant = remote_release_app.applicant
     applicant.assert_effective_web_menu_contains = AsyncMock()
     actor = applicant
-    allowed_use = True
+    visible = True
     url_b = "http://workflow.example/workflow/approved"
     url_c = "http://workflow.example/workflow/next"
 
     async def request_user():
         return actor
 
-    async def check_use(user, *, resource_type, resource_id, action):
-        assert (resource_type, resource_id, action) == ("app", APP_ID, "use")
-        return allowed_use
+    async def check_visible(user, *, resource_type, resource_id, action):
+        assert (resource_type, resource_id, action) == ("app", APP_ID, "visible")
+        return visible
 
     async def current_person(user_ids):
         return {
@@ -90,7 +90,7 @@ async def test_remote_dify_http_lifecycle(publish_db, remote_release_app, monkey
 
     history = AsyncMock()
     monkeypatch.setattr(configuration, "get_async_db_session", publish_db)
-    monkeypatch.setattr(configuration, "check_business_action", check_use)
+    monkeypatch.setattr(configuration, "check_business_action", check_visible)
     monkeypatch.setattr(configuration, "read_current_person_facts", current_person)
     monkeypatch.setattr(workbench, "_record_open", history)
     monkeypatch.setattr(
@@ -158,11 +158,11 @@ async def test_remote_dify_http_lifecycle(publish_db, remote_release_app, monkey
         assert (await client.post(management + "/resume")).json()["data"]["app_state"] == "online"
         assert (await client.post(launch)).json()["data"]["webapp_url"] == url_c
 
-        allowed_use = False
+        visible = False
         denied = await client.post(launch)
         assert denied.json()["status_code"] != 200
         assert "webapp_url" not in denied.text
-        allowed_use = True
+        visible = True
         actor = SimpleNamespace(user_id=applicant.user_id, tenant_id=2)
         denied = await client.post(launch)
         assert denied.json()["status_code"] != 200

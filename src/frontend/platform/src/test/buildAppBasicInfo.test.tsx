@@ -25,7 +25,15 @@ vi.mock('@/contexts/userContext', async () => ({
 }));
 vi.mock('@/components/bs-comp/permission/useResourceActions', async original => ({
     ...await original<typeof import('@/components/bs-comp/permission/useResourceActions')>(),
-    useResourceActions: (type: string) => ({ actions: { shared: type === 'workflow' ? [] : ['edit'] } }),
+    useLazyResourceActions: (type: string) => {
+        const allowed = type === 'workflow' ? [] : ['edit'];
+        return {
+            actions: allowed.length ? { shared: allowed } : {},
+            loading: {},
+            errors: {},
+            load: vi.fn(async () => ({ actions: allowed, hasError: false })),
+        };
+    },
 }));
 vi.mock('@/pages/BuildPage/hook', () => ({
     useCreateTemp: () => ({ open: false, flowRef: { current: null } }),
@@ -73,7 +81,10 @@ async function openBasicInfo(name: string) {
 
 it.each(['legacy', 'workstation'])('edits the %s assistant description without sending prompts or a signed logo', async driver => {
     renderApps([{ ...assistant, runtime_driver: driver }, workflow]);
-    expect((await card('Workflow')).queryByRole('button', { name: 'more' })).toBeNull();
+    const menuUser = userEvent.setup();
+    await menuUser.click((await card('Workflow')).getByRole('button', { name: 'more' }));
+    expect(screen.queryByRole('menuitem', { name: 'editBasicInfo' })).toBeNull();
+    await menuUser.keyboard('{Escape}');
     await openBasicInfo('Assistant');
     fireEvent.change(screen.getByRole('textbox', { name: 'description' }), { target: { value: 'New description' } });
     fireEvent.click(screen.getByRole('button', { name: 'save' }));

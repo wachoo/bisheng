@@ -124,6 +124,13 @@ def service() -> KnowledgeSpaceService:
     return KnowledgeSpaceService(MagicMock(), _make_login_user())
 
 
+@pytest.fixture(autouse=True)
+def _disable_creator_avatar_lookup(monkeypatch) -> None:
+    monkeypatch.setattr(
+        KnowledgeSpaceService, "_space_creator_avatars", AsyncMock(return_value={})
+    )
+
+
 async def test_get_space_info_raises_when_space_is_missing(
     service: KnowledgeSpaceService,
 ) -> None:

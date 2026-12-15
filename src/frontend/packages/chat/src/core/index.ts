@@ -11,3 +11,5 @@ export { messagesForPresentation } from './hostMessages';
 export * from './describeRun';
 export { messagesForTransport } from './hostMessages';
 export * from './knowledgeToolResults';
+export * from './memoryStep';
+export * from './memoryRuns';

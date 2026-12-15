@@ -13,6 +13,7 @@ from bisheng.company_board.domain.repositories.asset_context import (
     legacy_assignments,
     options_from_rows,
 )
+from bisheng.company_board.domain.repositories.asset_departments import latest_department_rows
 from bisheng.company_board.domain.repositories.catalog import employee_sources
 from bisheng.company_board.domain.repositories.planning_departments import board_departments
 from bisheng.company_board.domain.repositories.publication_evidence import (
@@ -85,7 +86,9 @@ def employee_additions(tenant, window, tree, dialect, *, department=None, asset_
         .having(func.count(Department.id) == 1)
         .subquery()
     )
-    owner = func.coalesce(registered.c.department_id, stock.c.dept, members.c.dept)
+    assignments = latest_department_rows(tenant).subquery("employee_department_assignments")
+    assigned = Department.__table__.alias("employee_assigned_department")
+    owner = func.coalesce(assigned.c.id, registered.c.department_id, stock.c.dept, members.c.dept)
     created_day = type_coerce(func.date(stock.c.created), Date)
     first = first_release_day(registered.c.effective_date, observed.c.day, created_day)
     query = (
@@ -101,6 +104,16 @@ def employee_additions(tenant, window, tree, dialect, *, department=None, asset_
         .outerjoin(registered, registered.c.asset_key == keys.c.asset_key)
         .outerjoin(observed, observed.c.asset_key == keys.c.asset_key)
         .outerjoin(members, members.c.user_id == stock.c.owner)
+        .outerjoin(assignments, assignments.c.asset_key == keys.c.asset_key)
+        .outerjoin(
+            assigned,
+            and_(
+                assigned.c.tenant_id == tenant,
+                assigned.c.is_deleted == 0,
+                assigned.c.status == "active",
+                StrJoinKey(assigned.c.id) == assignments.c.department_ref,
+            ),
+        )
         .where(
             first <= window.cutoff,
             or_(stock.c.created.is_(None), stock.c.created < window.end.replace(tzinfo=None), created_day != first),
@@ -134,6 +147,16 @@ async def topic_plan(db, tenant, window):
         .order_by(Ledger.year, Ledger.kind, Ledger.name, Ledger.id)
     )
     return [dict(row._mapping) for row in (await db.exec(query)).all()]
+
+
+async def query_employee_release_dates(tenant, window):
+    async with get_async_db_session() as db:
+        dialect = db.get_bind().dialect.name
+        if dialect not in {"sqlite", "mysql"}:
+            return None
+        tree = await board_departments(db, tenant)
+        facts = employee_additions(tenant, window, tree, dialect)
+        return (await db.exec(select(facts.c.asset_key, facts.c.effective_date))).all()
 
 
 async def query_employee_page(tenant, window, department, search, page, page_size, asset_type, topic):

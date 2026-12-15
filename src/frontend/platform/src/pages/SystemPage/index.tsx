@@ -8,6 +8,8 @@ import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import Config from "./components/Config";
 import { DocumentParse } from "./components/DocumentParse";
+import { InviteCodeTab } from "./components/InviteCodeTab";
+import { OAuthClients } from "./components/OAuthClients";
 import OrganizationAndMembers from "./components/OrganizationAndMembers";
 import OrgSync from "./components/OrgSync";
 import { PersonalToken } from "./components/PersonalToken";
@@ -70,7 +72,7 @@ export default function SystemPage() {
                   children: (
                     <>
                       {" "}
-                      <div className="min-h-0 flex-1 overflow-hidden">
+                      <div className="!mt-0 min-h-0 flex-1 overflow-hidden">
                         <OrganizationAndMembers />
                       </div>
                     </>
@@ -228,6 +230,36 @@ export default function SystemPage() {
                       {" "}
                       <div className="min-h-0 flex-1 overflow-hidden">
                         <Theme />
+                      </div>
+                    </>
+                  ),
+                },
+              ]
+            : []),
+          ...(canAccessSystemConfig
+            ? [
+                {
+                  key: "oauthClients",
+                  label: <> {t("oauth2.admin.tab")} </>,
+                  icon: <Outlined.PeopleSafe aria-hidden="true" />,
+                  children: (
+                    <div className="min-h-0 flex-1 overflow-hidden">
+                      <OAuthClients />
+                    </div>
+                  ),
+                },
+              ]
+            : []),
+          ...(canAccessSystemConfig
+            ? [
+                {
+                  key: "inviteCode",
+                  label: <> {t("system.inviteCode.tab")} </>,
+                  children: (
+                    <>
+                      {" "}
+                      <div className="min-h-0 flex-1 overflow-hidden">
+                        <InviteCodeTab />
                       </div>
                     </>
                   ),

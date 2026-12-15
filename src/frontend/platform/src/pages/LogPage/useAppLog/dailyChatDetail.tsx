@@ -1,18 +1,22 @@
 // @ts-strict-ignore
-import { Button } from '@bisheng/ui';
+import { resolveUserAvatarUrl } from '@bisheng/identity';
+import { Alert as SharedAlert, Button, Tooltip, UserAvatar } from '@bisheng/ui';
 import { LoadingIcon } from "@/components/bs-icons/loading"
 import { Alert, AlertDescription } from "@/components/bs-ui/alert"
 
-import { Tooltip } from "@bisheng/ui"
 import { Outlined } from "bisheng-icons"
 import { getChatHistoryApi } from "@/controllers/API"
+import { showApiError } from "@/controllers/request"
 import ResouceModal from "@/pages/ChatAppPage/components/ResouceModal"
 import { Bot } from "lucide-react"
 import { useContext, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useParams } from "react-router-dom"
-import { MessageContent } from "./DailyMessageContent"
+import CitationReferencesDrawer from "@/components/bs-comp/chatComponent/CitationReferencesDrawer"
+import { MessageContent, visibleAnswerText } from "./DailyMessageContent"
+import { GeneratedFileCards, pickGeneratedFiles, type GeneratedFile } from "./DailyGeneratedFiles"
 import { locationContext } from "@/contexts/locationContext"
+import { describeMemoryStep, isMemoryRunPayload, memoryStepLabel } from "@bisheng/chat/core"
 
 interface Message {
     messageId: string;
@@ -20,7 +24,9 @@ interface Message {
     text: string;
     isCreatedByUser: boolean;
     user_name: string;
+    user_avatar?: string | null;
     source: number;
+    generatedFiles: GeneratedFile[];
 }
 
 // v2.5: backend stores daily-mode `message.message` as JSON
@@ -29,7 +35,7 @@ interface Message {
 // column untransformed, so we normalize here to the same display string the
 // client builds in parseStreamHistoryItem — plain text plus an optional
 // `:::thinking\n...\n:::\n...` prefix that DailyMessageContent already renders.
-function extractDisplayText(msg: any): string {
+function extractDisplayText(msg: any, memoryLabel: (event: unknown) => string): string {
     const raw = msg?.text ?? "";
     if (typeof raw !== "string" || !raw) return "";
     const trimmed = raw.trim();
@@ -72,27 +78,61 @@ function extractDisplayText(msg: any): string {
         reasoning = parsed.reasoning_content;
     }
 
-    if (reasoning) return `:::thinking\n${reasoning}\n:::\n${content}`;
-    return content || raw;
+    // F132 (AC-09): never fall back to the raw JSON when it carries a memory tool event;
+    // say what each memory call did instead (op, result, count), never the memory text
+    const memoryEvents = Array.isArray(parsed.events)
+        ? parsed.events.filter((e: { type?: unknown } | null) => e?.type === "tool_call" && isMemoryRunPayload(e))
+        : [];
+    const body = content || memoryEvents.map(memoryLabel).filter(Boolean).join("\n\n");
+
+    if (reasoning) return `:::thinking\n${reasoning}\n:::\n${body}`;
+    return body || (memoryEvents.length ? "" : raw);
 }
 
 export default function DailyChatDetail() {
     const { cid } = useParams()
     const [messages, setMessages] = useState<Message[]>([])
     const [loading, setLoading] = useState(true)
+    const [loadFailed, setLoadFailed] = useState(false)
+    const [retryKey, setRetryKey] = useState(0)
+    const [failedAssistantAvatar, setFailedAssistantAvatar] = useState<string>()
     const { appConfig } = useContext(locationContext)
+    const assistantAvatar = resolveUserAvatarUrl(appConfig?.worksapceIcon, __APP_ENV__.BASE_URL)
 
     const { t } = useTranslation()
+    // Read t through a ref so the history request does not re-run when t changes identity
+    const tRef = useRef(t)
+    tRef.current = t
     const title = messages.length > 0 ? messages[0].flow_name : ''
 
     useEffect(() => {
+        let active = true;
+        setMessages([]);
+        setLoading(true);
+        setLoadFailed(false);
         getChatHistoryApi(cid).then((res: any) => {
+            if (!active) return;
             const items = Array.isArray(res) ? res : []
-            const normalised = items.map((m: any) => ({ ...m, text: extractDisplayText(m) }))
+            const localize = (key: string, options?: Record<string, unknown>) => String(tRef.current(key, options))
+            const memoryLabel = (event: unknown) => {
+                const step = describeMemoryStep(event as Parameters<typeof describeMemoryStep>[0])
+                return step.state === "skipped" ? "" : memoryStepLabel(step, localize)
+            }
+            const normalised = items.map((m: any) => ({
+                ...m,
+                text: extractDisplayText(m, memoryLabel),
+                generatedFiles: m.isCreatedByUser ? [] : pickGeneratedFiles(m.files),
+            }))
             setMessages(normalised)
             setLoading(false)
-        }).catch(() => setLoading(false))
-    }, [cid])
+        }).catch((error: unknown) => {
+            if (!active) return;
+            setLoadFailed(true);
+            setLoading(false);
+            showApiError(error);
+        });
+        return () => { active = false; };
+    }, [cid, retryKey])
 
     const sourceRef = useRef(null)
     const showResouce = (msgId, msg) => {
@@ -104,13 +144,13 @@ export default function DailyChatDetail() {
     }
 
     return (
-        <div>
+        <div className="relative h-full">
             {loading && <div className="absolute w-full h-full top-0 left-0 flex justify-center items-center z-10 bg-[rgba(255,255,255,0.6)] dark:bg-blur-shared">
                 <LoadingIcon />
             </div>}
 
-            <div className="bg-background-login px-4">
-                <div className="flex justify-between items-center py-4">
+            <div className="flex h-full flex-col bg-background-login px-4">
+                <div className="flex shrink-0 justify-between items-center py-4">
                     <div className="flex items-center">
                         <Tooltip content={t('back')} side="top">
                             <Button size="medium" aria-label={t('back')} variant="outlined" onClick={() => window.history.back()} color="default" iconOnly><Outlined.ArrowLeft size={16} /></Button>
@@ -120,20 +160,24 @@ export default function DailyChatDetail() {
                 </div>
 
                 {/* messages */}
-                <div className="h-[calc(100vh-132px-var(--license-banner-h,0px))] overflow-y-auto">
+                <div className="min-h-0 flex-1 overflow-y-auto">
                     <div className="max-w-4xl mx-auto px-4 py-8">
+                        {!loading && loadFailed && <SharedAlert type="error" description={t('log.sessionMessagesLoadFailed')}
+                            actions={[{ label: t('log.retryMessages'), onClick: () => setRetryKey(value => value + 1) }]} />}
+                        {!loading && !loadFailed && messages.length === 0 && (
+                            <p role="status" className="py-10 text-center text-sm text-muted-foreground">{t('log.sessionNoMessages')}</p>
+                        )}
                         {messages.map((msg) => (
                             <div key={msg.messageId} className="mb-8 flex items-start gap-4">
                                 {/* avatar */}
                                 <div className="flex-shrink-0">
                                     {msg.isCreatedByUser ? (
-                                        <div className="w-7 h-7 bg-red-500 rounded-full flex items-center justify-center text-white text-xs font-bold">
-                                            {msg.user_name.slice(0, 2).toLocaleUpperCase()}
-                                        </div>
+                                        <UserAvatar className="size-7" fallbackClassName="text-xs" name={msg.user_name}
+                                            src={resolveUserAvatarUrl(msg.user_avatar, __APP_ENV__.BASE_URL)} />
                                     ) : (
                                         <div className="w-7 h-7 rounded-full flex items-center justify-center bg-gray-100 dark:bg-zinc-800 overflow-hidden">
-                                            {appConfig?.worksapceIcon
-                                                ? <img src={__APP_ENV__.BASE_URL + appConfig.worksapceIcon} alt="" className="w-full h-full object-cover" />
+                                            {assistantAvatar && assistantAvatar !== failedAssistantAvatar
+                                                ? <img src={assistantAvatar} alt="" className="w-full h-full object-cover" onError={() => setFailedAssistantAvatar(assistantAvatar)} />
                                                 : <Bot size={16} className="text-gray-500" />}
                                         </div>
                                     )}
@@ -148,7 +192,9 @@ export default function DailyChatDetail() {
                                         msg.error
                                             ? <Alert className="border-red-500/20 bg-red-500/5 px-3 py-2"><AlertDescription>{msg.text}</AlertDescription></Alert>
                                             : <div className="prose prose-sm max-w-none dark:prose-invert prose-pre:bg-zinc-900 prose-pre:border prose-pre:border-zinc-700">
-                                                <MessageContent text={msg.text} />
+                                                <MessageContent text={msg.text} chatId={cid} files={msg.generatedFiles} />
+                                                <GeneratedFileCards chatId={cid} files={msg.generatedFiles} />
+                                                {!msg.isCreatedByUser && <CitationReferencesDrawer content={visibleAnswerText(msg.text)} allowRemoteCitationResolve />}
 
                                                 {msg.source === 1 && <div className="mt-2">
                                                     <Button variant="text" size="small" onClick={() => showResouce(msg.messageId, msg.text)} color="default">{t('chat.source')}</Button>

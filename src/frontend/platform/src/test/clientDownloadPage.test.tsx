@@ -15,6 +15,7 @@ const windowsPackage: ClientPackagePublic = {
     version: '3.1.0',
     file_name: 'G-WORK-Desktop-3.1.0.exe',
     size: 120 * 1024 * 1024,
+    sha256: 'a'.repeat(64),
     published_at: '2026-12-10T02:00:00',
     download_url: '/api/v1/client-packages/win-1/download',
 }
@@ -67,5 +68,20 @@ describe('ClientDownloadPage', () => {
         render(<ClientDownloadPage />)
 
         expect(await screen.findByText('dsh.clientDownloadPage.empty')).toBeInTheDocument()
+    })
+
+    it('uses G-WORK Desktop title and the system brand favicon', async () => {
+        vi.mocked(getPublishedClientPackages).mockResolvedValue([])
+        const previousTitle = document.title
+
+        const { unmount } = render(<ClientDownloadPage />)
+
+        expect(document.title).toBe('G-WORK Desktop')
+        expect(document.querySelector("link[rel~='icon']")?.getAttribute('href')).toBe(
+            '/api/v1/brand/favicon',
+        )
+        await screen.findByText('dsh.clientDownloadPage.empty')
+        unmount()
+        expect(document.title).toBe(previousTitle)
     })
 })

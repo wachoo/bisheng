@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import BingToolForm from "./builtInTool/BingSearch";
 import CodeExecutor from "./builtInTool/CodeExecutor";
 import CrawlerConfigForm from "./builtInTool/CrawlerConfig";
-import Dalle3ToolForm from "./builtInTool/Dalle3";
+import ImageGeneration from "./builtInTool/ImageGeneration";
 import EmailConfigForm from "./builtInTool/EmailConfig";
 import FeishuConfigForm from "./builtInTool/FeishuConfig";
 import JinaApiKeyForm from "./builtInTool/JinaConfig";
@@ -17,9 +17,11 @@ import WebSearchForm from "./builtInTool/WebSearchFrom";
 import { useWebSearchStore } from './webSearchStore';
 import FinancialDataToolForm from "./builtInTool/FinancialData";
 import { WebFetchForm } from "./builtInTool/WebFetchForm";
+import { ToolDepartmentSettings, type SavedTool } from "./ToolDepartmentSettings";
 const ToolSet = forwardRef(function ToolSet({ onChange }, ref) {
     const [open, setOpen] = useState(false);
     const { t } = useTranslation();
+    const { t: tBoard } = useTranslation("companyBoards");
     const [formData, setFormData] = useState(null)
 
     // {
@@ -37,20 +39,23 @@ const ToolSet = forwardRef(function ToolSet({ onChange }, ref) {
     const idRef = useRef('');
     const [name, setName] = useState('');
     const [toolKeys, setToolKeys] = useState<string[]>([]);
+    const [savedTools, setSavedTools] = useState<SavedTool[]>([]);
+    const [settingsOnly, setSettingsOnly] = useState(false);
     const { setConfig } = useWebSearchStore()
 
     useImperativeHandle(ref, () => ({
 
-        edit: (item) => {
+        edit: (item, departmentOnly = false) => {
 
             setName(item.name);
             setToolKeys((item.children || []).map((child) => child.tool_key));
+            setSavedTools(item.children ?? []);
+            setSettingsOnly(departmentOnly);
             idRef.current = item.id;
             let config = {};
             try {
-                if (item.extra) {
+                if (!departmentOnly && item.extra) {
                     config = JSON.parse(item.extra);
-                    console.log('Parsed extra config:', config);
                 }
             } catch (e) {
                 console.error('api error');
@@ -63,34 +68,13 @@ const ToolSet = forwardRef(function ToolSet({ onChange }, ref) {
 
 
     const handleSubmit = async (formdata) => {
-        await updateToolApi(idRef.current, formdata)
-        setConfig(formdata)
+        const saved = await updateToolApi(idRef.current, formdata)
+        if (!toolKeys.some(key => ['image_generation', 'dalle_image_generator'].includes(key))) setConfig(formdata)
         setOpen(false)
-        onChange()
+        // Hand back what the server stored so the list can reflect it at once;
+        // refetching the whole list runs a full permission batch and is slow.
+        onChange({ id: idRef.current, extra: saved?.extra })
     }
-
-    // const getFieldsToSubmit = () => {
-    //     const fields = {};
-    //     if (name === 'Dalle3绘画') {
-    //         if (formData.provider === 'openai') {
-    //             fields.openai_api_key = formData.openai_api_key;
-    //             fields.openai_api_base = formData.openai_api_base;
-    //             fields.openai_proxy = formData.openai_proxy;
-    //         } else {
-    //             fields.openai_api_key = formData.azure_api_key;
-    //             fields.azure_deployment = formData.azure_deployment;
-    //             fields.azure_endpoint = formData.azure_endpoint;
-    //             fields.openai_api_version = formData.openai_api_version;
-    //             fields.openai_api_type = 'azure';
-    //         }
-    //     } else if (name === 'Bing web搜索') {
-    //         fields.bing_subscription_key = formData.bing_subscription_key;
-    //         fields.bing_search_url = formData.bing_search_url;
-    //     } else if (name === '天眼查') {
-    //         fields.api_key = formData.api_key;
-    //     }
-    //     return fields;
-    // };
 
     const handleCancel = () => {
         setOpen(false);
@@ -100,9 +84,10 @@ const ToolSet = forwardRef(function ToolSet({ onChange }, ref) {
         if (toolKeys.includes('web_fetch')) {
             return <WebFetchForm formData={formData} onSubmit={handleSubmit} />;
         }
+        if (toolKeys.some(key => ['image_generation', 'dalle_image_generator'].includes(key))) {
+            return <ImageGeneration formData={formData} onSubmit={handleSubmit} />;
+        }
         switch (name) {
-            case 'Dalle3绘画':
-                return <Dalle3ToolForm formData={formData} onSubmit={handleSubmit} />;
             case 'Firecrawl':
                 return <CrawlerConfigForm formData={formData} onSubmit={handleSubmit} />;
             case 'Jina AI':
@@ -118,7 +103,7 @@ const ToolSet = forwardRef(function ToolSet({ onChange }, ref) {
             case '天眼查':
                 return <TianyanchaToolForm formData={formData} onSubmit={handleSubmit} />;
             case '联网搜索':
-                return <WebSearchForm formData={formData} onSubmit={handleSubmit} />;
+                return <WebSearchForm toolId={idRef.current} onSaved={() => { setOpen(false); onChange(); }} />;
             case '代码执行器':
                 return <CodeExecutor formData={formData} onSubmit={handleSubmit} />;
             case '经济金融数据':
@@ -130,11 +115,12 @@ const ToolSet = forwardRef(function ToolSet({ onChange }, ref) {
 
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogContent className="sm:max-w-[625px] bg-background-login">
+            <DialogContent className={toolKeys.includes("web_search") && !settingsOnly ? "sm:max-w-[600px] max-h-[calc(100dvh-64px)] flex flex-col bg-background-login" : "sm:max-w-[625px] max-h-[calc(100dvh-64px)] overflow-y-auto bg-background-login"}>
                 <DialogHeader>
-                    <DialogTitle>{t('build.editTool')}</DialogTitle>
+                    <DialogTitle>{settingsOnly ? `${name} · ${tBoard("assetDepartments.field")}` : t('build.editTool')}</DialogTitle>
                 </DialogHeader>
-                {renderFormContent()}
+                {open && <ToolDepartmentSettings tools={savedTools} />}
+                {!settingsOnly && renderFormContent()}
             </DialogContent>
         </Dialog>
     );

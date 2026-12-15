@@ -1,5 +1,6 @@
 import { diagramAssetTargets } from '../config/diagramAssets';
-import { createFrontendProxy, frontendEnvDefinitions, loadFrontendEnv, resolveApiTarget } from '../config/vite';
+import { browserObjectProxy } from '../config/browserObjectProxy';
+import { createFrontendProxy, frontendEnvDefinitions, legacyImageProxy, loadFrontendEnv, resolveApiTarget } from '../config/vite';
 import react from "@vitejs/plugin-react";
 import fs from "fs";
 import path from "path";
@@ -27,6 +28,50 @@ const serveBiamCallback: Connect.NextHandleFunction = (req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.end(fs.readFileSync(path.resolve(__dirname, 'public/oauth2/index.html')));
 };
+
+/** Emit a dedicated HTML shell for the public /zh/enterprise/ download page. */
+function clientDownloadPageHtml(): Plugin {
+  let outDir = path.resolve(__dirname, 'build');
+  return {
+    name: 'client-download-page-html',
+    apply: 'build',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const entry = path.join(outDir, 'index.html');
+      if (!fs.existsSync(entry)) return;
+      const title = 'G-WORK Desktop';
+      const description = '下载 G-WORK Desktop 桌面客户端（Windows / macOS）';
+      // Share previews use the same uploaded/updated brand favicon as the browser tab.
+      const icon = `${app_env.BASE_URL}/api/v1/brand/favicon`;
+      const shareImage = icon;
+      let html = fs.readFileSync(entry, 'utf8');
+      html = html.replace(
+        /<link rel="icon"[^>]*>/i,
+        `<link rel="icon" href="${icon}" />`,
+      );
+      html = html.replace(
+        /<title>[\s\S]*?<\/title>/i,
+        `<title>${title}</title>` +
+          `<meta name="description" content="${description}" />` +
+          `<meta property="og:title" content="${title}" />` +
+          `<meta property="og:description" content="${description}" />` +
+          `<meta property="og:type" content="website" />` +
+          `<meta property="og:image" content="${shareImage}" />` +
+          `<meta name="twitter:card" content="summary" />`,
+      );
+      // Keep G-WORK Desktop title/meta; the favicon comes from the public brand endpoint.
+      html = html.replace(
+        /<script\b[^>]*\bsrc="[^"]*\/assets\/bisheng\/brand-runtime\.js[^"]*"[^>]*><\/script>/i,
+        '',
+      );
+      const targetDir = path.join(outDir, 'zh', 'enterprise');
+      fs.mkdirSync(targetDir, { recursive: true });
+      fs.writeFileSync(path.join(targetDir, 'index.html'), html);
+    },
+  };
+}
 
 /** Compile the public UI preset only inside this feature, preserving the legacy app theme. */
 function dshContentSafetyStyles(): Plugin {
@@ -146,7 +191,7 @@ const createProxyConfig = (target: string, rewrite = true, isMinio = false, verb
 });
 
 const apiRoutes = ["/api/", "/health"];
-const fileServiceRoutes = ["/bisheng", "/tmp-dir"];
+const fileServiceRoutes = ["/object"];
 
 function resolveMinioProxyTarget(env: Record<string, string>): string {
   if (env.VITE_MINIO_PROXY_TARGET) {
@@ -210,9 +255,14 @@ export default defineConfig(({ command, mode }) => {
 
   const proxyLog = env.VITE_PROXY_LOG === '1';
   const rewrite = (url: string) => app_env.BASE_URL && url.startsWith(app_env.BASE_URL) ? url.slice(app_env.BASE_URL.length) : url;
-  const apiProxyConfig = createFrontendProxy(target, { rewrite, verbose: proxyLog });
+  const objectRewrite = (url: string) => rewrite(url).replace(/^\/object/, "");
+  const apiProxyConfig = createFrontendProxy(target, {
+    rewrite,
+    verbose: proxyLog,
+    legacyAdminScope: env.VITE_DEV_LEGACY_ADMIN_SCOPE === 'true',
+  });
   const gatewayProxyConfig = createFrontendProxy(gatewayTarget, { rewrite, verbose: proxyLog });
-  const fileServiceProxyConfig = createFrontendProxy(fileServiceTarget, { rewrite, verbose: proxyLog, minioEnvName: 'VITE_MINIO_PROXY_TARGET' });
+  const fileServiceProxyConfig = createFrontendProxy(fileServiceTarget, { rewrite: objectRewrite, verbose: proxyLog, minioEnvName: 'VITE_MINIO_PROXY_TARGET' });
   const proxyTargets: Record<string, ReturnType<typeof createFrontendProxy>> = {};
   // The regular API proxy may print request paths when debugging or on failure.
   for (const path of ['biam/callback', 'wecom/callback', 'wecom/phone/authorize', 'wecom/phone/callback']) {
@@ -227,6 +277,19 @@ export default defineConfig(({ command, mode }) => {
   // More specific than `/api/` and must be registered first, otherwise Vite's
   // prefix match sends `/api/license/status` to FastAPI (404 in open-source).
   proxyTargets[`${app_env.BASE_URL}/api/license`] = gatewayProxyConfig;
+  // MCP validates the public Host against the configured enterprise URL.
+  proxyTargets[`${app_env.BASE_URL}/api/v1/dsh/work/mcp`] = {
+    ...apiProxyConfig,
+    changeOrigin: false,
+  };
+  // Desktop embeds the client under the enterprise origin, as production nginx
+  // does. Opt in when running the two Vite apps separately for integration QA.
+  if (env.VITE_WORKSPACE_PROXY_TARGET) {
+    proxyTargets[`${app_env.BASE_URL}/workspace`] = createFrontendProxy(
+      env.VITE_WORKSPACE_PROXY_TARGET,
+      { rewrite, verbose: proxyLog },
+    );
+  }
   // This target must expose the app entry (nginx/gateway/app-proxy), not only
   // FastAPI. Keep the browser URL on the current origin, including WebSockets.
   proxyTargets[`${app_env.BASE_URL}/apps/`] = createFrontendProxy(
@@ -288,12 +351,15 @@ export default defineConfig(({ command, mode }) => {
       }
     },
     plugins: [
+      clientDownloadPageHtml(),
       {
         name: 'biam-callback',
         enforce: 'pre',
         configureServer(server) { server.middlewares.use(serveBiamCallback); },
         configurePreviewServer(server) { server.middlewares.use(serveBiamCallback); },
       },
+      browserObjectProxy(fileServiceTarget, target, app_env.BASE_URL),
+      legacyImageProxy(fileServiceTarget, app_env.BASE_URL, env.DEV_LEGACY_IMAGE_BUCKET),
       dshContentSafetyStyles(),
       react(),
       svgr(),

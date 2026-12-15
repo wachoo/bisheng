@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 from langchain_core.messages import ToolMessage
 
-from bisheng.linsight.domain.services.agent_factory import SkillSelectionMiddleware
+from bisheng.linsight.domain.services.agent_factory import SkillToolGuardMiddleware
 from bisheng.linsight.domain.services.skill_runtime_guard import (
     SKILL_USE_REFUSAL,
     skill_names_in_code,
@@ -124,12 +124,11 @@ def test_code_scan_matches_a_skill_directory_and_not_a_lookalike_name():
     assert skill_names_in_code(code) == ["pdf", "he-tong"]
 
 
-def _selection(enabled) -> SkillSelectionMiddleware:
+def _selection(enabled) -> SkillToolGuardMiddleware:
     session = SimpleNamespace(
         skill_snapshot=[{"name": "pdf", "skill_id": PERSONAL_ID, "owner_user_id": 3, "content_hash": "abc"}]
     )
-    return SkillSelectionMiddleware(
-        selected_names=["pdf"],
+    return SkillToolGuardMiddleware(
         tool_names={"bisheng_code_interpreter"},
         session=session,
         skill_row_enabled=enabled,

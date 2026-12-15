@@ -1,4 +1,22 @@
 {
+  "assetDepartments": {
+    "field": "Owning department",
+    "skillDirectory": "Skill directory",
+    "personalSkill": "Personal Skill",
+    "skillName": "Name",
+    "personalUsageRule": "A skill counts once per turn when the workspace reads its instructions. Personal skill content stays private.",
+    "noSkillRecords": "No usage recorded in this period. Selecting a skill alone does not count.",
+    "dailyUsage": "View daily usage",
+    "skillContent": "Skill details",
+    "skillDescription": "Description",
+    "unassigned": "Unassigned department",
+    "editAsset": "Edit the owning department of {{name}}",
+    "automatic": "Use automatic assignment",
+    "automaticCurrent": "Automatic ({{department}})",
+    "save": "Save owning department",
+    "saved": "Owning department saved",
+    "search": "Search"
+  },
   "range": {
     "launched": "Launched",
     "healthDefinition": "Health is based on the run success rate in the reporting range.",
@@ -366,17 +384,8 @@
   "loading": "Loading dashboard data…",
   "denied": "Your account cannot access this dashboard",
   "spaces": {
-    "departmentSpaces": "Department knowledge spaces",
-    "all": "All spaces",
-    "manage": "Manage department spaces",
-    "scope": "Scope",
     "name": "Name",
     "department": "Department",
-    "status": "Status",
-    "access": "Access",
-    "display": "List visibility",
-    "hidden": "Hidden",
-    "shown": "Visible",
     "empty": "No records",
     "by": "Assign by",
     "space": "Knowledge space",
@@ -386,18 +395,6 @@
     "category": "Business category",
     "apply": "Apply to {{count}} selected",
     "inherit": "Restore inheritance",
-    "saved": "Updated {{count}} items",
-    "states": {
-      "0": "Unpublished",
-      "1": "Available",
-      "2": "Copying",
-      "3": "Rebuilding",
-      "4": "Failed"
-    },
-    "accessTypes": {
-      "public": "Open",
-      "private": "Private",
-      "approval": "Approval required"
-    }
+    "saved": "Updated {{count}} items"
   }
 }

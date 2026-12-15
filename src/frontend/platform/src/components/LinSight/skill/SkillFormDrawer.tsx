@@ -1,4 +1,5 @@
 import { AssetContextFields, type AssetContextHandle } from "@/pages/CompanyBoards/AssetContextFields";
+import { AssetDepartmentSetting } from "@/pages/CompanyBoards/AssetDepartment";
 import { Button, Input, Textarea, notification } from '@bisheng/ui';
 // F035: create / edit a tenant custom skill (form path — SKILL.md only).
 // Rendered as a right-side drawer on the same rail as the detail sheet, so
@@ -220,6 +221,11 @@ export function SkillFormDrawer({ open, editing, onOpenChange, onSaved }: SkillF
                         {errors.content && <p className="text-xs text-red-500 mt-1">{errors.content}</p>}
                     </div>
                     <AssetContextFields ref={assetContext} assetKey={editing ? "skill:" + editing.id : undefined} />
+                    {open && editing && <AssetDepartmentSetting
+                        assetId={`skill:${editing.id}`}
+                        assetName={editing.display_name}
+                        enabled={!saving}
+                    />}
                 </div>
 
                 {/* footer — actions only */}

@@ -29,7 +29,7 @@
 #   SKIP_GIT_SYNC=1 bash scripts/ci/deploy-main.sh     # 用当前目录代码（本地调试）
 #
 # 环境变量：
-#   APP_DIR         部署目录（git clone 位置）   默认 /Data1/app/digitalemployeeplatform
+#   APP_DIR         部署目录（git clone 位置）   默认 /Data1/app/g-work
 #   DEPLOY_BRANCH   发布分支                     默认 main
 #   DEPLOY_REMOTE   远端名                       默认 origin
 #   DEPLOY_FETCH_URL 拉取代码的仓库地址（含凭据） 默认 CI 下取 CI_REPOSITORY_URL
@@ -39,7 +39,7 @@
 # =============================================================================
 set -Eeuo pipefail
 
-APP_DIR="${APP_DIR:-/Data1/app/digitalemployeeplatform}"
+APP_DIR="${APP_DIR:-/Data1/app/g-work}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
 DEPLOY_REMOTE="${DEPLOY_REMOTE:-origin}"
 SKIP_GIT_SYNC="${SKIP_GIT_SYNC:-0}"

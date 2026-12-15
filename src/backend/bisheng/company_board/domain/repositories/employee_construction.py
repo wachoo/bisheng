@@ -149,6 +149,16 @@ async def topic_plan(db, tenant, window):
     return [dict(row._mapping) for row in (await db.exec(query)).all()]
 
 
+async def query_employee_release_dates(tenant, window):
+    async with get_async_db_session() as db:
+        dialect = db.get_bind().dialect.name
+        if dialect not in {"sqlite", "mysql"}:
+            return None
+        tree = await board_departments(db, tenant)
+        facts = employee_additions(tenant, window, tree, dialect)
+        return (await db.exec(select(facts.c.asset_key, facts.c.effective_date))).all()
+
+
 async def query_employee_page(tenant, window, department, search, page, page_size, asset_type, topic):
     async with get_async_db_session() as db:
         dialect = db.get_bind().dialect.name

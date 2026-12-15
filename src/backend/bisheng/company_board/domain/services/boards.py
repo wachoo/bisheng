@@ -1,6 +1,5 @@
 from datetime import date, datetime, timedelta
 from typing import Literal
-from zoneinfo import ZoneInfo
 
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode.company_board import BoardLedgerInvalidError
@@ -11,7 +10,8 @@ from bisheng.company_board.domain.repositories.ledger import list_ledger, save_l
 from bisheng.company_board.domain.repositories.planning_departments import department_scope
 from bisheng.company_board.domain.schemas.drilldown_range import DrilldownWindow
 from bisheng.company_board.domain.schemas.ledger import BoardKind, LedgerInput
-from bisheng.company_board.domain.services.publication_report import publication_report
+from bisheng.company_board.domain.services.drilldown_range import BEIJING, annual_report_window
+from bisheng.company_board.domain.services.publication_report import employee_construction_months, publication_report
 from bisheng.core.context.tenant import get_current_tenant_id, strict_tenant_filter
 from bisheng.database.models.role_access import WebMenuResource
 from bisheng.user.domain.models.user import UserDao
@@ -68,13 +68,6 @@ def strategic_totals(rows: list[dict], year: int, cutoff: date, knowledge=(), *,
     active_topics = {r["id"] for r in rows if r["kind"] == "topic"}
     planned_scenes = {r["id"] for r in rows if r["kind"] == "scene" and r["parent_id"] in active_topics}
     return {
-        "employee_built": len(
-            {
-                r["asset_key"]
-                for r in reached
-                if r["kind"] == "release" and r["asset_key"].split(":", 1)[0] in {"assistant", "flow", "app"}
-            }
-        ),
         "scene_launched": len({r["id"] for r in reached if r["id"] in planned_scenes}),
         "knowledge_verified": sum(group["completed"] for group in knowledge),
         "employee_target": goals.get("employee"),
@@ -98,7 +91,7 @@ async def overview(
 
     access = await require_access(user, board)
     tenant_id = tenant_for(user)
-    now = datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
+    now = datetime.now(BEIJING).replace(tzinfo=None)
     if detail_window:
         start = detail_window.start.replace(tzinfo=None) if detail_window.start else None
         end = detail_window.end.replace(tzinfo=None)
@@ -111,6 +104,15 @@ async def overview(
     departments, assets, rows, years = await publication_report(
         tenant_id, year, cutoff, window=detail_window, with_plans=board == "lead" or access["manage"]
     )
+    employee_months = {}
+    employee_years = {}
+    if board == "lead":
+        employee_months = await employee_construction_months(
+            tenant_id, detail_window or annual_report_window(year, end.replace(tzinfo=BEIJING)), assets
+        )
+        for month_key, count in employee_months.items():
+            plan_year = int(month_key[:4])
+            employee_years[plan_year] = employee_years.get(plan_year, 0) + count
     # Asset details are shared by both boards, including monitor-only accounts.
     knowledge = []
     plans = []
@@ -128,12 +130,20 @@ async def overview(
                 groups = await knowledge_progress(tenant_id, plan_year, cutoff, assets)
             knowledge.extend(groups)
             plan_rows = [row for row in rows if row["year"] == plan_year]
-            plans.append({"year": plan_year, **strategic_totals(plan_rows, plan_year, cutoff, groups, start=from_day)})
+            plans.append(
+                {
+                    "year": plan_year,
+                    "employee_built": employee_years.get(plan_year, 0),
+                    **strategic_totals(plan_rows, plan_year, cutoff, groups, start=from_day),
+                }
+            )
     strategy = None
     if board == "lead":
         strategy = strategic_totals(rows, year, cutoff, knowledge)
+        strategy["employee_built"] = sum(employee_months.values())
+        strategy["employee_built_months"] = employee_months
         if detail_window:
-            for key in ("employee_built", "scene_launched", "employee_target", "scene_target"):
+            for key in ("scene_launched", "employee_target", "scene_target"):
                 values = [plan[key] for plan in plans if plan[key] is not None]
                 strategy[key] = sum(values) if values else None
             strategy["plans"] = plans

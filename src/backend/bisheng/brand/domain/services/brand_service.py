@@ -97,7 +97,7 @@ class BrandService:
     def __init__(self, repository: BrandConfigRepository | None = None) -> None:
         self.repository = repository or BrandConfigRepository()
 
-    async def get_config(self) -> BrandConfig:
+    async def _load_config(self) -> BrandConfig:
         raw_value = await self.repository.get_value(BRAND_CONFIG_KEY)
         config = _default_config()
         if raw_value:
@@ -106,8 +106,30 @@ class BrandService:
                 config = self._merge_with_defaults(saved)
             except (json.JSONDecodeError, ValueError) as exc:
                 logger.warning("Invalid brand_config in DB, using defaults: {}", exc)
+        return config
+
+    async def get_config(self) -> BrandConfig:
+        config = await self._load_config()
         await self._hydrate_asset_urls(config)
         return config
+
+    async def get_favicon(self) -> tuple[bytes | None, str]:
+        """Current uploaded favicon bytes; None when the built-in default is in use."""
+        config = await self._load_config()
+        asset = config.assets.favicon
+        if not asset.relative_path:
+            return None, ""
+        minio_client = await get_minio_storage()
+        bucket = bisheng_settings.object_storage.minio.public_bucket
+        try:
+            payload = await minio_client.get_object(bucket_name=bucket, object_name=asset.relative_path)
+        except Exception:
+            logger.exception("Failed to read brand favicon: {}", asset.relative_path)
+            return None, ""
+        if not payload:
+            return None, ""
+        media_type = mimetypes.guess_type(asset.file_name or asset.relative_path)[0] or "image/x-icon"
+        return payload, media_type
 
     async def save_config(self, config: BrandConfigUpdate) -> BrandConfig:
         normalized = self._merge_with_defaults(config)

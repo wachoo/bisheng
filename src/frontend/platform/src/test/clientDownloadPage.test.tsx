@@ -68,4 +68,19 @@ describe('ClientDownloadPage', () => {
 
         expect(await screen.findByText('dsh.clientDownloadPage.empty')).toBeInTheDocument()
     })
+
+    it('uses G-WORK Desktop title and the system brand favicon', async () => {
+        vi.mocked(getPublishedClientPackages).mockResolvedValue([])
+        const previousTitle = document.title
+
+        const { unmount } = render(<ClientDownloadPage />)
+
+        expect(document.title).toBe('G-WORK Desktop')
+        expect(document.querySelector("link[rel~='icon']")?.getAttribute('href')).toBe(
+            '/api/v1/brand/favicon',
+        )
+        await screen.findByText('dsh.clientDownloadPage.empty')
+        unmount()
+        expect(document.title).toBe(previousTitle)
+    })
 })

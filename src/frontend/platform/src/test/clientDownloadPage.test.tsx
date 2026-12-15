@@ -15,6 +15,7 @@ const windowsPackage: ClientPackagePublic = {
     version: '3.1.0',
     file_name: 'G-WORK-Desktop-3.1.0.exe',
     size: 120 * 1024 * 1024,
+    sha256: 'a'.repeat(64),
     published_at: '2026-12-10T02:00:00',
     download_url: '/api/v1/client-packages/win-1/download',
 }

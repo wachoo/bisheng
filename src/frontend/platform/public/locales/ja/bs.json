@@ -4413,7 +4413,7 @@
     "usageMemberDetails": "メンバー詳細",
     "messagesUnit": "件",
     "accessSettings": "接続設定",
-    "clientDownload": "クライアントのダウンロード",
+    "clientDownload": "アプリのダウンロード",
     "clientDownloadForm": {
       "arch": "プロセッサ",
       "platform": "プラットフォーム",
@@ -4425,6 +4425,7 @@
       "uploaded": "インストーラーをアップロードしました。公開後に反映されます。",
       "allowedHint": "{{types}} に対応、1 ファイルあたり最大 {{limit}}",
       "size": "サイズ",
+      "uploadedAt": "アップロード日時",
       "status": "状態",
       "published": "公開中",
       "unpublished": "未公開",

@@ -191,3 +191,27 @@
 
 - 后端：`BISHENG_GATEWAY_HMAC_SECRET=test-only .venv/bin/python -m pytest test/dsh/test_client_packages.py test/database/test_alembic_single_head.py -q` → 21 passed；Ruff 通过；`.venv/bin/python -m alembic heads` → 单 head `v310_f029_client_package_drop_version_unique`。
 - 前端：`pnpm exec vitest run src/test/clientDownloadAdmin.test.tsx src/test/clientDownloadPage.test.tsx src/test/clientPackageUploadPanel.test.tsx src/pages/DshPage/dshPageNavigation.test.tsx` → 4 files / 30 passed；`pnpm check-i18n`、`@bisheng/locales check` 通过。
+
+## 迭代任务（2026-12-15 第四批）
+
+- [x] **T021**: APP下载页增加客户端下载地址预览窗口
+  **文件**: `src/frontend/platform/src/pages/DshPage/client-download/ClientDownloadPreviewPanel.tsx`、`ClientDownloadAdmin.tsx`、`DshPage/index.tsx`、`public/locales/{zh-Hans,en-US,ja}/bs.json`、`test/clientDownloadAdmin.test.tsx`
+  **逻辑**: 参考外观设置 `BrandPreviewPanel` 的粘性 aside 与 mock 浏览器框架；从 DshPage 已有 `dsh/browser-config.download_url` 传入，展示配置的客户端下载地址并提供预览窗口内与页面顶部两处新窗口跳转链接；未配置时展示空状态；管理页主区域改为左侧内容 + 右侧预览的响应式两栏布局。
+  **覆盖 AC**: AC-20
+  **依赖**: 无
+
+## 验证记录（2026-12-15 第四批）
+
+- 前端：相关 4 个测试文件 32 passed；1615 个 strict 文件类型检查通过；改动文件 ESLint、`pnpm check-i18n` 与 arch-guard 通过。
+
+## 迭代任务（2026-12-15 第五批）
+
+- [x] **T022**: 公开下载页去 BISHENG 品牌并补充分享元信息
+  **文件**: `src/frontend/platform/vite.config.mts`、`src/frontend/platform/src/pages/ClientDownload/ClientDownloadPage.tsx`、`src/frontend/platform/public/assets/g-work-desktop.{svg,png}`、`src/frontend/platform/src/test/clientDownloadPage.test.tsx`
+  **逻辑**: 新增 Vite `client-download-page-html` 构建插件，产出独立 `build/zh/enterprise/index.html`：静态 `<title>G-WORK Desktop</title>`、中文描述与 OG/Twitter 元信息、G-WORK Desktop 图标，并移除 `brand-runtime.js` 防止租户品牌覆盖；页面组件运行时同步设置标题与 favicon 并在卸载时恢复；原平台其他页面不受影响。
+  **覆盖 AC**: AC-21
+  **依赖**: 无
+
+## 验证记录（2026-12-15 第五批）
+
+- 前端：`clientDownloadPage.test.tsx` 与 `clientDownloadAdmin.test.tsx` 9 passed；通过 `vite build --outDir /tmp/gwork-enterprise-build` 验证生成 `zh/enterprise/index.html`（无 BISHENG 标题、无 brand-runtime、含新标题/描述/OG 元信息与 G-WORK 图标）。

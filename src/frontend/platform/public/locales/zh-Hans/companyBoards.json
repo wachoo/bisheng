@@ -1,6 +1,12 @@
 {
   "assetDepartments": {
     "field": "所属部门",
+    "skillDirectory": "Skill 目录",
+    "personalSkill": "个人 Skill",
+    "skillName": "名称",
+    "personalUsageRule": "工作台实际读取技能说明时，同一轮对话中的同一项技能只计一次。看板不展示个人技能内容。",
+    "noSkillRecords": "所选范围内没有使用记录。仅在工作台勾选技能不会计入使用次数。",
+    "dailyUsage": "查看每日用量",
     "skillContent": "Skill 内容",
     "skillDescription": "说明",
     "unassigned": "部门待归属",

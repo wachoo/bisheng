@@ -1,6 +1,12 @@
 {
   "assetDepartments": {
     "field": "Owning department",
+    "skillDirectory": "Skill directory",
+    "personalSkill": "Personal Skill",
+    "skillName": "Name",
+    "personalUsageRule": "A skill counts once per turn when the workspace reads its instructions. Personal skill content stays private.",
+    "noSkillRecords": "No usage recorded in this period. Selecting a skill alone does not count.",
+    "dailyUsage": "View daily usage",
     "skillContent": "Skill details",
     "skillDescription": "Description",
     "unassigned": "Unassigned department",

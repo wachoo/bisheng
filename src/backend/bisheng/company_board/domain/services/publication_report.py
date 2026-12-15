@@ -79,8 +79,12 @@ async def publication_report(
     rows = [row for row in rows if row["kind"] != "release"]
     names = {asset["id"]: asset["name"] for asset in catalog}
     names.update(await app_release_names(tenant, releases.keys() - registrations.keys() - names.keys()))
+    personal_names = {a["id"]: a["name"] for a in catalog if a.get("personal_skill")}
     for key, (department, day) in releases.items():
         row = registrations.get(key)
+        # Keep the stored release anonymous. Only the current board knows the active Skill's name.
+        if row and key in personal_names:
+            row = {**row, "name": personal_names[key]}
         if row is None:
             row = {
                 "id": str(uuid5(NAMESPACE_URL, f"bisheng:board:{tenant}:observed:{key}")),

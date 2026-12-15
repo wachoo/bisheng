@@ -11,6 +11,8 @@ export interface ClientPackagePublic {
     version: string;
     file_name: string;
     size: number;
+    /** Lowercase SHA-256 of the installer; null for legacy rows uploaded before hashing existed. */
+    sha256: string | null;
     published_at: string | null;
     download_url: string | null;
 }

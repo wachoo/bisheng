@@ -31,6 +31,9 @@ class DshClientPackage(SQLModelSerializable, table=True):
     file_name: str = Field(max_length=255)
     object_key: str = Field(max_length=512)
     size: int
+    # Lowercase SHA-256 of the stored installer bytes; null only for rows uploaded
+    # before hashing was introduced.
+    sha256: str | None = Field(default=None, max_length=64)
     published: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
     created_at: datetime = Field(default_factory=now)
     published_at: datetime | None = Field(default=None)

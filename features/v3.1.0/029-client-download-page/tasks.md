@@ -126,7 +126,7 @@
 
 - [x] **T013**: 后端保存并返回安装包 SHA-256
   **文件**: `src/backend/bisheng/dsh/domain/models/client_package.py`、`src/backend/bisheng/dsh/domain/services/client_package.py`、`src/backend/bisheng/dsh/api/endpoints/client_packages.py`、`src/backend/bisheng/core/database/alembic/versions/v3_1_0_f029_client_package_sha256.py`、`src/backend/test/dsh/test_client_packages.py`
-  **逻辑**: 模型新增可空 `sha256` 列（历史记录兼容）；上传时按 1 MiB 分块计算 SHA-256 并在 finally 中 `seek(0)` 回绕文件流；公开/管理视图返回 `sha256`，下载响应在摘要存在时带 `X-Checksum-Sha256`；Alembic 修订基于当前 head `f122_merge_deliveries_heads`。
+  **逻辑**: 模型新增可空 `sha256` 列（历史记录兼容）；上传时按 1 MiB 分块计算 SHA-256 并在 finally 中 `seek(0)` 回绕文件流；公开/管理视图返回 `sha256`，下载响应在摘要存在时带 `X-Checksum-Sha256`；Alembic 修订基于 3.1.0 发布线当前 head `v310_merge_uat310_heads`。
   **覆盖 AC**: AC-02, AC-15
   **依赖**: 无
 

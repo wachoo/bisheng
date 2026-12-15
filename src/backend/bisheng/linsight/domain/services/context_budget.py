@@ -109,14 +109,6 @@ def _reported_total(message: BaseMessage) -> int | None:
     return total if isinstance(total, int) and total > 0 else None
 
 
-def _without_usage(messages: list) -> list:
-    """Recount this request without changing the checkpoint or billing receipts."""
-    return [
-        m.model_copy(update={"usage_metadata": None}) if isinstance(m, AIMessage) and m.usage_metadata else m
-        for m in messages
-    ]
-
-
 def count_context_tokens(messages: Sequence[BaseMessage], tools: Sequence[Any] | None = None) -> int:
     """Tokens the next request will carry.
 
@@ -229,29 +221,6 @@ class BishengSummarizationMiddleware(SummarizationMiddleware):
             text = get_buffer_string(rest)
             tail = [HumanMessage(content=_clip_suffix_to_tokens(text, remaining))]
         return [*head, *tail]
-
-    def _get_effective_messages(self, request) -> list:
-        messages = super()._get_effective_messages(request)
-        if self._usable_input is None:
-            return messages
-        # Deep Agents 0.6 stores no summary creation index. After replay, an
-        # earlier receipt may include the old prefix if the latest reply has none.
-        summarized = bool(messages) and self._is_summary_message(messages[0])
-        for message in reversed(messages):
-            if not isinstance(message, AIMessage):
-                continue
-            total = _reported_total(message)
-            if total is not None:
-                # LangChain independently checks the last receipt before summarizing.
-                return _without_usage(messages) if total > self._usable_input else messages
-            if summarized:
-                return _without_usage(messages)
-        return messages
-
-    def _partition_messages(self, conversation_messages: list, cutoff_index: int) -> tuple[list, list]:
-        history, kept = super()._partition_messages(conversation_messages, cutoff_index)
-        # Retained receipts still include the prefix replaced by the new summary.
-        return history, _without_usage(kept) if self._usable_input is not None else kept
 
     def _count_tokens(self, messages, system_message, tools) -> int:
         if self._usable_input is None:

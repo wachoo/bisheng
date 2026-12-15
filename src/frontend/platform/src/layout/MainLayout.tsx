@@ -1,4 +1,5 @@
 import { HeaderTenantScope } from "@/components/HeaderTenantScope";
+import { ClientPackageUploadPanel } from "@/components/ClientPackageUploadPanel";
 // @ts-strict-ignore
 import { resolveUserAvatarUrl } from '@bisheng/identity';
 import { notification, Button, Dropdown, DropdownChevron, DropdownItem, DropdownSeparator, Select, UserAvatar } from '@bisheng/ui';
@@ -439,6 +440,8 @@ export default function MainLayout() {
                     </div>
                 </div>
             </div>
+
+            <ClientPackageUploadPanel />
 
             {/* // mobile */}
             <div className="fixed w-full h-full top-0 left-0 bg-[rgba(0,0,0,0.4)] sm:hidden text-sm z-50">

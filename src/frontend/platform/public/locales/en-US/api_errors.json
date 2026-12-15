@@ -743,6 +743,7 @@
   "26177": "The installer is not valid. Check the platform, version, file type and size.",
   "26178": "This version already exists for the platform. Change the version or delete the old record first.",
   "26179": "The installer does not exist or has not been published.",
+  "26180": "This installer file already exists. Do not upload it again.",
   "26201": "Offline plugin bundle validation failed",
   "26202": "Plugin state changed; refresh and retry",
   "26203": "Plugin or published version not found",

@@ -20,6 +20,7 @@ class DshClientPackage(SQLModelSerializable, table=True):
     __tablename__ = "dsh_client_package"
     __table_args__ = (
         UniqueConstraint("platform", "arch", "version", name="uq_dsh_client_package_platform_arch_version"),
+        UniqueConstraint("sha256", name="uq_dsh_client_package_sha256"),
     )
 
     id: str = Field(default_factory=lambda: uuid4().hex, primary_key=True, max_length=32)

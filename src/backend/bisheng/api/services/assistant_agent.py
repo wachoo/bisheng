@@ -315,9 +315,9 @@ class AssistantAgent(AssistantUtils):
         self._source_digest = snapshot.configuration_digest
 
     @staticmethod
-    async def configured_model(model_name, runtime_driver="legacy"):
-        # Get a list of configured helper models
-        assistant_llm = await LLMService.get_assistant_llm()
+    async def configured_model(model_name, runtime_driver="legacy", *, login_user=None, session=None):
+        """Admit the same model for attachment preparation and chat execution."""
+        assistant_llm, _, _ = await LLMService.aget_assistant_llm_with_meta(login_user=login_user, session=session)
         if not assistant_llm.llm_list:
             raise AssistantModelEmptyError()
         default_llm = None
@@ -325,40 +325,30 @@ class AssistantAgent(AssistantUtils):
             if str(one.model_id) == model_name:
                 default_llm = one
                 break
-            elif not default_llm and one.default:
-                default_llm = one
-        if not default_llm:
-            raise AssistantModelNotConfigError()
-
-        if runtime_driver == "workstation":
-            # Attachment admission and message history use the actual native
-            # message format, even when this model's legacy executor is ReAct.
-            return default_llm.model_copy(update={"agent_executor_type": "function call"})
-        return default_llm
-
-    async def init_llm(self):
-        # Get a list of configured helper models
-        assistant_llm, _, _ = await LLMService.aget_assistant_llm_with_meta(
-            login_user=self.login_user, session=self.reference_session
-        )
-        if not assistant_llm.llm_list:
-            raise AssistantModelEmptyError()
-        default_llm = None
-        for one in assistant_llm.llm_list:
-            if str(one.model_id) == self.assistant.model_name:
-                default_llm = one
-                break
-            elif not self.assistant.model_name and not default_llm and one.default:
+            elif not model_name and not default_llm and one.default:
                 default_llm = one
         if not default_llm:
             raise AssistantModelNotConfigError()
 
         admitted = await LLMService.get_assistant_llm(
-            login_user=self.login_user,
-            session=self.reference_session,
+            login_user=login_user,
+            session=session,
             slots=(f"llm_list.{default_llm.model_id}.model_id",),
         )
         default_llm = admitted.llm_list[0]
+        if runtime_driver == "workstation":
+            # Native messages are used even when this model's legacy executor is ReAct.
+            return default_llm.model_copy(update={"agent_executor_type": "function call"})
+        return default_llm
+
+    async def init_llm(self):
+        default_llm = await self.configured_model(
+            self.assistant.model_name,
+            getattr(self.assistant, "runtime_driver", "legacy"),
+            login_user=self.login_user,
+            session=self.reference_session,
+        )
+        self.model_id = default_llm.model_id
         self.llm_agent_executor = default_llm.agent_executor_type
         self.knowledge_retriever = {
             "max_content": default_llm.knowledge_max_content,

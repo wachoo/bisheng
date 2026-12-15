@@ -2300,13 +2300,7 @@
     "no-case-declarations": {
       "count": 3
     },
-    "no-console": {
-      "count": 1
-    },
     "no-restricted-imports": {
-      "count": 1
-    },
-    "no-restricted-syntax": {
       "count": 1
     },
     "react-hooks/exhaustive-deps": {

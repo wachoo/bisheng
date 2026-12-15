@@ -5,7 +5,6 @@ import { Button, Input, Textarea } from '@bisheng/ui';
 import AssistantSetting from "@/components/Pro/security/AssistantSetting";
 import { TitleIconBg } from "@/components/bs-comp/cardComponent";
 import KnowledgeSelect from "@/components/bs-comp/selectComponent/knowledge";
-import WorkstationKnowledgeSelect from "./WorkstationKnowledgeSelect";
 import ToolsSheet from "@/components/bs-comp/sheets/ToolsSheet";
 import { Outlined } from "bisheng-icons";
 
@@ -38,7 +37,6 @@ export default function Setting() {
   const savedKnowledge = new Map(assistantState.knowledge_list.map(item => [String(item.id), item]));
 
   const workstation = assistantState.runtime_driver === 'workstation';
-  const KnowledgeSelector = workstation ? WorkstationKnowledgeSelect : KnowledgeSelect;
   const skillIds = assistantState.skill_ids ?? [];
   // Keep the picker available while a historical binding is being replaced.
   const [hadSkillBindings] = useState(() => skillIds.length > 0);
@@ -159,15 +157,14 @@ export default function Setting() {
           <AccordionContent className="py-2">
             <div className="mb-4 px-6">
               <div className="flex gap-4">
-                <KnowledgeSelector
-                  type="file"
+                <KnowledgeSelect
+                  type={workstation ? "all" : "space"}
                   multiple
-                  enableSpace
                   value={assistantState.knowledge_list.map(el => ({
                     label: el.name || `${t('references.saved')}: ${el.id}`,
                     value: el.id,
                     // Existing type metadata is preserved; unknown hidden metadata stays unknown.
-                    type: el.type === 3 ? 'space' : workstation && el.type === 1 ? 'qa' : el.type === 0 ? 'file' : undefined
+                    type: el.type === 3 ? 'space' : el.type === 1 ? 'qa' : el.type === 0 ? 'file' : undefined
                   }))}
                   errorKeys={(assistantState.reference_states ?? []).filter(row => !row.is_valid && row.target_type === 'knowledge_space').map(row => row.target_id)}
                   onChange={(vals) =>
@@ -175,7 +172,7 @@ export default function Setting() {
                       knowledge_list: vals.map(el => savedKnowledge.get(String(el.value)) ?? ({
                         name: el.label,
                         id: el.value,
-                        type: el.type === 'space' ? 3 : workstation && el.type === 'qa' ? 1 : 0
+                        type: el.type === 'qa' ? 1 : 3
                       }))
                     })
                   }
@@ -193,7 +190,7 @@ export default function Setting() {
                       </Button>
                     </div>
                   )}
-                </KnowledgeSelector>
+                </KnowledgeSelect>
                 <ReferenceStateHint states={assistantState.reference_states?.filter(row => row.target_type === 'knowledge_space' && assistantState.knowledge_list.some(item => String(item.id) === row.target_id))} />
               </div>
               {/* F041: 用户知识库权限校验 toggle — default OFF, gates knowledge-space

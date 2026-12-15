@@ -141,11 +141,6 @@ export function UserProvider({ children }: { children: ReactNode }) {
             url.search = params.toString();
             history.replaceState(history.state, '', url);
         }
-        // A failed account switch must show the error even with an older session cookie.
-        if (location.pathname === `${__APP_ENV__.BASE_URL}/` && getBiamLoginError(search)) {
-            setUser(null);
-            return;
-        }
         const error = params.get('error');
         if (error) {
             window.url_error = error;
@@ -332,7 +327,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
                 setStartupReady(true);
             })
         };
-        void loadIdentity();
+        // Show the refusal without restoring an older account. Keep listening for the next login.
+        if (location.pathname === `${__APP_ENV__.BASE_URL}/` && getBiamLoginError(search)) {
+            setUser(null);
+            useAuthSessionStore.setState({ phase: 'ready', session: null });
+            setStartupReady(true);
+        } else {
+            void loadIdentity();
+        }
         const unsubscribe = platformAuth.subscribe(event => {
             if (!event || event.type === 'refresh') return;
             ++identityEpoch;

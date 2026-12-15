@@ -475,5 +475,6 @@
   "total_file_count": "総ファイル数",
   "total_qa_count": "総Q&Aペア数",
   "total_qa_knowledge_base_count": "総Q&Aナレッジベース数",
-  "total_user_count": "総ユーザー数"
+  "total_user_count": "総ユーザー数",
+  "stat_date": "統計日"
 }

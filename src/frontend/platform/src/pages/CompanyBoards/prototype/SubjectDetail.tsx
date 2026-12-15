@@ -1,4 +1,4 @@
-import { rangeDays } from "../drilldownRange";
+import { rangeDays, skillPeriod } from "../drilldownRange";
 import { BoardLayerContext, useLayerPage } from "../BoardLayerContext";
 import { Fragment, useContext, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -148,8 +148,9 @@ function Asset(
   const { data, id, params, open } = props,
     asset = data.assets.find((a) => a.id === id);
   const { t } = useTranslation("activityCharts");
-  const { t: tMonitor } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
+  const { t: tBoard } = useTranslation("companyBoards");
   const { active } = useContext(BoardLayerContext);
+  const { t: tMonitor } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
   const [status, setStatus] = useState(""),
     [search, setSearch] = useState(""),
     [page, setPage] = useLayerPage();
@@ -188,25 +189,52 @@ function Asset(
       ),
     enabled: !!asset && active && isExecutionApplicable(asset),
   });
-  const trends = useDetailTrends(props.board);
+  const trends = useDetailTrends(props.board, !!asset && isExecutionApplicable(asset));
   if (!asset) return <p className="al-empty">当前资产目录中未找到此资产。</p>;
+  const owner = asset.department_id;
+  const reportingOwner = data.departments.find(department => department.id === owner);
+  const ownerName = asset.department_name ?? reportingOwner?.name ?? tBoard("assetDepartments.unassigned");
+  const ownerField = reportingOwner && ownerName === reportingOwner.name
+    ? <Link to={"department:" + owner + "?view=published"} open={open} title={ownerName} />
+    : ownerName;
+  const ownerLabel = tBoard("assetDepartments.field");
+  const skill = asset.kind === "skill";
+  const profile = props.registers
+    .filter((r) => r.kind === "asset-profile" && r.parent_id === id)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  const description = profile?.fields.description || asset.description || "—";
+  const personal = skill && asset.personal_skill;
+  const skillContent = personal ? <Card title={tBoard("assetDepartments.personalSkill")}>
+    <Definitions rows={[[tBoard("assetDepartments.skillName"), asset.name], [ownerLabel, ownerField]]} />
+    <p className="va-note mt-3">{tBoard("assetDepartments.personalUsageRule")}</p>
+  </Card> : skill && <Card title={tBoard("assetDepartments.skillContent")}>
+    <Definitions rows={[
+      [ownerLabel, ownerField],
+      [tBoard("assetDepartments.skillDescription"), asset.description || "—"],
+    ]} />
+  </Card>;
   if (!isExecutionApplicable(asset)) {
-    return <Panel title={asset.name}><p className="al-empty">{tMonitor("externalObservation")}</p></Panel>;
+    return <Panel title={asset.name}>
+      <Definitions rows={[[ownerLabel, ownerField]]} />
+      <p className="al-empty">{tMonitor("externalObservation")}</p>
+    </Panel>;
   }
   const period = trends.data?.total;
   const m = aggregation(period, id, dep || "all"),
     snap = query.data;
   if (query.isError)
     return (
-      <p className="al-empty">
-        <button className="al-link" onClick={() => void query.refetch()}>
-          运行明细读取失败 · 重试
-        </button>
-      </p>
+      <>
+        {skill ? skillContent : <Definitions rows={[[ownerLabel, ownerField]]} />}
+        <p className="al-empty">
+          <button className="al-link" onClick={() => void query.refetch()}>
+            运行明细读取失败 · 重试
+          </button>
+        </p>
+      </>
     );
   const dates = snap?.series ?? [],
     known = !!snap?.known,
-    skill = asset.kind === "skill",
     worker = asset.kind === "employee",
     kb = asset.kind === "knowledge";
   const success = dates.reduce(
@@ -230,22 +258,14 @@ function Asset(
           : "正常";
   const range = dep ? depName(dep) : t("全部使用部门");
   const days = rangeDays(props.range, data.cutoff, dates[0]?.date);
-  const profile = props.registers
-    .filter((r) => r.kind === "asset-profile" && r.parent_id === id)
-    .sort((a, b) => b.date.localeCompare(a.date))[0];
-  const owner = asset.department_id;
   const controls = (
     <div className="al-toolbar">
-      <span className="al-caption">
-        {kindNames[asset.kind]} · {range}
-      </span>
-      {owner != null && (
-        <Link
-          to={"department:" + owner + "?view=published"}
-          open={open}
-          title={depName(owner)}
-        />
+      {!skill && (
+        <span className="al-caption">
+          {kindNames[asset.kind]} · {range}
+        </span>
       )}
+      {!skill && <span className="inline-flex flex-wrap items-center gap-2">{ownerLabel} {ownerField}</span>}
       {dep && (
         <Link
           to={"department:" + dep + "?view=usage"}
@@ -451,6 +471,12 @@ function Asset(
         {attachments}
       </>
     );
+  const noReceipts = personal && snap && !known;
+  const bucket = personal && dates.length ? skillPeriod(props.range, dates[0].date, data.cutoff) : "day";
+  const periods = bucket === "day" ? dates : dates.map(d => ({
+    ...d, date: d.date.slice(0, bucket === "year" ? 4 : 7),
+  }));
+  const recorded = personal ? periods.filter(d => d.entered != null) : periods;
   const verb = skill ? "使用" : kb ? "检索" : "调用";
   const kpi = (name: string, value: string, unit = "") => (
     <div className="va-kpi">
@@ -475,8 +501,7 @@ function Asset(
     <>
       {controls}
       <section className="va" data-va-single>
-        {skill && <p className="al-caption">{t("skillUsageScope")}</p>}
-        <div className="va-kpis">
+        <div className="va-kpis" data-skill={skill || undefined}>
           {kpi(
             skill ? "使用次数" : "有效" + verb,
             fmt(known ? success : null),
@@ -496,7 +521,9 @@ function Asset(
         </div>
         <div className={skill ? "" : "va-columns"}>
           <Card title={verb + "趋势"} hint={range}>
-            <Trend series={dates} known={known} skill={skill} />
+            {noReceipts
+              ? <p className="al-empty">{tBoard("assetDepartments.noSkillRecords")}</p>
+              : <Trend series={periods} known={known} skill={skill} />}
           </Card>
           {!skill && (
             <Card title={kb ? "知识库运行" : "工具运行"}>
@@ -514,20 +541,12 @@ function Asset(
             </Card>
           )}
         </div>
-        {(kb || skill || profile || asset.description) && (
-          <Card title={skill ? "Skill 内容" : "业务说明"}>
+        {skill ? skillContent : (kb || profile || asset.description) && (
+          <Card title="业务说明">
             <Definitions
               rows={[
                 kb ? ["业务分类", asset.knowledge_category_name || "未归类"] : ["业务方向", profile?.fields.direction || "尚未登记"],
-                ["说明", profile?.fields.description || asset.description || "—"],
-                ...(skill
-                  ? [
-                      ["规则", profile?.fields.rules || "尚未登记"] as [
-                        string,
-                        string,
-                      ],
-                    ]
-                  : []),
+                ["说明", description],
               ]}
             />
           </Card>
@@ -536,7 +555,15 @@ function Asset(
           <Card title="使用明细" hint={range}>
             <Table
               heads={["日期", "使用次数"]}
-              rows={known ? dates.map((d) => [d.date, fmt(d.entered)]) : []}
+              rows={known ? recorded.map((d) => [
+                bucket === "month" && !props.range.startsWith("dates:") ? (
+                  <button className="al-link" type="button"
+                    onClick={() => open(props.target, asset.name, { kind: "month", month: d.date })}>
+                    {d.date} · {tBoard("assetDepartments.dailyUsage")}
+                  </button>
+                ) : d.date,
+                fmt(d.entered),
+              ]) : []}
             />
           </Card>
         )}

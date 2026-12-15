@@ -14,11 +14,15 @@ interface ClientMessageFooterProps {
     message: ChatMessage;
     contentRef: RefObject<HTMLDivElement>;
     readOnly: boolean;
+    /** Guest/public links have no natural-person owner for /liked; hide thumbs only. */
+    hideFeedback?: boolean;
     onOpenCitationPanel?: (payload: CitationReferencesDesktopPayload) => void;
     activeCitationMessageId?: string | null;
+    alignActionsRight?: boolean;
 }
+
 /** Resource and business operations remain in the client boundary. */
-export function ClientMessageFooter({ message, contentRef, readOnly, onOpenCitationPanel, activeCitationMessageId }: ClientMessageFooterProps) {
+export function ClientMessageFooter({ message, contentRef, readOnly, hideFeedback = false, onOpenCitationPanel, activeCitationMessageId }: ClientMessageFooterProps) {
     const localize = useLocalize();
     const raw = message.raw as unknown as ChatMessageType;
     const { conversationId = '' } = useParams();
@@ -29,7 +33,7 @@ export function ClientMessageFooter({ message, contentRef, readOnly, onOpenCitat
     if (message.category === 'guide_word') return readOnly ? null : <TextToSpeechButton messageId={message.key} text={message.text} />;
     return <div className="bisheng-message-actions">
         {!readOnly && id && message.kind === 'answer'
-            ? <MessageButtons id={raw.id ?? id} data={raw.liked} text={referenceText} onCopy={() => copyText(contentRef.current ?? referenceText)}>
+            ? <MessageButtons id={raw.id ?? id} data={raw.liked} text={referenceText} hideFeedback={hideFeedback} onCopy={() => copyText(contentRef.current ?? referenceText)}>
                 {conversationId && <ExportSelectionButton chatId={conversationId} messageId={id} />}
             </MessageButtons>
             : <CopyMessageAction label={localize('com_ui_copy')} copiedLabel={localize('com_ui_copied')} onCopy={() => copyText(contentRef.current ?? referenceText)} />}

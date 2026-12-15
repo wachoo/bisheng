@@ -60,14 +60,15 @@ def test_dockerfile_is_single_multiarch_image_without_platform_payload():
 
 def test_compose_named_runners_and_hardening():
     data = yaml.safe_load(_COMPOSE.read_text(encoding="utf-8"))
-    assert data["networks"]["sandbox_net"]["internal"] is False
+    assert data["networks"]["sandbox_net"] == {"name": "bisheng-runner", "external": True}
     worker = data["services"]["backend_worker"]
     assert "sandbox_net" in worker["networks"]
     assert "default" in worker["networks"]
     assert worker["volumes"][0].endswith(":ro")
     assert worker["volumes"][1].endswith(":ro")
     assert "config.yaml" in worker["volumes"][0]
-    assert "entrypoint.sh" in worker["volumes"][1]
+    assert any("entrypoint.sh" in volume and volume.endswith(":ro") for volume in worker["volumes"])
+    assert any("/run/secrets/bisheng-fernet-keys.json:ro" in volume for volume in worker["volumes"])
     backend = data["services"]["backend"]
     assert backend["volumes"][0].endswith(":ro")
     assert backend["volumes"][1].endswith(":ro")
@@ -82,7 +83,8 @@ def test_compose_named_runners_and_hardening():
 
     for name in ("code-runner-1", "code-runner-2"):
         svc = data["services"][name]
-        assert svc["networks"] == ["sandbox_net"]
+        assert set(svc["networks"]) == {"sandbox_net"}
+        assert svc["networks"]["sandbox_net"]["ipv4_address"] in {"172.30.166.11", "172.30.166.12"}
         assert "ports" not in svc
         assert "deploy" not in svc
         assert svc["user"] == "0"
@@ -164,10 +166,17 @@ def test_compose_sessions_root_is_disk_backed_per_replica():
         # Orphan session dirs from a previous run are cleared, then the runner execs.
         cmd = svc["command"]
         assert cmd[:2] == ["sh", "-c"]
+        assert cmd[2].startswith("chown 0:0 /sessions && chmod 0711 /sessions || exit 1\n")
         assert f"find {root} -mindepth 1 -delete" in cmd[2]
         assert cmd[2].rstrip().endswith("exec python serve.py")
     # Each replica wipes its own directory at start; sharing one would wipe the other's sessions.
     assert len(host_dirs) == 2
+
+
+def test_milvus_stops_before_dependencies_with_grace_period():
+    services = yaml.safe_load(_COMPOSE.read_text(encoding="utf-8"))["services"]
+    assert services["milvus"]["stop_grace_period"] == "35m"
+    assert {"etcd", "minio"} <= set(services["milvus"]["depends_on"])
 
 
 def test_env_example_documents_sandbox_cpus():

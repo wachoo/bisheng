@@ -26,18 +26,36 @@ async function verifyCloud(page) {
   assert.equal(response.status(), 200, "employee-usage");
   const cumulative = await response.json();
   assert.equal(cumulative.status_code, 200, "employee-usage");
-  const counts = new Map(cumulative.data.map(row => [row.asset_id, row.successful]));
+  const usage = new Map(cumulative.data.map(row => [row.asset_id, row]));
   await page.goto(base + "/leadboard?view=impact&period=" + period);
   const buttons = page.locator("[data-bubble-topic]");
   const dots = page.locator(".al-bubble");
   await dots.first().waitFor();
   const measure = () => dots.evaluateAll(nodes => nodes.map(node => ({
     id: node.dataset.app, uses: Number(node.dataset.uses), width: node.getBoundingClientRect().width,
+    color: node.style.getPropertyValue("--bubble-color").trim(),
   })));
+  function verifyBubbles(current) {
+    // Each topic is independently packed within the panel, with a 24px minimum hit target.
+    const peak = Math.max(...current.map(d => usage.get(d.id).successful));
+    const diameter = Math.max(...current.map(d => d.width));
+    assert.ok(diameter >= 40 && diameter <= 169, "desktop peak diameter");
+    for (const dot of current) {
+      const { successful, eligible_replies, rated_negative } = usage.get(dot.id);
+      assert.equal(dot.uses, successful);
+      const expected = Math.max(24, diameter * Math.sqrt(successful / peak));
+      assert.ok(Math.abs(dot.width - expected) < 1, "bubble diameter for " + dot.id);
+      const color = !eligible_replies ? "muted" : !rated_negative ? "teal"
+        : rated_negative * 5 <= eligible_replies ? "blue" : "amber";
+      assert.equal(dot.color, "var(--al-" + color + ")", "approval color for " + dot.id);
+    }
+    return { peak, diameter };
+  }
   const all = await measure();
-  const expectedIds = overview.assets.filter(a => a.kind === "employee" && counts.get(a.id) > 0).map(a => a.id);
+  const expectedIds = overview.assets.filter(a => a.kind === "employee"
+    && a.execution_observation !== "external" && usage.get(a.id)?.successful > 0).map(a => a.id);
   assert.deepEqual(all.map(d => d.id).sort(), expectedIds.sort());
-  const peaks = new Set(), reference = Math.max(...all.map(d => d.width));
+  const peaks = new Set(), overall = verifyBubbles(all);
   const topics = overview.ledger.filter(r => r.kind === "topic");
   assert.deepEqual(await buttons.evaluateAll(nodes => nodes.map(b => b.dataset.bubbleTopic).sort()),
     ["all", ...topics.map(t => t.id)].sort());
@@ -50,16 +68,10 @@ async function verifyCloud(page) {
     const current = await measure();
     assert.deepEqual(current.map(d => d.id).sort(), expectedIds.filter(id => members.has(id)).sort());
     if (!current.length) continue;
-    const peak = Math.max(...current.map(d => counts.get(d.id)));
-    peaks.add(peak);
-    for (const dot of current) {
-      assert.equal(dot.uses, counts.get(dot.id));
-      const expected = Math.max(10, reference * Math.sqrt(dot.uses / peak));
-      assert.ok(Math.abs(dot.width - expected) < 1, "bubble diameter for " + dot.id);
-    }
+    peaks.add(verifyBubbles(current).peak);
   }
   assert.ok(peaks.size >= 2, "Use a sample with different maxima in two topics");
-  console.log("B013", JSON.stringify({uses: all.map(r => r.uses), peaks: [...peaks], diameter: reference}));
+  console.log("B013", JSON.stringify({uses: all.map(r => r.uses), peaks: [...peaks], diameter: overall.diameter}));
 }
 
 async function verifyMonitoring(page) {

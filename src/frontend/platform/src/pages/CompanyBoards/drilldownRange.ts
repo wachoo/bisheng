@@ -83,6 +83,16 @@ export function toProductionDates(range: DrilldownRange, today = beijingDate()):
 }
 
 
+// Match the calendar buckets returned by the board's asset-activity query.
+export function skillPeriod(value: string, first: string, cutoff: string) {
+  if (value === "year") return "month";
+  if (value.startsWith("month:")) return "day";
+  const monthIndex = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+  const months = monthIndex(cutoff) - monthIndex(first) + 1;
+  if (value.startsWith("dates:") && months === 1) return "day";
+  return months > 24 ? "year" : "month";
+}
+
 export function rangeDays(value: string, cutoff: string, firstBucket?: string) {
   const range = parseDrilldownRange(value, cutoff);
   const start = toProductionDates(range, cutoff).start_date ?? firstBucket;

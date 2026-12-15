@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
 import { Alert, Button, Pagination, Switch, Tag, toast, Tooltip } from '@bisheng/ui';
 import { Outlined } from 'bisheng-icons';
 
@@ -306,7 +307,7 @@ export default function OrgSync() {
             {loading && gatewayLogs.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="text-center text-muted-foreground">
-                  {t("loading")}
+                  <LoadingState label={t("loading")} />
                 </TableCell>
               </TableRow>
             ) : gatewayLogs.length === 0 ? (

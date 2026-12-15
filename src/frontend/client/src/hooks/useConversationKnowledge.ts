@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { SetStateAction } from 'react';
+import { normalizeConversationKnowledge } from '~/components/Chat/Input/composerKnowledge';
 import type { SelectedOrgKb } from '~/store/modeltype';
 
 const EMPTY: SelectedOrgKb[] = [];
@@ -9,8 +10,7 @@ const selectionKey = (userId: string, conversationId: string) =>
 function readSelection(key: string): SelectedOrgKb[] | undefined {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
-    if (Array.isArray(raw) && raw.every((item) => item && typeof item.id === 'string'
-      && typeof item.name === 'string' && ['org', 'space'].includes(item.type))) return raw;
+    if (Array.isArray(raw)) return normalizeConversationKnowledge(raw);
   } catch { /* An unavailable record resolves to the conversation's initial scope. */ }
 }
 
@@ -24,7 +24,6 @@ export function useConversationKnowledge(
   userId: string | undefined,
   conversationId: string,
   defaults: SelectedOrgKb[] = EMPTY,
-  orgEnabled = true,
   draftScope = 'chat',
 ) {
   const recordsRef = useRef(new Map<string, SelectedOrgKb[]>());
@@ -32,16 +31,15 @@ export function useConversationKnowledge(
   const scopedId = conversationId === 'new' ? `new:${draftScope}` : conversationId;
   const key = selectionKey(userId ?? '', scopedId);
   const initial = conversationId === 'new' ? defaults : EMPTY;
-  const selected = useMemo(() => {
-    if (!userId) return EMPTY;
-    const saved = records.get(key) ?? readSelection(key) ?? initial;
-    return orgEnabled ? saved : saved.filter((item) => item.type === 'space');
-  }, [userId, key, initial, records, orgEnabled]);
+  const selected = useMemo(
+    () => userId ? records.get(key) ?? readSelection(key) ?? initial : EMPTY,
+    [userId, key, initial, records],
+  );
 
   const setSelected = useCallback((update: SetStateAction<SelectedOrgKb[]>) => {
     if (!userId) return;
     const current = recordsRef.current.get(key) ?? readSelection(key) ?? initial;
-    const next = typeof update === 'function' ? update(current) : update;
+    const next = normalizeConversationKnowledge(typeof update === 'function' ? update(current) : update);
     if (JSON.stringify(next) === JSON.stringify(current) && recordsRef.current.has(key)) return;
     recordsRef.current.set(key, next);
     writeSelection(key, next);

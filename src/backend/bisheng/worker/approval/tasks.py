@@ -83,38 +83,10 @@ async def _retry_approval_outbox_async(outbox_id: int) -> bool:
 
 async def _record_outbox_task_failure(outbox, error_summary: str) -> None:
     """Mark outbox as failed and create an exception record so the admin UI can show it."""
-    from bisheng.approval.domain.models.approval_instance import (
-        ApprovalException,
-        ApprovalExceptionType,
-        ApprovalInstanceStatus,
-        ApprovalOutboxStatus,
-    )
-
     try:
-        outbox.status = ApprovalOutboxStatus.FAILED
-        outbox.retry_count += 1
-        outbox.error_summary = error_summary
-        await ApprovalInstanceRepository.update_outbox(outbox)
-
-        instance = await ApprovalInstanceRepository.get_instance(outbox.instance_id)
-        if instance is None or instance.status in (
-            ApprovalInstanceStatus.EXECUTED,
-            ApprovalInstanceStatus.CANCELLED,
-            ApprovalInstanceStatus.REJECTED,
-            ApprovalInstanceStatus.WITHDRAWN,
-        ):
-            return
-
-        instance.status = ApprovalInstanceStatus.EXECUTE_FAILED
-        await ApprovalInstanceRepository.update_instance(instance)
-        await ApprovalInstanceRepository.create_exception(
-            ApprovalException(
-                tenant_id=instance.tenant_id,
-                instance_id=instance.id,
-                exception_type=ApprovalExceptionType.EXECUTE_FAILED,
-                detail={"error_summary": error_summary},
-            )
-        )
+        # Setup did not own an execution claim. Never overwrite a concurrent
+        # successful/claimed delivery with an error from this stale worker.
+        await ApprovalInstanceRepository.fail_pending_outbox(outbox.id, error_summary)
     except Exception:
         logger.exception("failed to record outbox task failure: outbox_id=%s", outbox.id)
 

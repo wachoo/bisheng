@@ -1,7 +1,7 @@
 import logging
 from datetime import datetime
 
-from sqlalchemy import CHAR, Column, DateTime, Integer, Text, UniqueConstraint, delete, text, update
+from sqlalchemy import CHAR, Column, DateTime, Integer, Text, UniqueConstraint, text, update
 from sqlmodel import Field, col, select
 
 from bisheng.common.errcode.llm_tenant import (
@@ -156,6 +156,7 @@ class LLMDao:
         models: list[LLMModel],
         *,
         share_to_children: bool = True,
+        shared_child_ids: list[int] | None = None,
         operator=None,
     ):
         """Insert a server + its models. When ``operator`` is set the
@@ -186,14 +187,18 @@ class LLMDao:
             for model in models:
                 model.server_id = server.id
             session.add_all(models)
-            if models and settings.dsh.enabled:
-                from bisheng.dsh.domain.repositories.new_model_visibility import initialize_new_model_visibility
+            if models:
+                from bisheng.dsh.domain.repositories.new_model_visibility import (
+                    initialize_new_model_visibility,
+                    should_record_new_model_visibility,
+                )
 
-                await initialize_new_model_visibility(session, models, server.user_id)
+                if should_record_new_model_visibility(settings.credit_billing.enabled):
+                    await initialize_new_model_visibility(session, models, server.user_id)
             await session.commit()
             await session.refresh(server)
 
-        if operator is not None and share_to_children and server.tenant_id == _ROOT_TENANT_ID:
+        if operator is not None and server.tenant_id == _ROOT_TENANT_ID:
             from bisheng.tenant.domain.services.resource_share_service import (
                 ResourceShareService,
             )
@@ -203,17 +208,33 @@ class LLMDao:
             # the per-request ``share_to_children`` flag — the ModelConfig UI
             # is the source of truth for super admins.
             try:
-                await ResourceShareService.enable_sharing(
-                    "llm_server",
-                    str(server.id),
-                )
+                if shared_child_ids is not None:
+                    await cls._ashare_with_children(server.id, shared_child_ids, operator)
+                else:
+                    writer = (
+                        ResourceShareService.enable_sharing
+                        if share_to_children
+                        else ResourceShareService.disable_sharing
+                    )
+                    await writer("llm_server", str(server.id), operator=operator)
             except Exception:
-                _LOG.exception("enable_sharing llm_server=%s failed", server.id)
+                _LOG.exception("set_sharing llm_server=%s failed", server.id)
+                raise
 
         return server
 
     @classmethod
-    async def aupdate_server_share(cls, server_id: int, share_to_children: bool, operator):
+    async def _ashare_with_children(cls, server_id: int, child_ids: list[int], operator):
+        """F005: share a Root provider with exactly the chosen active children."""
+        from bisheng.llm.application.model_sharing import get_model_sharing_application
+
+        application = await get_model_sharing_application()
+        return await application.aset_shared_children(identity=operator, server_id=server_id, child_ids=child_ids)
+
+    @classmethod
+    async def aupdate_server_share(
+        cls, server_id: int, share_to_children: bool, operator, shared_child_ids: list[int] | None = None
+    ):
         """Toggle Root→Child sharing. Only super admins may flip, only
         Root-owned servers participate. Mirrors the Router-layer guard
         so DAO stays safe even if called directly.
@@ -229,10 +250,12 @@ class LLMDao:
         if not await _check_is_global_super(operator.user_id):
             raise LLMModelSharedReadonlyError.http_exception()
 
-        if share_to_children:
-            await ResourceShareService.enable_sharing("llm_server", str(server_id))
+        if shared_child_ids is not None:
+            await cls._ashare_with_children(server_id, shared_child_ids, operator)
+        elif share_to_children:
+            await ResourceShareService.enable_sharing("llm_server", str(server_id), operator=operator)
         else:
-            await ResourceShareService.disable_sharing("llm_server", str(server_id))
+            await ResourceShareService.disable_sharing("llm_server", str(server_id), operator=operator)
 
     @classmethod
     async def update_server_with_models(
@@ -247,8 +270,41 @@ class LLMDao:
         if operator is not None and getattr(server, "id", None):
             await cls._assert_root_writable(server.id, operator)
 
+        from bisheng.common.errcode.knowledge import ResourceReferenceInvalidError
+        from bisheng.llm.domain.repositories.model_deletion_repository import ModelDeletionRepository
+        from bisheng.llm.domain.repositories.model_provider_operation_repository import ModelProviderOperationRepository
+
+        sharing_snapshot = None
+        if server.tenant_id == _ROOT_TENANT_ID and any(not model.id for model in models):
+            from bisheng.llm.application.model_sharing_lifecycle import prepare_added_provider_models
+
+            sharing_snapshot = await prepare_added_provider_models(server_id=server.id, identity=operator)
+
         async with get_async_db_session() as session:
-            session.add(server)
+            await session.begin()
+            providers = ModelProviderOperationRepository()
+            current = await providers.alock_provider(session, server_id=server.id)
+            await providers.arequire_idle(session, server_id=server.id)
+            retained = tuple(model.id for model in models if model.id)
+            snapshot = await ModelDeletionRepository().alock_removal_targets(
+                session, server_id=server.id, retained_model_ids=retained
+            )
+            if set(snapshot.all_model_ids) != set(retained):
+                raise ResourceReferenceInvalidError(reason="model_removal_requires_owner_application")
+            if server.tenant_id != current.tenant_id:
+                raise LLMModelNotAccessibleError.http_exception()
+            for field in ("name", "description", "type", "limit_flag", "limit", "config"):
+                setattr(current, field, getattr(server, field))
+            # F016: the form omits unchanged prices; fill them from the rows locked above so a
+            # price edited since the form loaded is kept, or a stale revision is refused.
+            from bisheng.llm.domain.pricing.service import apply_pricing_on_save
+
+            stored = await session.exec(
+                select(LLMModel.id, LLMModel.config).where(
+                    LLMModel.server_id == current.id, LLMModel.id.in_(retained or (0,))
+                )
+            )
+            apply_pricing_on_save(current.type, models, {row[0]: row[1] for row in stored.all()})
 
             add_models = []
             update_models = []
@@ -256,28 +312,41 @@ class LLMDao:
                 if model.id:
                     update_models.append(model)
                 else:
+                    model.id = None
+                    model.server_id = current.id
                     add_models.append(model)
-            # Delete model
-            await session.exec(
-                delete(LLMModel).where(
-                    col(LLMModel.server_id) == server.id, col(LLMModel.id).not_in([model.id for model in update_models])
-                )
-            )
             # New models inherit their provider's owning tenant.
             for model in add_models:
                 model.tenant_id = server.tenant_id
             session.add_all(add_models)
-            if add_models and settings.dsh.enabled:
-                from bisheng.dsh.domain.repositories.new_model_visibility import initialize_new_model_visibility
+            if add_models:
+                from bisheng.dsh.domain.repositories.new_model_visibility import (
+                    initialize_new_model_visibility,
+                    should_record_new_model_visibility,
+                )
 
-                await initialize_new_model_visibility(
-                    session, add_models, operator.user_id if operator else server.user_id
+                if should_record_new_model_visibility(settings.credit_billing.enabled):
+                    await initialize_new_model_visibility(
+                        session, add_models, operator.user_id if operator else server.user_id
+                    )
+            if add_models and current.tenant_id == _ROOT_TENANT_ID:
+                from bisheng.llm.application.model_sharing_lifecycle import initialize_added_provider_models
+
+                await session.flush()
+                await initialize_added_provider_models(
+                    session,
+                    server_id=current.id,
+                    model_ids=tuple(model.id for model in add_models),
+                    identity=operator,
+                    sharing_snapshot=sharing_snapshot,
                 )
             # Update data for existing models
             for one in update_models:
                 await session.exec(
                     update(LLMModel)
-                    .where(LLMModel.id == one.id)
+                    .where(
+                        LLMModel.id == one.id, LLMModel.server_id == current.id, LLMModel.tenant_id == current.tenant_id
+                    )
                     .values(
                         name=one.name,
                         description=one.description,
@@ -288,8 +357,8 @@ class LLMDao:
                 )
 
             await session.commit()
-            await session.refresh(server)
-            return server
+            await session.refresh(current)
+            return current
 
     @classmethod
     def get_all_model(cls) -> list[LLMModel]:
@@ -413,92 +482,116 @@ class LLMDao:
             return result.all()
 
     @classmethod
-    def update_model_status(cls, model_id: int, status: int, remark: str = ""):
-        """Update model status and stamp when it was decided."""
+    def update_model_status(
+        cls,
+        model_id: int,
+        status: int,
+        remark: str = "",
+        *,
+        tenant_id: int | None = None,
+        server_id: int | None = None,
+    ) -> bool:
+        """Update model status and stamp when it was decided.
+
+        The verified tenant/server pair and idle-model lock prevent a probe or
+        completed invocation from stamping another target. Return whether it still matched.
+        """
+        from bisheng.llm.domain.repositories.model_provider_write_guard import check_idle_model_write, lock_idle_model
+
         with get_sync_db_session() as session:
-            session.exec(
+            session.begin()
+            tenant, locked_server_id, transaction = lock_idle_model(session, model_id)
+            bound_tenant = tenant if tenant_id is None else tenant_id
+            bound_server = locked_server_id if server_id is None else server_id
+            result = session.exec(
                 update(LLMModel)
-                .where(col(LLMModel.id) == model_id)
+                .where(LLMModel.id == model_id, LLMModel.tenant_id == bound_tenant, LLMModel.server_id == bound_server)
                 .values(status=status, remark=remark, status_update_time=datetime.now())
             )
+            check_idle_model_write(session, tenant, transaction)
             session.commit()
+            return result.rowcount == 1
 
     @classmethod
-    async def aupdate_model_status(cls, model_id: int, status: int, remark: str = ""):
-        """Asynchronously update model status and stamp when it was decided."""
+    async def aupdate_model_status(
+        cls,
+        model_id: int,
+        status: int,
+        remark: str = "",
+        *,
+        tenant_id: int | None = None,
+        server_id: int | None = None,
+    ) -> bool:
+        """Update the verified target's status and return whether it still matched."""
+        from bisheng.llm.domain.repositories.model_provider_write_guard import alock_idle_model, check_idle_model_write
+
         async with get_async_db_session() as session:
-            await session.exec(
+            await session.begin()
+            tenant, locked_server_id, transaction = await alock_idle_model(session, model_id)
+            bound_tenant = tenant if tenant_id is None else tenant_id
+            bound_server = locked_server_id if server_id is None else server_id
+            result = await session.exec(
                 update(LLMModel)
-                .where(col(LLMModel.id) == model_id)
+                .where(LLMModel.id == model_id, LLMModel.tenant_id == bound_tenant, LLMModel.server_id == bound_server)
                 .values(status=status, remark=remark, status_update_time=datetime.now())
             )
+            check_idle_model_write(session, tenant, transaction)
             await session.commit()
+            return result.rowcount == 1
 
     @classmethod
     def update_model_online(cls, model_id: int, online: bool):
         """Update model online status"""
+        from bisheng.llm.domain.repositories.model_provider_write_guard import check_idle_model_write, lock_idle_model
+
         with get_sync_db_session() as session:
-            session.exec(update(LLMModel).where(col(LLMModel.id) == model_id).values(online=online))
+            session.begin()
+            tenant, server_id, transaction = lock_idle_model(session, model_id)
+            session.exec(
+                update(LLMModel)
+                .where(LLMModel.id == model_id, LLMModel.tenant_id == tenant, LLMModel.server_id == server_id)
+                .values(online=online)
+            )
+            check_idle_model_write(session, tenant, transaction)
             session.commit()
 
     @classmethod
-    async def aupdate_model_online(cls, model_id: int, online: bool):
-        """Asynchronous update model online status"""
+    async def aupdate_model_online(
+        cls,
+        model_id: int,
+        online: bool,
+        *,
+        tenant_id: int | None = None,
+        server_id: int | None = None,
+    ):
+        """Bind a management online write to the verified owner and parent when given."""
+        from bisheng.llm.domain.repositories.model_provider_write_guard import alock_idle_model, check_idle_model_write
+
         async with get_async_db_session() as session:
-            await session.exec(update(LLMModel).where(col(LLMModel.id) == model_id).values(online=online))
+            await session.begin()
+            tenant, locked_server_id, transaction = await alock_idle_model(session, model_id)
+            bound_tenant = tenant if tenant_id is None else tenant_id
+            bound_server = locked_server_id if server_id is None else server_id
+            await session.exec(
+                update(LLMModel)
+                .where(LLMModel.id == model_id, LLMModel.tenant_id == bound_tenant, LLMModel.server_id == bound_server)
+                .values(online=online)
+            )
+            check_idle_model_write(session, tenant, transaction)
             await session.commit()
-
-    @classmethod
-    def delete_server_by_id(cls, server_id: int):
-        """According to serviceIDDelete Service Provider"""
-        with get_sync_db_session() as session:
-            session.exec(delete(LLMServer).where(col(LLMServer.id) == server_id))
-            session.exec(delete(LLMModel).where(col(LLMModel.server_id) == server_id))
-            session.commit()
 
     @classmethod
     async def adelete_server_by_id(cls, server_id: int, *, operator=None):
-        """Delete a server and cascade its models. When ``operator`` is
-        supplied, Root rows are super-admin-only (19801) and a missing
-        row raises 19802 so callers can distinguish absent from
-        forbidden. FGA sharing is revoked idempotently for Root rows
-        only — non-Root servers never had shares.
-        """
-        root_row = False
-        if operator is not None:
-            existing = await cls._assert_root_writable(server_id, operator)
-            if existing is None:
-                raise LLMModelNotAccessibleError.http_exception()
-            root_row = existing.tenant_id == _ROOT_TENANT_ID
+        """Legacy callers must enter the same real Owner confirmation flow."""
+        if operator is None:
+            raise LLMModelNotAccessibleError.http_exception()
+        existing = await cls._assert_root_writable(server_id, operator)
+        if existing is None:
+            raise LLMModelNotAccessibleError.http_exception()
+        from bisheng.llm.application.model_deletion import get_model_deletion_application
 
-        if root_row:
-            from bisheng.tenant.domain.services.resource_share_service import (
-                ResourceShareService,
-            )
-
-            try:
-                await ResourceShareService.disable_sharing("llm_server", str(server_id))
-            except Exception:
-                _LOG.exception("disable_sharing on delete llm_server=%s failed", server_id)
-
-        async with get_async_db_session() as session:
-            await session.exec(delete(LLMServer).where(col(LLMServer.id) == server_id))
-            await session.exec(delete(LLMModel).where(col(LLMModel.server_id) == server_id))
-            await session.commit()
-
-    @classmethod
-    def delete_model_by_ids(cls, model_ids: list[int]):
-        """According to the modelIDDelete model"""
-        with get_sync_db_session() as session:
-            session.exec(delete(LLMModel).where(col(LLMModel.id).in_(model_ids)))
-            session.commit()
-
-    @classmethod
-    async def adelete_model_by_ids(cls, model_ids: list[int]):
-        """According to the modelIDDelete model"""
-        async with get_async_db_session() as session:
-            await session.exec(delete(LLMModel).where(col(LLMModel.id).in_(model_ids)))
-            await session.commit()
+        application = await get_model_deletion_application()
+        return await application.adelete_server(identity=operator, server_id=server_id)
 
     @classmethod
     async def aget_shared_server_ids_for_leaf(cls, leaf_id: int, *, raise_on_error: bool = False) -> list[int]:

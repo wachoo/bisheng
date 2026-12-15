@@ -3,6 +3,8 @@
  * renderable node trees (flow nodes / timeline nodes). Split out of stepUtils.ts —
  * see execTypes.ts for the frame contract this consumes.
  */
+import { USER_MESSAGE_STEP_TYPE } from '~/components/Chat/steerRows';
+import { failureMetadataEqual } from '~/utils/failureInfo';
 import type {
     DeepStepGroup,
     ExecStepEventData,
@@ -139,7 +141,7 @@ export function mergeStepFrames(history: ExecStepEventData[] | null | undefined)
  * so the comparators must work on values, not identity — yet two reference checks
  * are sound: `params` traces back to the stable raw history frame (same object for
  * an unchanged step), and streaming `output` only ever grows so its length is a
- * reliable change signal. `extraInfo` is intentionally NOT compared — mergeStepFrames
+ * reliable change signal. Only rendered failure metadata inside `extraInfo` is compared — mergeStepFrames
  * spreads a new object each rebuild (always unequal) and nothing in the render path
  * reads it.
  */
@@ -151,7 +153,8 @@ export function mergedStepRenderEqual(a: MergedStep, b: MergedStep): boolean {
         a.stepType === b.stepType &&
         a.output.length === b.output.length &&
         a.params === b.params &&
-        a.callReason === b.callReason
+        a.callReason === b.callReason &&
+        failureMetadataEqual(a.extraInfo?.failure_info, b.extraInfo?.failure_info)
     );
 }
 
@@ -363,6 +366,13 @@ export function buildTimelineGroups(steps: MergedStep[]): TimelineNode[] {
                 }
                 continue;
             }
+            // A message the user sent in cuts the episode too: the run's work
+            // after reading it starts a new episode below the message.
+            if (node.step.stepType === USER_MESSAGE_STEP_TYPE) {
+                flush();
+                out.push({ kind: 'user_message', text: node.step.output, startedAt: node.step.startedAt });
+                continue;
+            }
             // write_todos cuts a segment boundary: flush the open episode but
             // never render the marker itself (段流重构 2026-06).
             if (isSegmentBoundary(node.step)) {
@@ -401,7 +411,7 @@ export function buildTimelineGroups(steps: MergedStep[]): TimelineNode[] {
             return min;
         }
         if (n.kind === 'deep_step_group') return n.startedAt;
-        if (n.kind === 'intent') return n.startedAt;
+        if (n.kind === 'intent' || n.kind === 'user_message') return n.startedAt;
         return n.step.startedAt;
     };
     for (let i = 0; i < out.length; i++) {
@@ -442,7 +452,7 @@ export function isTimelineNodeRunning(node: TimelineNode): boolean {
     if (node.kind === 'subagent_group') return node.agents.some((a) => a.step.running);
     if (node.kind === 'deep_step_group') return node.running;
     // An intent node is an already-answered clarify — it carries no step to run.
-    if (node.kind === 'intent') return false;
+    if (node.kind === 'intent' || node.kind === 'user_message') return false;
     return node.step.running;
 }
 
@@ -461,7 +471,13 @@ export function activeFlowNode(history: ExecStepEventData[] | null | undefined):
     // render it as a row ("已更新任务清单" / a stray intent), breaking the same
     // contract buildTimelineGroups enforces (write_todos cut, clarify → IntentRow).
     const nodes = buildFlowNodes(mergeStepFrames(history)).filter(
-        (n) => !(n.kind === 'step' && (isSegmentBoundary(n.step) || n.step.stepType === 'call_user_input')),
+        (n) =>
+            !(
+                n.kind === 'step' &&
+                (isSegmentBoundary(n.step) ||
+                    n.step.stepType === 'call_user_input' ||
+                    n.step.stepType === USER_MESSAGE_STEP_TYPE)
+            ),
     );
     if (!nodes.length) return null;
     for (let i = nodes.length - 1; i >= 0; i--) {

@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { RemoteDifyDialog } from './RemoteDifyDialog';
@@ -10,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   publish: vi.fn(),
   withdraw: vi.fn(),
   upload: vi.fn(),
+  user: { user_id: 1, tenant_id: 1, role: 'admin', is_global_super: false },
+  department: vi.fn(),
+  saveDepartment: vi.fn(),
 }));
 
 vi.mock('@/controllers/API/remoteDify', () => ({
@@ -22,6 +26,14 @@ vi.mock('@/controllers/API/remoteDify', () => ({
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/modals/UploadModal/upload', () => ({ uploadFileWithProgress: mocks.upload }));
+vi.mock('@/contexts/userContext', async () => {
+  const { createContext } = await import('react');
+  return { userContext: createContext({ user: mocks.user }) };
+});
+vi.mock('@/controllers/API/companyBoards', () => ({
+  getAssetDepartment: mocks.department,
+  saveAssetDepartment: mocks.saveDepartment,
+}));
 
 const base = {
   id: 'dify-app',
@@ -34,7 +46,10 @@ const base = {
   logo: '/images/current.png',
 };
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.user.is_global_super = false;
+});
 
 it('shows a URL example without filling the field and saves the supplied HTTP address', async () => {
   const user = userEvent.setup();
@@ -116,4 +131,44 @@ it('saves the uploaded icon path and clears it explicitly', async () => {
   await user.click(screen.getByRole('button', { name: 'remoteDify.removeLogo' }));
   await user.click(saveButton);
   await waitFor(() => expect(mocks.update).toHaveBeenLastCalledWith('dify-app', expect.objectContaining({ logo: null })));
+});
+
+it('finds a nested department by search and saves it without submitting the Dify draft', async () => {
+  mocks.get.mockResolvedValue(base);
+  mocks.user.is_global_super = true;
+  mocks.department.mockResolvedValue({
+    item: { id: 'app:dify-app', kind: 'employee', name: base.name, department_id: null, override_department_id: null, revision: 3 },
+    departments: [
+      { id: 2, name: 'Operations', parent_id: null },
+      { id: 7, name: 'Operations / Supply Planning', parent_id: 2 },
+      { id: 8, name: 'Operations / Vendor Management', parent_id: 2 },
+    ],
+  });
+  mocks.saveDepartment.mockResolvedValue({ revision: 4, override_department_id: 7 });
+  const user = userEvent.setup();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={queryClient}>
+    <RemoteDifyDialog appId="dify-app" canPublish onClose={vi.fn()} onChange={vi.fn()} />
+  </QueryClientProvider>);
+  await user.clear(await screen.findByLabelText('remoteDify.name'));
+  await user.type(screen.getByLabelText('remoteDify.name'), 'A changed Dify draft');
+  await user.click(await screen.findByRole('button', { name: 'assetDepartments.editAsset' }));
+  expect(await screen.findByRole('button', { name: 'Operations' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Supply Planning' })).not.toBeInTheDocument();
+  const departmentSearch = screen.getByPlaceholderText('bs:department.search');
+  await waitFor(() => expect(departmentSearch).toHaveFocus());
+  await user.keyboard('supply pla');
+  await user.keyboard('{Enter}');
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.saveDepartment).not.toHaveBeenCalled();
+  const matchingDepartment = await screen.findByRole('button', { name: 'Supply Planning' });
+  const parentBranch = screen.getByRole('button', { name: 'Operations' }).closest('li')!;
+  expect(within(parentBranch).getByRole('button', { name: 'Supply Planning' })).toBe(matchingDepartment);
+  expect(screen.queryByRole('button', { name: 'Vendor Management' })).not.toBeInTheDocument();
+  await user.click(matchingDepartment);
+  await user.click(screen.getByRole('button', { name: 'assetDepartments.save' }));
+  await waitFor(() => expect(mocks.saveDepartment).toHaveBeenCalledWith('app:dify-app', 7, 3, null));
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.publish).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('remoteDify.name')).toHaveValue('A changed Dify draft');
 });

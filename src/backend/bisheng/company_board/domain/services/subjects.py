@@ -17,6 +17,10 @@ async def read_asset_activity(
     item = next((row for row in assets if row["id"] == asset), None)
     if item is None:
         raise NotFoundError.http_exception()
+    if detail_window is not None:
+        first = (await resolve_asset_first_publish(tenant, [asset], catalog=assets)).get(asset)
+        if first is None or first[1] > detail_window.cutoff:
+            raise NotFoundError.http_exception()
     if item.get("execution_observation") == EXTERNAL_EXECUTION_OBSERVATION:
         return {
             "execution_observation": EXTERNAL_EXECUTION_OBSERVATION,
@@ -27,10 +31,6 @@ async def read_asset_activity(
             "latest": None,
             "total": None,
         }
-    if detail_window is not None:
-        first = (await resolve_asset_first_publish(tenant, [asset], catalog=assets)).get(asset)
-        if first is None or first[1] > detail_window.cutoff:
-            raise NotFoundError.http_exception()
     now = datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
     start, end = reporting_period(year, month, now)
     if window == "year":

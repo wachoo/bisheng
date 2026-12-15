@@ -30,11 +30,6 @@
       "count": 4
     }
   },
-  "src/components/Pro/FlowRadio.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "src/components/Pro/security/FlowSetting.tsx": {
     "@typescript-eslint/no-unused-expressions": {
       "count": 3
@@ -91,16 +86,13 @@
   },
   "src/components/bs-comp/cardComponent/index.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
   "src/components/bs-comp/chatComponent/ChatInput.tsx": {
-    "@typescript-eslint/ban-ts-comment": {
-      "count": 1
-    },
     "@typescript-eslint/no-unused-expressions": {
       "count": 1
     },
@@ -108,10 +100,10 @@
       "count": 2
     },
     "no-restricted-syntax": {
-      "count": 5
+      "count": 3
     },
     "react-hooks/exhaustive-deps": {
-      "count": 3
+      "count": 2
     }
   },
   "src/components/bs-comp/chatComponent/index.tsx": {
@@ -138,9 +130,6 @@
   "src/components/bs-comp/knowledgeUploadComponent/DropZone.tsx": {
     "@typescript-eslint/ban-ts-comment": {
       "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/components/bs-comp/knowledgeUploadComponent/ProgressItem.tsx": {
@@ -151,10 +140,10 @@
       "count": 1
     },
     "no-console": {
-      "count": 4
+      "count": 3
     },
     "no-restricted-syntax": {
-      "count": 4
+      "count": 3
     },
     "react-hooks/exhaustive-deps": {
       "count": 1
@@ -205,14 +194,6 @@
     },
     "react-hooks/exhaustive-deps": {
       "count": 2
-    }
-  },
-  "src/components/bs-comp/selectComponent/knowledge.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 10
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
     }
   },
   "src/components/bs-comp/sheets/SkillChatSheet.tsx": {
@@ -584,7 +565,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unused-vars": {
-      "count": 4
+      "count": 3
     }
   },
   "src/controllers/API/approval.ts": {
@@ -607,7 +588,7 @@
   },
   "src/controllers/API/department.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 7
     }
   },
   "src/controllers/API/evaluate.ts": {
@@ -620,12 +601,12 @@
   },
   "src/controllers/API/finetune.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 29
+      "count": 28
     }
   },
   "src/controllers/API/flow.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 15
+      "count": 14
     }
   },
   "src/controllers/API/index.ts": {
@@ -645,11 +626,6 @@
       "count": 18
     }
   },
-  "src/controllers/API/linsight.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    }
-  },
   "src/controllers/API/log.ts": {
     "@typescript-eslint/no-empty-object-type": {
       "count": 1
@@ -665,12 +641,12 @@
   },
   "src/controllers/API/pro.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 10
     }
   },
   "src/controllers/API/tenant.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 11
+      "count": 10
     }
   },
   "src/controllers/API/tools.ts": {
@@ -680,7 +656,7 @@
   },
   "src/controllers/API/user.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 11
     }
   },
   "src/controllers/API/workflow.ts": {
@@ -693,11 +669,6 @@
   },
   "src/controllers/hooks/knowledge.ts": {
     "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/controllers/request.ts": {
-    "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
   },
@@ -834,12 +805,9 @@
   },
   "src/layout/MainLayout.tsx": {
     "@typescript-eslint/ban-ts-comment": {
-      "count": 2
-    },
-    "@typescript-eslint/no-explicit-any": {
       "count": 1
     },
-    "@typescript-eslint/no-unused-vars": {
+    "@typescript-eslint/no-explicit-any": {
       "count": 1
     },
     "react-hooks/exhaustive-deps": {
@@ -1010,7 +978,7 @@
   },
   "src/pages/BuildPage/assistant/editAssistant/index.tsx": {
     "@typescript-eslint/no-unused-expressions": {
-      "count": 4
+      "count": 3
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 1
@@ -1026,11 +994,6 @@
   },
   "src/pages/BuildPage/bench/ConfigInheritanceBanner.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "src/pages/BuildPage/bench/DepartmentKnowledgeSpaceManagerDialog.tsx": {
-    "no-restricted-syntax": {
       "count": 1
     }
   },
@@ -1051,7 +1014,7 @@
   },
   "src/pages/BuildPage/bench/OrgKbConfig.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "src/pages/BuildPage/bench/RecommendedAppsConfig.tsx": {
@@ -1161,9 +1124,6 @@
       "count": 2
     },
     "no-console": {
-      "count": 2
-    },
-    "no-restricted-syntax": {
       "count": 1
     }
   },
@@ -1316,26 +1276,11 @@
     }
   },
   "src/pages/BuildPage/flow/FlowNode/component/KnowledgeQaSelectItem.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 3
-    },
     "react-hooks/exhaustive-deps": {
       "count": 2
     }
   },
   "src/pages/BuildPage/flow/FlowNode/component/KnowledgeSelectItem.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 5
-    },
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "react-hooks/exhaustive-deps": {
       "count": 3
     }
@@ -1352,11 +1297,8 @@
     }
   },
   "src/pages/BuildPage/flow/FlowNode/component/ModelItem.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "react-hooks/exhaustive-deps": {
-      "count": 3
+      "count": 2
     }
   },
   "src/pages/BuildPage/flow/FlowNode/component/NumberInput.tsx": {
@@ -1378,9 +1320,6 @@
     }
   },
   "src/pages/BuildPage/flow/FlowNode/component/ReportWordEdit.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    },
     "no-restricted-syntax": {
       "count": 2
     },
@@ -1554,17 +1493,11 @@
   "src/pages/BuildPage/tools/EditTool.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 8
-    },
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
     }
   },
   "src/pages/BuildPage/tools/ToolItem.tsx": {
     "@typescript-eslint/no-unused-vars": {
-      "count": 2
+      "count": 1
     },
     "react-hooks/exhaustive-deps": {
       "count": 1
@@ -1574,16 +1507,8 @@
     "@typescript-eslint/no-unused-vars": {
       "count": 2
     },
-    "no-console": {
-      "count": 1
-    },
     "no-restricted-syntax": {
-      "count": 8
-    }
-  },
-  "src/pages/BuildPage/tools/builtInTool/Dalle3.tsx": {
-    "no-console": {
-      "count": 1
+      "count": 7
     }
   },
   "src/pages/BuildPage/tools/builtInTool/EmailConfig.tsx": {
@@ -1603,19 +1528,7 @@
   },
   "src/pages/BuildPage/tools/builtInTool/WebSearchFrom.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 33
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
-    "no-empty": {
-      "count": 1
-    },
-    "no-restricted-syntax": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
+      "count": 22
     }
   },
   "src/pages/BuildPage/tools/index.tsx": {
@@ -1629,10 +1542,7 @@
       "count": 1
     },
     "no-restricted-syntax": {
-      "count": 8
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
+      "count": 7
     }
   },
   "src/pages/ChatAppPage/components/ResouceModal.tsx": {
@@ -1712,14 +1622,11 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 11
     },
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 1
-    },
     "@typescript-eslint/no-unused-vars": {
-      "count": 4
+      "count": 3
     },
     "react-hooks/exhaustive-deps": {
-      "count": 5
+      "count": 4
     }
   },
   "src/pages/Dashboard/components/config/DashboardConfigPanel.tsx": {
@@ -1863,31 +1770,8 @@
       "count": 2
     }
   },
-  "src/pages/DepartmentPage/components/DepartmentSettings.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/pages/DepartmentPage/components/DepartmentTrafficControl.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
-  "src/pages/DepartmentPage/components/MountTenantDialog.tsx": {
-    "no-restricted-syntax": {
-      "count": 16
-    }
-  },
   "src/pages/EvaluationPage/EvaluationCreate.tsx": {
     "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/pages/KnowledgePage/KnowledgeFile.tsx": {
-    "no-console": {
-      "count": 8
-    },
-    "react-hooks/exhaustive-deps": {
       "count": 1
     }
   },
@@ -1932,11 +1816,6 @@
       "count": 1
     }
   },
-  "src/pages/KnowledgePage/components/FileUploadSplitStrategy.tsx": {
-    "no-restricted-syntax": {
-      "count": 4
-    }
-  },
   "src/pages/KnowledgePage/components/FileUploadStep1.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
@@ -1948,9 +1827,6 @@
   "src/pages/KnowledgePage/components/FileUploadStep2.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 12
-    },
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 1
     },
     "no-restricted-syntax": {
       "count": 3
@@ -1965,25 +1841,6 @@
     },
     "no-restricted-syntax": {
       "count": 10
-    }
-  },
-  "src/pages/KnowledgePage/components/Files.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 5
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/pages/KnowledgePage/components/Header.tsx": {
-    "@typescript-eslint/ban-ts-comment": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 4
     }
   },
   "src/pages/KnowledgePage/components/ImportQa.tsx": {
@@ -2009,14 +1866,6 @@
     },
     "react-hooks/exhaustive-deps": {
       "count": 1
-    }
-  },
-  "src/pages/KnowledgePage/components/MetadataManagementDialog.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    },
-    "no-restricted-syntax": {
-      "count": 3
     }
   },
   "src/pages/KnowledgePage/components/ParagraphEdit.tsx": {
@@ -2055,7 +1904,7 @@
   },
   "src/pages/KnowledgePage/components/PreviewFile.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 6
+      "count": 5
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 3
@@ -2071,9 +1920,6 @@
     "no-console": {
       "count": 1
     },
-    "no-restricted-syntax": {
-      "count": 1
-    },
     "react-hooks/exhaustive-deps": {
       "count": 5
     }
@@ -2084,9 +1930,6 @@
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 2
-    },
-    "no-restricted-syntax": {
-      "count": 1
     },
     "prefer-const": {
       "count": 1
@@ -2105,7 +1948,7 @@
       "count": 6
     },
     "@typescript-eslint/no-unused-vars": {
-      "count": 3
+      "count": 2
     }
   },
   "src/pages/KnowledgePage/components/RuleTable.tsx": {
@@ -2119,31 +1962,7 @@
       "count": 1
     }
   },
-  "src/pages/KnowledgePage/components/WebLinkImportDialog.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
-    "no-restricted-syntax": {
-      "count": 17
-    }
-  },
   "src/pages/KnowledgePage/components/tags/KnowledgeTagSelect.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/pages/KnowledgePage/detail.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/pages/KnowledgePage/filesUpload.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 3
-    },
     "react-hooks/exhaustive-deps": {
       "count": 1
     }
@@ -2193,7 +2012,7 @@
       "count": 1
     },
     "react-hooks/exhaustive-deps": {
-      "count": 2
+      "count": 1
     }
   },
   "src/pages/LogPage/useAppLog/dailyChatDetail.tsx": {
@@ -2205,11 +2024,8 @@
     }
   },
   "src/pages/LogPage/useAppLog/index.tsx": {
-    "@typescript-eslint/ban-ts-comment": {
-      "count": 1
-    },
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 2
     },
     "@typescript-eslint/no-unused-expressions": {
       "count": 1
@@ -2238,11 +2054,8 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 4
     },
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 1
-    },
     "@typescript-eslint/no-unused-vars": {
-      "count": 2
+      "count": 1
     },
     "react-hooks/exhaustive-deps": {
       "count": 1
@@ -2280,24 +2093,6 @@
       "count": 1
     }
   },
-  "src/pages/ModelPage/components/CreateTask.tsx": {
-    "no-console": {
-      "count": 1
-    }
-  },
-  "src/pages/ModelPage/components/CreateTaskList.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/pages/ModelPage/components/FinetuneDetail.tsx": {
-    "no-console": {
-      "count": 1
-    },
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/pages/ModelPage/components/FinetuneHead.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
@@ -2309,11 +2104,6 @@
     },
     "react-hooks/exhaustive-deps": {
       "count": 1
-    }
-  },
-  "src/pages/ModelPage/components/RTConfig.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 3
     }
   },
   "src/pages/ModelPage/components/UploadModal.tsx": {
@@ -2358,10 +2148,7 @@
   },
   "src/pages/ModelPage/manage/ModelConfig.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 3
+      "count": 1
     }
   },
   "src/pages/ModelPage/manage/SystemConfigBanners.tsx": {
@@ -2382,9 +2169,6 @@
   "src/pages/ModelPage/manage/tabs/AssisModel.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
-    },
-    "no-console": {
-      "count": 1
     }
   },
   "src/pages/ModelPage/manage/tabs/EvaluationModel.tsx": {
@@ -2397,9 +2181,6 @@
       "count": 1
     },
     "@typescript-eslint/no-unused-expressions": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -2416,26 +2197,8 @@
       "count": 2
     }
   },
-  "src/pages/ModelPage/manage/useSystemConfigEnvelope.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "src/pages/Report/components/Word.tsx": {
-    "no-console": {
-      "count": 1
-    },
     "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/pages/Report/index.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/pages/SystemPage/components/Config.tsx": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -2555,14 +2318,6 @@
     },
     "no-restricted-syntax": {
       "count": 21
-    }
-  },
-  "src/test/departmentPageRefresh.test.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
     }
   },
   "src/test/departmentSettingsPayload.test.tsx": {
@@ -2812,9 +2567,6 @@
     },
     "no-console": {
       "count": 1
-    },
-    "no-restricted-syntax": {
-      "count": 4
     }
   },
   "src/workspace/markdown/Mermaid.tsx": {

@@ -357,6 +357,9 @@ services:
 
   milvus:
     container_name: bisheng-milvus-standalone
+    # Allow the 2.5.10 graceful shutdown budget (30 min) plus process teardown.
+    # Keep etcd and MinIO running until Milvus has exited.
+    stop_grace_period: 35m
     image: ${MILVUS_IMAGE:?set MILVUS_IMAGE in docker/.env (see .env.example)}
     command: ["milvus", "run", "standalone"]
     security_opt:
@@ -579,7 +582,12 @@ services:
     command:
       - sh
       - -c
-      - "find /sessions -mindepth 1 -delete || echo 'sandbox: stale session cleanup failed' >&2; exec python serve.py"
+      # Restored bind mounts may belong to the host user. Only fix the mount
+      # root so the runner can set its mode without CAP_FOWNER.
+      - |
+        chown 0:0 /sessions && chmod 0711 /sessions || exit 1
+        find /sessions -mindepth 1 -delete || echo 'sandbox: stale session cleanup failed' >&2
+        exec python serve.py
     environment:
       TZ: Asia/Shanghai
       SANDBOX_TOKEN: ${SANDBOX_TOKEN:-bisheng-sandbox-local}

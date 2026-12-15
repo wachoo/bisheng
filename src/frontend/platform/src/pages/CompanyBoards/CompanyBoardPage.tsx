@@ -86,7 +86,7 @@ function getSteps(params: URLSearchParams, defaultTitle: string, directoryTitle:
 function Detail(props: PrototypeDetailProps) {
   const { t } = useTranslation("companyBoards");
   const key = props.target.split(":")[0];
-  if(props.board==="monitor" && !["asset","department","topic-operations","monitor","feedback-queue","operations-register","topic-scenes"].includes(key))
+  if (props.board === "monitor" && props.target !== "strategy:assets:skill" && !["asset","department","topic-operations","monitor","feedback-queue","operations-register","topic-scenes"].includes(key))
     return <p className="al-empty">{t("navigation.leadDetail")}</p>;
   if (key === "asset" || key === "department")
     return <SubjectDetail {...props} />;
@@ -239,7 +239,8 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
     const kind = target.split(/[?:]/)[0];
     next.delete(kind + "-range");
     next.delete(kind + "-page");
-    const inherit = /^monitor:(run|issue):/.test(target);
+    const inherit = /^monitor:(run|issue):/.test(target) ||
+      (steps.at(-1)?.target === "strategy:assets:skill" && target.startsWith("asset:skill:"));
     const range = selected || (inherit && ranges.at(-1)) || legacyRange(target, new URLSearchParams({ period }), today);
     next.append("detail", target);
     next.append("title", target === TOTAL_ASSET_DIRECTORY ? directoryTitle : title);

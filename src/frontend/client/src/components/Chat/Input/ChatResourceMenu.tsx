@@ -1,16 +1,14 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Outlined } from 'bisheng-icons';
 import { Button, Tooltip, TooltipProvider } from '@bisheng/ui';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuCheckboxItem } from '~/components/ui';
-import { ComposerMenuText } from '~/components/ui/ComposerMenuText';
 import { useLocalize } from '~/hooks';
 import { ComposerMenuContext, ComposerSubmenu } from './ComposerSubmenu';
+import { ComposerToolPicker } from './ComposerToolPicker';
 import { KnowledgeSpaceDialog } from './KnowledgeSpaceDialog';
-import { KnowledgeBaseDialog } from './KnowledgeBaseDialog';
-import type { BsConfig } from '~/types/chat';
 import { useComposerMenuAnchor } from './useComposerMenuAnchor';
-import type { KnowledgeItem, KnowledgeType } from './knowledgeTypes';
-import { useAgentToolSelection, isToolGroupEnabled, labelForGroup, type AvailableToolGroup } from './AgentToolSelector';
+import type { KnowledgeItem } from './knowledgeTypes';
+import { useAgentToolSelection, type AvailableToolGroup } from './AgentToolSelector';
 
 /** Match Harness: one 16px surface fade, only while more rows remain below. */
 function ComposerMenuScroll({ children }: { children: ReactNode }) {
@@ -45,7 +43,6 @@ const EMPTY_TOOLS: AvailableToolGroup[] = [];
 
 interface Props {
   shortcuts?: boolean;
-  config?: BsConfig;
   disabled?: boolean;
   availableTools?: AvailableToolGroup[];
   showTools?: boolean;
@@ -59,23 +56,29 @@ interface Props {
   showKnowledgeSelection?: boolean;
   showFileUpload?: boolean;
   fileUploadDisabled?: boolean;
+  /** Why uploading is off right now; replaces the upload row's description while it is disabled. */
+  fileUploadDisabledReason?: string;
   value: KnowledgeItem[];
   onChange: (value: KnowledgeItem[]) => void;
   onFileUploadClick?: () => void;
   onFolderUploadClick?: () => void;
+  onReturnEditorFocus?: () => void;
 }
 
 /** Chat context sources: local files and authorized knowledge spaces. */
-export function ChatResourceMenu({ shortcuts, config, disabled, showKnowledgeSelection, showFileUpload,
-  fileUploadDisabled, value, onChange, onFileUploadClick, onFolderUploadClick,
+export function ChatResourceMenu({ shortcuts, disabled, showKnowledgeSelection, showFileUpload,
+  fileUploadDisabled, fileUploadDisabledReason, value, onChange, onFileUploadClick, onFolderUploadClick,
+  onReturnEditorFocus,
   availableTools = EMPTY_TOOLS, showTools, showWebSearch, webSearchActive, onWebSearchChange,
   showResearch, researchActive, onResearchChange, children }: Props) {
   const localize = useLocalize();
-  const { isChecked, toggle } = useAgentToolSelection(showTools ? availableTools : undefined);
+  const toolSelection = useAgentToolSelection(showTools ? availableTools : undefined);
   const trigger = useRef<HTMLButtonElement>(null);
   const shortcutTrigger = useRef<HTMLButtonElement | null>(null);
   const pointerOpened = useRef(false);
+  const uploadLockReason = fileUploadDisabled ? fileUploadDisabledReason : undefined;
   const returnFocus = () => {
+    if (pointerOpened.current && onReturnEditorFocus) return onReturnEditorFocus();
     const target = pointerOpened.current
       ? trigger.current?.closest('.dsh-chat-composer')?.querySelector<HTMLElement>('[contenteditable="true"]')
       : shortcutTrigger.current ?? trigger.current;
@@ -83,7 +86,7 @@ export function ChatResourceMenu({ shortcuts, config, disabled, showKnowledgeSel
   };
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<string | null>(null);
-  const [selecting, setSelecting] = useState<KnowledgeType | null>(null);
+  const [selecting, setSelecting] = useState(false);
   const anchor = useComposerMenuAnchor(trigger, open);
   const openPage = (next: string) => { setPage(next); setOpen(true); };
   const shortcut = (label: string, icon: ReactNode, action: () => void, options: {
@@ -111,8 +114,14 @@ export function ChatResourceMenu({ shortcuts, config, disabled, showKnowledgeSel
           </svg>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" sideOffset={anchor.sideOffset} alignOffset={anchor.alignOffset} collisionPadding={12}
-        style={{ width: anchor.width }}
+      <DropdownMenuContent side="top" align="start" alignOffset={anchor.alignOffset}
+        collisionPadding={{ top: 12 + anchor.composerTopOffset, right: 12, bottom: 12, left: 12 }}
+        style={{ width: anchor.width, '--dsh-composer-menu-top-offset': `${anchor.composerTopOffset}px` } as CSSProperties}
+        onEscapeKeyDown={(event) => {
+          if (event.isComposing && document.activeElement?.matches('[data-composer-picker-search]')) {
+            event.preventDefault();
+          }
+        }}
         className="dsh-chat-menu dsh-add-menu dsh-command-panel" onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (!selecting) returnFocus();
@@ -129,31 +138,21 @@ export function ChatResourceMenu({ shortcuts, config, disabled, showKnowledgeSel
         {children}
         {(showTools || showWebSearch) && <ComposerSubmenu pageId="tools" label={localize('com_ui_tools')}
           icon={<Outlined.Hammer size={16} />} disabled={disabled}>
-        {showTools && availableTools.map((group) => <DropdownMenuCheckboxItem key={group.id}
-          aria-label={labelForGroup(group, localize)} indicatorSide="right" checked={isToolGroupEnabled(group) && isChecked(group.id)} disabled={disabled || !isToolGroupEnabled(group)}
-          onCheckedChange={() => toggle(group)} onSelect={(event) => event.preventDefault()} className="gap-2">
-          <ComposerMenuText name={labelForGroup(group, localize)} description={group.description} />
-        </DropdownMenuCheckboxItem>)}
-        {showWebSearch && <DropdownMenuCheckboxItem aria-label={localize('com_tools_web_search')} indicatorSide="right" checked={webSearchActive}
-          disabled={disabled} onCheckedChange={onWebSearchChange} onSelect={(event) => event.preventDefault()} className="gap-2">
-          <ComposerMenuText name={localize('com_tools_web_search')} description={localize('dshChat.searchDescription')} />
-        </DropdownMenuCheckboxItem>}
+          <ComposerToolPicker availableTools={showTools ? availableTools : EMPTY_TOOLS}
+            selection={toolSelection} disabled={disabled} showWebSearch={showWebSearch}
+            webSearchActive={webSearchActive} onWebSearchChange={onWebSearchChange} />
         </ComposerSubmenu>}
         {!page && <>
         {showFileUpload && <DropdownMenuItem aria-label={localize('com_ui_upload_files')} disabled={fileUploadDisabled} onSelect={onFileUploadClick} className="gap-2">
           <Outlined.Attachment size={16} /><span className="dsh-command-name">{localize('com_ui_upload_files')}</span>
-          <span className="dsh-command-description">{localize('dshChat.uploadDescription')}</span>
+          <span className="dsh-command-description">{uploadLockReason || localize('dshChat.uploadDescription')}</span>
         </DropdownMenuItem>}
         {showFileUpload && onFolderUploadClick && <DropdownMenuItem disabled={fileUploadDisabled} onSelect={onFolderUploadClick} className="gap-2">
           <Outlined.FolderClose size={16} /><span className="dsh-command-name">{localize('com_ui_upload_folder')}</span>
         </DropdownMenuItem>}
-        {showKnowledgeSelection && <DropdownMenuItem aria-label={localize('dshChat.selectKnowledge')} onSelect={() => { setOpen(false); setSelecting('space'); }} className="gap-2">
+        {showKnowledgeSelection && <DropdownMenuItem aria-label={localize('dshChat.selectKnowledge')} onSelect={() => { setOpen(false); setSelecting(true); }} className="gap-2">
           <Outlined.FolderClose size={16} /><span className="dsh-command-name">{localize('dshChat.selectKnowledge')}</span>
           <span className="dsh-command-description">{localize('dshChat.knowledgeDescription')}</span>
-        </DropdownMenuItem>}
-        {showKnowledgeSelection && config?.knowledgeBase?.enabled !== false && <DropdownMenuItem
-          aria-label={localize('dshChat.selectKnowledgeBases')} onSelect={() => { setOpen(false); setSelecting('org'); }} className="gap-2">
-          <Outlined.Books size={16} /><span className="dsh-command-name">{localize('dshChat.selectKnowledgeBases')}</span>
         </DropdownMenuItem>}
         </>}
         </ComposerMenuContext.Provider>
@@ -167,8 +166,7 @@ export function ChatResourceMenu({ shortcuts, config, disabled, showKnowledgeSel
       {(showTools || showWebSearch) && shortcut(localize('com_ui_tools'), <Outlined.Hammer size={16} />, () => openPage('tools'), { menu: true })}
       {(showFileUpload || showKnowledgeSelection) && <div className="action-divider flex items-center gap-0.5">
         {showFileUpload && shortcut(localize('com_ui_upload_files'), <Outlined.Attachment size={16} />, () => onFileUploadClick?.(), { inactive: fileUploadDisabled })}
-        {showKnowledgeSelection && shortcut(localize('dshChat.selectKnowledge'), <Outlined.FolderClose size={16} />, () => setSelecting('space'))}
-        {showKnowledgeSelection && config?.knowledgeBase?.enabled !== false && shortcut(localize('dshChat.selectKnowledgeBases'), <Outlined.Books size={16} />, () => setSelecting('org'))}
+        {showKnowledgeSelection && shortcut(localize('dshChat.selectKnowledge'), <Outlined.FolderClose size={16} />, () => setSelecting(true))}
       </div>}
     </div></TooltipProvider>}
     {!shortcuts && <div className="dsh-active-capabilities">
@@ -178,12 +176,8 @@ export function ChatResourceMenu({ shortcuts, config, disabled, showKnowledgeSel
         <Outlined.ListSuccess size={14} /><span>{localize('com_linsight_task_mode')}</span><Outlined.Close size={12} />
       </button>}
     </div>}
-    {selecting === 'space' && <KnowledgeSpaceDialog value={value} onConfirm={onChange} onClose={() => {
-      setSelecting(null);
-      requestAnimationFrame(returnFocus);
-    }} />}
-    {selecting === 'org' && <KnowledgeBaseDialog configured={config?.orgKbs} value={value} onConfirm={onChange} onClose={() => {
-      setSelecting(null);
+    {selecting && <KnowledgeSpaceDialog value={value} onConfirm={onChange} onClose={() => {
+      setSelecting(false);
       requestAnimationFrame(returnFocus);
     }} />}
   </>;

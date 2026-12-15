@@ -2,7 +2,7 @@ import { Button } from "@bisheng/ui";
 import { useTranslation } from "react-i18next";
 // @ts-expect-error -- the SVG loader type is not declared by the app.
 import Wxpro from "./icons/wxpro.svg?react";
-import Separator from "@/components/bs-comp/chatComponent/Separator";
+import { Separator } from "@/components/bs-comp/chatComponent/Separator";
 
 interface WeComLoginProps {
     /** Backend path that starts the authorization (from the availability API). */

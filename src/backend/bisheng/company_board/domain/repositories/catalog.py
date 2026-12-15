@@ -68,6 +68,8 @@ def employee_sources(tenant_id):
                 Flow.tenant_id == tenant_id,
                 Flow.status == FlowStatus.ONLINE.value,
                 Flow.flow_type == FlowType.WORKFLOW.value,
+                Flow.is_delete == 0,
+                Flow.creation_state == "READY",
             ),
         ),
         (

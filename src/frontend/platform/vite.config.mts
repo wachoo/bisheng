@@ -29,6 +29,49 @@ const serveBiamCallback: Connect.NextHandleFunction = (req, res, next) => {
   res.end(fs.readFileSync(path.resolve(__dirname, 'public/oauth2/index.html')));
 };
 
+/** Emit a dedicated HTML shell for the public /zh/enterprise/ download page. */
+function clientDownloadPageHtml(): Plugin {
+  let outDir = path.resolve(__dirname, 'build');
+  return {
+    name: 'client-download-page-html',
+    apply: 'build',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const entry = path.join(outDir, 'index.html');
+      if (!fs.existsSync(entry)) return;
+      const title = 'G-WORK Desktop';
+      const description = '下载 G-WORK Desktop 桌面客户端（Windows / macOS）';
+      const icon = `${app_env.BASE_URL}/assets/g-work-desktop.svg`;
+      const shareImage = `${app_env.BASE_URL}/assets/g-work-desktop.png`;
+      let html = fs.readFileSync(entry, 'utf8');
+      html = html.replace(
+        /<link rel="icon"[^>]*>/i,
+        `<link rel="icon" type="image/svg+xml" href="${icon}" />`,
+      );
+      html = html.replace(
+        /<title>[\s\S]*?<\/title>/i,
+        `<title>${title}</title>` +
+          `<meta name="description" content="${description}" />` +
+          `<meta property="og:title" content="${title}" />` +
+          `<meta property="og:description" content="${description}" />` +
+          `<meta property="og:type" content="website" />` +
+          `<meta property="og:image" content="${shareImage}" />` +
+          `<meta name="twitter:card" content="summary" />`,
+      );
+      // The public download page must not inherit tenant/admin brand title or favicon.
+      html = html.replace(
+        /<script\b[^>]*\bsrc="[^"]*\/assets\/bisheng\/brand-runtime\.js[^"]*"[^>]*><\/script>/i,
+        '',
+      );
+      const targetDir = path.join(outDir, 'zh', 'enterprise');
+      fs.mkdirSync(targetDir, { recursive: true });
+      fs.writeFileSync(path.join(targetDir, 'index.html'), html);
+    },
+  };
+}
+
 /** Compile the public UI preset only inside this feature, preserving the legacy app theme. */
 function dshContentSafetyStyles(): Plugin {
   const require = createRequire(import.meta.url);
@@ -307,6 +350,7 @@ export default defineConfig(({ command, mode }) => {
       }
     },
     plugins: [
+      clientDownloadPageHtml(),
       {
         name: 'biam-callback',
         enforce: 'pre',

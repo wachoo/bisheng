@@ -91,13 +91,13 @@ async def test_upload_rejects_invalid_input(packages, overrides):
         await packages.upload(**upload_kwargs(**overrides))
 
 
-async def test_upload_starts_unpublished_and_duplicate_conflicts(packages):
+async def test_upload_starts_unpublished_and_duplicate_hash_conflicts(packages):
     row = await packages.upload(**upload_kwargs())
     assert row.published is False
     assert row.sha256 == hashlib.sha256(b"x" * 1024).hexdigest()
     assert packages.storage.objects[row.object_key] == b"x" * 1024
 
-    with pytest.raises(DshClientPackageConflictError):
+    with pytest.raises(DshClientPackageDuplicateError):
         await packages.upload(**upload_kwargs())
     assert len(packages.storage.objects) == 1
 
@@ -111,8 +111,38 @@ async def test_macos_intel_and_apple_silicon_are_distinct_builds(packages):
     )
     assert (intel.arch, silicon.arch) == ("x64", "arm64")
 
+    rebuilt = await packages.upload(
+        **upload_kwargs(content=b"rebuilt-silicon", platform="macos", arch="arm64", file_name="again.dmg")
+    )
+    assert (rebuilt.arch, rebuilt.version, rebuilt.published) == ("arm64", "3.1.0", False)
+    assert rebuilt.sha256 != silicon.sha256
+
+
+async def test_same_version_different_hash_upload_allowed_but_publish_blocked(packages):
+    old = await packages.upload(**upload_kwargs())
+    await packages.set_published(old.id, True)
+
+    new = await packages.upload(**upload_kwargs(content=b"y" * 1024, file_name="rebuilt.exe"))
+    assert new.published is False
+    assert new.sha256 != old.sha256
+    assert await packages.has_published_conflict(new) is True
     with pytest.raises(DshClientPackageConflictError):
-        await packages.upload(**upload_kwargs(platform="macos", arch="arm64", file_name="again.dmg"))
+        await packages.set_published(new.id, True)
+
+    await packages.set_published(old.id, False)
+    assert await packages.has_published_conflict(new) is False
+    published = await packages.set_published(new.id, True)
+    assert published.published is True
+
+
+async def test_deleting_old_version_resolves_conflict(packages):
+    old = await packages.upload(**upload_kwargs())
+    await packages.set_published(old.id, True)
+    new = await packages.upload(**upload_kwargs(content=b"y" * 1024, file_name="rebuilt.exe"))
+
+    await packages.delete(old.id)
+    assert await packages.has_published_conflict(new) is False
+    assert (await packages.set_published(new.id, True)).published is True
 
 
 async def test_upload_rejects_duplicate_content_hash(packages):
@@ -208,4 +238,6 @@ def test_client_package_view_exposes_sha256_to_public_and_admin():
     public = _view(row, admin=False)
     assert public["sha256"] == "a" * 64
     assert "created_at" not in public
-    assert _view(row, admin=True)["sha256"] == "a" * 64
+    admin = _view(row, admin=True, has_published_conflict=True)
+    assert admin["sha256"] == "a" * 64
+    assert admin["has_published_conflict"] is True

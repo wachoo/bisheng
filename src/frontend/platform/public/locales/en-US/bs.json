@@ -4483,6 +4483,7 @@
       "uploading": "Uploading {{percent}}%",
       "processing": "Uploaded; saving…",
       "uploadFailed": "Upload failed",
+      "versionConflictHint": "A published installer with this version exists. Take the old record offline or delete it before enabling this one.",
       "uploadTasks": "Uploads",
       "clearFinished": "Clear finished",
       "allowedHint": "Supports {{types}}; one file up to {{limit}}",
@@ -4513,6 +4514,12 @@
       "version": "Version {{version}}",
       "download": "Download",
       "footer": "Installers are published by your administrator. Contact them if a download fails."
+    },
+    "clientDownloadPreview": {
+      "title": "Preview",
+      "empty": "No client download URL is configured",
+      "hint": "Open the configured client download URL in a new window",
+      "open": "Open client download URL"
     },
     "enterprisePlugins": "Enterprise plugins",
     "businessOn": "Enabled",

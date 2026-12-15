@@ -8,7 +8,7 @@
 
 ## 1. 目标与非目标
 
-- **目标**：给部署提供一个「管理员上传 → 发布 → 公开下载」的 G-WORK Desktop 安装包通道：管理端在 `/dsh` 新增「APP下载」页签（列表含上传时间、拖拽与后台异步上传、操作列开关控制发布/下线），上传时保存安装包 SHA-256，供上传去重与客户端获新升级判断及下载校验；公开页 `域名/zh/enterprise/` 免登录展示已发布安装包。
+- **目标**：给部署提供一个「管理员上传 → 发布 → 公开下载」的 G-WORK Desktop 安装包通道：管理端在 `/dsh` 新增「APP下载」页签（列表含上传时间、拖拽与后台异步上传、「发布」列开关控制发布/下线、操作列仅删除），上传时保存安装包 SHA-256，供上传去重与客户端获新升级判断及下载校验；公开页 `域名/zh/enterprise/` 免登录展示已发布安装包。
 - **非目标**：Linux、客户端自动下载安装流程、下载统计、CDN/外链、按租户分发、安装包签名校验（仅提供 SHA-256 摘要）。
 
 ## 2. 关键约束
@@ -28,7 +28,7 @@
   - A. 新建 `dsh_client_package` 表（SQLModel，自动 `create_all`）。
   - B. 复用 `config` 表存 JSON 列表。
 - **选定**：A。
-- **原因**：需要唯一约束（平台 + 处理器 + 版本）、发布状态、删除单条与对象键管理；JSON 方案在并发上传与删除对象时无法保证一致性。新表通过 `create_all` 创建；后续为已有表增加字段（`arch`、`sha256`）使用 Alembic 修订。
+- **原因**：需要内容去重（`sha256` 唯一约束）、发布状态、删除单条与对象键管理；JSON 方案在并发上传与删除对象时无法保证一致性。新表通过 `create_all` 创建；后续为已有表增加字段（`arch`、`sha256`）、调整约束使用 Alembic 修订（版本唯一约束已按同版本不同内容可共存的要求移除）。
 - **何时该重新考虑**：安装包数量进入数百条、需要分页/审计时，再加索引或独立模块。
 
 ### 决策 2：下载走后端流式代理，不用预签名 URL
@@ -78,12 +78,12 @@
 - **约束**：C7 禁止 store 直接调用 HTTP，store（`src/store/clientPackageUploads.ts`）只提供状态动作，API 调用留在 `src/pages/DshPage/client-download/clientPackageUpload.ts`。上传进度只保证 SPA 页面切换期间可见；整页刷新/关闭会中止浏览器请求，本方案不承诺跨刷新续传。
 - **拒绝/校验**：拖拽区与文件选择共用本地类型/大小校验（1024 MiB），服务端仍做最终校验；进度面板区分“上传中（X%）→ 上传完成、正在保存 → 已上传/上传失败”，失败保留错误原因并支持清除已完成任务。
 
-### 决策 7：SHA-256 作为去重依据（唯一约束 + 服务预检）
+### 决策 7：上传只按 SHA-256 去重；版本冲突在发布时人工解决
 
-- **备选**：仅按 `(platform, arch, version)` 去重；或客户端计算 hash 后提交做去重。
-- **选定**：服务端 `sha256` + 数据库唯一约束 `uq_dsh_client_package_sha256`（Alembic `v310_f029_client_package_sha256_unique`），服务层在写入对象存储前先查重。
-- **原因**：相同安装包改版本号/文件名重复上传会产生垃圾对象与重复记录；hash 是内容身份，适合去重。客户端自报 hash 不可信，必须用服务端计算结果。
-- **顺序与并发**：先查同平台/处理器/版本（26178），再查同 hash（26180）；并发上传由 `(platform, arch, version)` 与 `sha256` 双唯一约束兜底，仓储层捕获 `IntegrityError` 时按 hash 是否已存在区分 26180/26178。`sha256` 可空以兼容历史记录，MySQL/DM8 唯一约束允许多个 NULL。
+- **备选**：按 `(platform, arch, version)` 唯一约束拦截上传；或允许同版本不同 hash 共存、只阻止同版本同时发布。
+- **选定**：上传只按服务端计算的 `sha256` 去重（唯一约束 `uq_dsh_client_package_sha256` + 服务层写对象前预检）；移除 `(platform, arch, version)` 唯一约束（Alembic `v310_f029_client_package_drop_version_unique`）；发布时由服务检查是否存在同平台/处理器/版本的已发布记录。
+- **原因**：相同安装包改版本号/文件名重复上传会产生垃圾对象与重复记录，必须按内容 identity 拦截；但同版本号重打包（hash 不同）是合理重建场景，不能在上传阶段丢弃，否则管理员必须先删旧包才可以上传新包。允许先保留新包，列表/上传结果返回 `has_published_conflict`，管理员自行下线或删除旧已发布记录后再启用新包。
+- **并发与约束**：`sha256` 唯一约束保证并发同内容上传只有一条成功，仓储层 `IntegrityError` 按 hash 命中返回 26180；`(platform, arch, version)` 不再唯一，故并发同版本不同内容均可入库，但发布前的服务检查（`has_published_version_conflict`）和开关禁用保证不会同时发布两条同版本记录。`sha256` 可空以兼容历史记录，MySQL/DM8 唯一约束允许多个 NULL。
 
 ### 决策 8：客户端获新升级接口以 SHA-256 判断，而不是版本字符串
 
@@ -100,9 +100,9 @@
 
 ### 4.1 数据流
 
-**上传**：`/dsh`「APP下载」页签 → 拖拽/点击选择文件 → `startClientPackageUpload` 写入全局上传 store 并发起 `POST /api/v1/dsh/admin/client-packages`（multipart，携带 XHR 进度）→ 校验平台/处理器/版本/扩展名/大小 → 查同版本/同 hash 去重 → 分块计算 SHA-256 并回绕文件流 → MinIO `client-packages/<id>/<filename>` → 写 `dsh_client_package`（`published=false`，含 `sha256`）→ 全局进度面板显示进度/结果，成功后列表自动刷新。
+**上传**：`/dsh`「APP下载」页签 → 拖拽/点击选择文件 → `startClientPackageUpload` 写入全局上传 store 并发起 `POST /api/v1/dsh/admin/client-packages`（multipart，携带 XHR 进度）→ 校验平台/处理器/版本/扩展名/大小 → 分块计算 SHA-256 并回绕文件流 → 按 hash 查重（26180）→ MinIO `client-packages/<id>/<filename>` → 写 `dsh_client_package`（`published=false`，含 `sha256`）→ 返回/列表附带 `has_published_conflict`；全局进度面板显示进度/结果，如冲突则提示先下线/删除旧版本，成功后列表自动刷新。
 
-**发布/下线**：操作列 `Switch` → `PATCH /api/v1/dsh/admin/client-packages/{id}` `{published:true|false}` → 更新状态与 `published_at`（开关 loading 锁拨，失败回弹保留原状态并提示）。
+**发布/下线**：「发布」列 `Switch` → `PATCH /api/v1/dsh/admin/client-packages/{id}` `{published:true|false}` → 发布前检查同平台/处理器/版本是否已有其他已发布记录（冲突返回 26178）；无冲突则更新状态与 `published_at`（开关 loading 锁拨，失败回弹保留原状态并提示；冲突行开关禁用并展示提示，操作列仅保留删除）。
 
 **公开下载**：`域名/zh/enterprise/` → `GET /api/v1/client-packages` → 只返回 `published=true` 且平台在 `windows/macos` 的记录（含 `sha256`）→ 点击下载 → `GET /api/v1/client-packages/{id}/download` → 校验已发布 → 流式读取 MinIO → 附件响应（摘要可用时带 `X-Checksum-Sha256`）。
 
@@ -125,7 +125,7 @@
 | `published` | bool | 默认 false |
 | `created_at` / `published_at` | datetime | UTC，去时区存储（沿用项目约定） |
 
-唯一约束：`(platform, arch, version)`、`(sha256)`（`uq_dsh_client_package_sha256`，历史 NULL 允许多行）。`sha256` 列由 Alembic 修订 `v310_f029_client_package_sha256` 添加，唯一约束由 `v310_f029_client_package_sha256_unique` 添加；新库由 `create_all` 直接建列与约束。
+唯一约束：仅 `(sha256)`（`uq_dsh_client_package_sha256`，历史 NULL 允许多行）。(`platform, arch, version`) 可重复（hash 不同）。`sha256` 列由 Alembic 修订 `v310_f029_client_package_sha256` 添加，hash 唯一约束由 `v310_f029_client_package_sha256_unique` 添加，版本唯一约束由 `v310_f029_client_package_drop_version_unique` 移除；新库由 `create_all` 直接按当前模型建表。
 
 公开响应（`GET /api/v1/client-packages`，包在 `resp_200` 的 `data` 里）：
 
@@ -135,7 +135,7 @@
    "download_url": "/api/v1/client-packages/<id>/download" }]
 ```
 
-管理响应在公开字段上增加 `published`、`created_at`。
+管理响应在公开字段上增加 `published`、`created_at`、`has_published_conflict`（存在其他同平台/处理器/版本的已发布记录时为 `true`，用于禁用发布开关并提示先下线/删除旧记录）。
 
 获新升级响应（`GET /api/v1/client-packages/latest`，包在 `resp_200` 的 `data` 里）：
 
@@ -151,10 +151,11 @@
 | 模块 / 文件 | 职责 | 不做什么 |
 |---|---|---|
 | `dsh/api/endpoints/client_packages.py` | HTTP：multipart、流式响应、权限依赖、返回 `sha256`/下载校验头/最新升级判断 | 不写校验细节与摘要计算 |
-| `dsh/domain/services/client_package.py` | 校验平台/版本/文件、去重、分块计算 SHA-256、存储、发布/删除、列表、升级判断 | 不碰 HTTP |
-| `dsh/domain/repositories/client_package.py` | 表读写、按版本/hash 查询、最新已发布查询、唯一约束冲突转换 | 不访问对象存储 |
+| `dsh/domain/services/client_package.py` | 校验平台/版本/文件、hash 去重、分块计算 SHA-256、存储、发布冲突检查/删除、列表、升级判断 | 不碰 HTTP |
+| `dsh/domain/repositories/client_package.py` | 表读写、按 hash 查询、同版本已发布冲突查询、最新已发布查询、hash 唯一约束冲突转换 | 不访问对象存储 |
 | `dsh/domain/models/client_package.py` | SQLModel 表声明（版本唯一 + hash 唯一） | — |
-| `platform/.../DshPage/client-download/*` | 管理页签 UI：拖拽、操作开关、发布/下线、删除 | 不直连 axios（走 API 层） |
+| `platform/.../DshPage/client-download/*` | 管理页签 UI：拖拽、「发布」列开关、删除、下载地址预览窗口 | 不直连 axios（走 API 层） |
+| `platform/.../DshPage/client-download/ClientDownloadPreviewPanel.tsx` | 参考外观设置 `BrandPreviewPanel` 的粘性预览窗口，展示并跳转 `dsh/browser-config.download_url` | 不发起额外请求（由 DshPage 已有配置传入） |
 | `platform/src/store/clientPackageUploads.ts` | 全局上传任务状态（C7：不调 HTTP） | 不发起请求 |
 | `platform/src/pages/DshPage/client-download/clientPackageUpload.ts` | 上传管理器：调 API、上报进度、更新 store | 不渲染 UI |
 | `platform/src/components/ClientPackageUploadPanel.tsx` | MainLayout 固定上传进度面板 | 不依赖当前路由 |
@@ -177,6 +178,9 @@
 | 11 | 前端 store 受 C7 约束不能直接发起 HTTP，但上传进度/状态需要跨页面保留 | 把 API 调用放进 store 会违反架构守卫 RULE-6 | store 只存任务与进度动作，HTTP 调用集中在 `clientPackageUpload.ts` 管理器，由页面事件触发 |
 | 12 | 浏览器刷新/关闭会中止 XHR，SPA 内路由切换不会 | 误以为“后台任务”可以跨刷新续传会导致进度面板与真实任务脱节 | 规格明确只保证 SPA 内离开当前页面仍可见/继续；面板成功后保留可清除，失败显示原因 |
 | 13 | 升级判断若用 `version` 字符串会受手填错误或“换版本不换包/换包不换版本”影响 | 客户端误判是否需要更新 | 统一以数据库保存的 `sha256` 对比，最新包与公开页使用同一 `created_at DESC, id DESC` 排序 |
+| 14 | 移除版本唯一约束后，同一 `(platform, arch, version)` 可同时存在多条记录（hash 不同） | 误以为版本仍唯一或同时发布两条同版本包，会导致客户端下载到哪条不确定 | 上传不按版本拦截；发布时服务检查 `has_published_version_conflict` 并拒绝，列表返回 `has_published_conflict` 禁用开关并提示；需人工下线/删除旧版本再启用新包 |
+| 15 | 前端表格列需区分「发布」状态与「操作」动作 | 开关留在操作列/状态列显示文字不符合最新交互 | 「发布」列使用 `Switch`（冲突时禁用并显示提示），操作列仅保留「删除」按钮 |
+| 16 | 平台 SPA 所有路由共用 `index.html`，静态 `<title>`/favicon 为 BISHENG；分享抓取不会执行 `brand-runtime.js` | 外部分享 `/zh/enterprise/` 时链接卡片仍显示 BISHENG 的 logo 与文案 | Vite 构建插件额外产出 `zh/enterprise/index.html`：G-WORK Desktop 标题/描述/OG 元信息、独立图标、移除 `brand-runtime.js`；页面组件运行时也设置标题与图标兜底 |
 
 ## 6. 对外契约与依赖
 
@@ -201,7 +205,7 @@
 | 码 | 场景 | HTTP |
 |---|---|---|
 | 26177 | 平台/版本/扩展名/大小/升级查询 hash 非法 | 400 |
-| 26178 | 同平台同版本已存在 | 409 |
+| 26178 | 同平台/处理器/版本已有已发布记录，需先下线或删除 | 409 |
 | 26179 | 安装包不存在或未发布 | 404 |
 | 26180 | 相同 SHA-256 的安装包文件已存在 | 409 |
 
@@ -216,13 +220,13 @@
 - 列表接口 `no-store`，发布/下线立即生效。
 - 删除先删库再删对象；对象删除失败只记录日志（孤儿对象不影响正确性）。
 - 安装包 SHA-256 由服务端对上传字节计算，不接受客户端提交值；管理端列表展示上传时间（`created_at`，UTC 转为浏览器本地时间）。
-- 同 SHA-256 内容去重由数据库唯一约束兜底，前端拖拽区校验仅作即时反馈，不替代后端校验。
+- 上传只按 SHA-256 去重并由数据库唯一约束兜底，前端拖拽区校验仅作即时反馈，不替代后端校验；同版本不同 hash 的发布冲突通过服务检查、开关禁用与 26178 拒绝处理，需管理员人工处理旧记录。
 - 上传进度状态保存在内存 store，仅当前页面会话生命周期内有效；不持久化文件内容或跨刷新任务。
 
 ## 8. 测试策略
 
-- 后端：服务层单测（校验、重复版本、同 hash 内容去重、发布过滤、下载只允许已发布、上传后 `sha256` 与文件字节一致且流指针回绕、升级判断按 hash 匹配/不匹配/未提供、非法 hash 拒绝）；管理/公开视图返回 `sha256`；SQLite 内存库 + 假存储，不依赖 MinIO；Alembic 单 head 测试。
-- 前端：公开页渲染已发布列表与空状态；管理页签的拖拽选择、后台上传进度（上传中 → 处理中 → 成功）、上传时间列渲染、发布/下线开关切换；全局上传面板进度与清除已完成；`store` 不直接调用 HTTP；vitest。
+- 后端：服务层单测（校验、同 hash 内容去重、同版本不同 hash 允许上传、同版本已发布冲突拒绝发布、下线/删除旧记录后新包可发布、发布过滤、下载只允许已发布、上传后 `sha256` 与文件字节一致且流指针回绕、升级判断按 hash 匹配/不匹配/未提供、非法 hash 拒绝）；管理/公开视图返回 `sha256` 与冲突标记；SQLite 内存库 + 假存储，不依赖 MinIO；Alembic 单 head 测试。
+- 前端：公开页渲染已发布列表与空状态；管理页签的拖拽选择、后台上传进度（上传中 → 处理中 → 成功）、上传时间列渲染、「发布」列开关切换与冲突禁用提示、操作列仅删除；全局上传面板进度、冲突提示与清除已完成；`store` 不直接调用 HTTP；vitest。
 - 手工：
   - 管理端 `https://<域名>/dsh?tab=client-download`：拖拽 Windows/macOS 安装包 → 上传 → 切换页面仍看到进度 → 发布开关。
   - 公开页 `https://<域名>/zh/enterprise/`（无痕窗口、不登录）：看到已发布版本并可下载。

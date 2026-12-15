@@ -14,6 +14,7 @@ const task = {
     progress: 42,
     status: 'uploading' as const,
     error: null,
+    has_published_conflict: false,
     created_at: 1,
 }
 
@@ -31,8 +32,9 @@ describe('ClientPackageUploadPanel', () => {
         expect(screen.getByText('dsh.clientDownloadForm.uploading')).toBeInTheDocument()
         expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '42')
 
-        act(() => useClientPackageUploads.getState().markSuccess(task.id))
+        act(() => useClientPackageUploads.getState().markSuccess(task.id, true))
         expect(screen.getByText('dsh.clientDownloadForm.uploaded')).toBeInTheDocument()
+        expect(screen.getByText('dsh.clientDownloadForm.versionConflictHint')).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'dsh.clientDownloadForm.clearFinished' }))
         expect(screen.queryByRole('complementary')).toBeNull()
     })

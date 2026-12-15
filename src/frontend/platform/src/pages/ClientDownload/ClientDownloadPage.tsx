@@ -49,6 +49,30 @@ export function ClientDownloadPage() {
         return () => controller.abort();
     }, []);
 
+    useEffect(() => {
+        const previousTitle = document.title;
+        const baseUrl = (typeof __APP_ENV__ !== "undefined" && __APP_ENV__?.BASE_URL) || "";
+        const iconHref = `${baseUrl}/assets/g-work-desktop.svg`;
+        const existingIcon = document.querySelector<HTMLLinkElement>("link[rel~='icon']");
+        const previousIcon = existingIcon?.getAttribute("href") ?? null;
+        const icon = existingIcon ?? document.createElement("link");
+        if (!existingIcon) {
+            icon.rel = "icon";
+            document.head.appendChild(icon);
+        }
+        icon.href = iconHref;
+        document.title = "G-WORK Desktop";
+        return () => {
+            document.title = previousTitle;
+            if (existingIcon) {
+                if (previousIcon) existingIcon.href = previousIcon;
+                else existingIcon.remove();
+            } else {
+                icon.remove();
+            }
+        };
+    }, []);
+
     const groups = PLATFORM_ORDER.map((platform) => ({
         platform,
         items: (rows ?? []).filter((row) => row.platform === platform),

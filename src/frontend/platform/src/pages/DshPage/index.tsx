@@ -119,7 +119,7 @@ export function DshPage() {
               ) : !config.management_enabled ? (
                 <p>{t("dsh.managementUnavailable")}</p>
               ) : (
-                <ClientDownloadAdmin />
+                <ClientDownloadAdmin downloadUrl={config.download_url} />
               )
             ) : section === "usage-analysis" ? (
               !config ? (

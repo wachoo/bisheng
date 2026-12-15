@@ -4428,6 +4428,7 @@
       "uploading": "上传中 {{percent}}%",
       "processing": "上传完成，正在保存…",
       "uploadFailed": "上传失败",
+      "versionConflictHint": "同版本存在已发布安装包，请先下线或删除旧记录后再启用",
       "uploadTasks": "上传任务",
       "clearFinished": "清除已完成",
       "allowedHint": "支持 {{types}}，单文件不超过 {{limit}}",
@@ -4458,6 +4459,12 @@
       "version": "版本 {{version}}",
       "download": "下载",
       "footer": "安装包由平台管理员发布；如遇下载问题，请联系管理员。"
+    },
+    "clientDownloadPreview": {
+      "title": "预览",
+      "empty": "尚未配置客户端下载地址",
+      "hint": "在新窗口打开已配置的客户端下载地址",
+      "open": "前往客户端下载地址"
     },
     "enterprisePlugins": "企业插件",
     "businessOn": "已打开",

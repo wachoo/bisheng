@@ -172,3 +172,46 @@
 - 后端：`BISHENG_GATEWAY_HMAC_SECRET=test-only .venv/bin/python -m pytest test/dsh/test_client_packages.py test/database/test_alembic_single_head.py -q` → 19 passed；`ruff check` / `ruff format --check` 通过（改动文件）；`.venv/bin/python -m alembic heads` → 单 head `v310_f029_client_package_sha256_unique`。
 - 前端：`pnpm exec vitest run src/test/clientDownloadAdmin.test.tsx src/test/clientDownloadPage.test.tsx src/test/clientPackageUploadPanel.test.tsx src/pages/DshPage/dshPageNavigation.test.tsx` → 4 files / 29 passed；`pnpm --filter bisheng typecheck` → 1614 strict files 通过；改动文件 ESLint 通过；`pnpm check-i18n` 与 `pnpm --filter @bisheng/locales check` 通过。
 - `bash scripts/arch-guard.sh` 通过（无输出）。
+
+## 迭代任务（2026-12-15 第三批）
+
+- [x] **T019**: 上传去重仅按 hash，同版本不同 hash 允许保留并做发布冲突保护
+  **文件**: `src/backend/bisheng/dsh/domain/models/client_package.py`、`repositories/client_package.py`、`services/client_package.py`、`api/endpoints/client_packages.py`、`common/errcode/dsh.py`、`core/database/alembic/versions/v3_1_0_f029_client_package_drop_version_unique.py`、`test/dsh/test_client_packages.py`、`packages/locales/src/api_errors/*`
+  **逻辑**: 移除 `(platform, arch, version)` 唯一约束（取代 T017 的上传同版本拦截），上传仅按 `sha256` 查重（26180）；同版本不同 hash 的新包保存为未发布；管理视图返回 `has_published_conflict`；发布时服务检查同平台/处理器/版本是否已有其他已发布记录，冲突返回 26178；下线/删除旧记录后冲突解除；26178 文案更新为发布冲突说明。
+  **覆盖 AC**: AC-04, AC-17, AC-19
+  **依赖**: 无
+
+- [x] **T020**: 列表「发布」列开关与操作列仅删除
+  **文件**: `ClientDownloadAdmin.tsx`、`ClientPackageUploadPanel.tsx`、`store/clientPackageUploads.ts`、`clientPackageUpload.ts`、`controllers/API/clientPackages.ts`、`public/locales/{zh-Hans,en-US,ja}/bs.json`、`test/clientDownloadAdmin.test.tsx`、`test/clientPackageUploadPanel.test.tsx`
+  **逻辑**: 「状态」列改「发布」列；开关移入「发布」列，冲突行禁用并显示提示；操作列只保留删除按钮；上传任务保存 `has_published_conflict` 并在全局面板成功态提示先下线/删除旧版本。
+  **覆盖 AC**: AC-01, AC-05, AC-06, AC-19
+  **依赖**: T019
+
+## 验证记录（2026-12-15 第三批）
+
+- 后端：`BISHENG_GATEWAY_HMAC_SECRET=test-only .venv/bin/python -m pytest test/dsh/test_client_packages.py test/database/test_alembic_single_head.py -q` → 21 passed；Ruff 通过；`.venv/bin/python -m alembic heads` → 单 head `v310_f029_client_package_drop_version_unique`。
+- 前端：`pnpm exec vitest run src/test/clientDownloadAdmin.test.tsx src/test/clientDownloadPage.test.tsx src/test/clientPackageUploadPanel.test.tsx src/pages/DshPage/dshPageNavigation.test.tsx` → 4 files / 30 passed；`pnpm check-i18n`、`@bisheng/locales check` 通过。
+
+## 迭代任务（2026-12-15 第四批）
+
+- [x] **T021**: APP下载页增加客户端下载地址预览窗口
+  **文件**: `src/frontend/platform/src/pages/DshPage/client-download/ClientDownloadPreviewPanel.tsx`、`ClientDownloadAdmin.tsx`、`DshPage/index.tsx`、`public/locales/{zh-Hans,en-US,ja}/bs.json`、`test/clientDownloadAdmin.test.tsx`
+  **逻辑**: 参考外观设置 `BrandPreviewPanel` 的粘性 aside 与 mock 浏览器框架；从 DshPage 已有 `dsh/browser-config.download_url` 传入，展示配置的客户端下载地址并提供预览窗口内与页面顶部两处新窗口跳转链接；未配置时展示空状态；管理页主区域改为左侧内容 + 右侧预览的响应式两栏布局。
+  **覆盖 AC**: AC-20
+  **依赖**: 无
+
+## 验证记录（2026-12-15 第四批）
+
+- 前端：相关 4 个测试文件 32 passed；1615 个 strict 文件类型检查通过；改动文件 ESLint、`pnpm check-i18n` 与 arch-guard 通过。
+
+## 迭代任务（2026-12-15 第五批）
+
+- [x] **T022**: 公开下载页去 BISHENG 品牌并补充分享元信息
+  **文件**: `src/frontend/platform/vite.config.mts`、`src/frontend/platform/src/pages/ClientDownload/ClientDownloadPage.tsx`、`src/frontend/platform/public/assets/g-work-desktop.{svg,png}`、`src/frontend/platform/src/test/clientDownloadPage.test.tsx`
+  **逻辑**: 新增 Vite `client-download-page-html` 构建插件，产出独立 `build/zh/enterprise/index.html`：静态 `<title>G-WORK Desktop</title>`、中文描述与 OG/Twitter 元信息、G-WORK Desktop 图标，并移除 `brand-runtime.js` 防止租户品牌覆盖；页面组件运行时同步设置标题与 favicon 并在卸载时恢复；原平台其他页面不受影响。
+  **覆盖 AC**: AC-21
+  **依赖**: 无
+
+## 验证记录（2026-12-15 第五批）
+
+- 前端：`clientDownloadPage.test.tsx` 与 `clientDownloadAdmin.test.tsx` 9 passed；通过 `vite build --outDir /tmp/gwork-enterprise-build` 验证生成 `zh/enterprise/index.html`（无 BISHENG 标题、无 brand-runtime、含新标题/描述/OG 元信息与 G-WORK 图标）。

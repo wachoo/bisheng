@@ -293,8 +293,11 @@ def _identical_turn_run(messages: list) -> tuple[tuple[tuple[str, str], ...] | N
     answers and interactive tools establish a fresh progress boundary.
     """
     turns = []
+    latest_write_success = None
     for m in reversed(messages):
-        role, _, _, _ = _msg_fields(m)
+        role, name, status, _ = _msg_fields(m)
+        if role == "tool" and name == "write_file" and status != "error" and latest_write_success is None:
+            latest_write_success = len(turns)
         if role in ("human", "user"):
             break
         if role not in ("ai", "assistant"):
@@ -315,6 +318,20 @@ def _identical_turn_run(messages: list) -> tuple[tuple[tuple[str, str], ...] | N
         if repeats > count:
             best = tuple(sorted({item for turn in cycle for item in turn}))
             count, matched = repeats, length
+    # Paging through a source file changes the read arguments, but does not
+    # change the effect of writing the very same bytes to the same path.
+    write = tuple(call for call in turns[0] if call[0] != "read_file")
+    if latest_write_success is not None and len(write) == 1 and write[0][0] == "write_file":
+        writes = 0
+        for index, turn in enumerate(turns):
+            actions = tuple(call for call in turn if call[0] != "read_file")
+            if not actions:
+                continue
+            if actions != write:
+                break
+            writes += 1
+            if index >= latest_write_success and writes > count:
+                best, count, matched = write, writes, index + 1
     if _is_pure_failure_run(messages, matched):
         return None, 0
     return best, count

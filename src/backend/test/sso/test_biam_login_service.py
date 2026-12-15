@@ -11,20 +11,28 @@ from sqlalchemy import text
 from sqlalchemy.exc import StatementError
 
 from bisheng.api.services.audit_log import AuditLogService
+from bisheng.common.errcode.platform_auth import PlatformAuthError
 from bisheng.common.errcode.tenant import NoTenantsAvailableError, TenantDisabledError
 from bisheng.common.errcode.user import UserForbiddenError, UserNoRoleForLoginError
 from bisheng.database.models.department import UserDepartmentDao
 from bisheng.database.models.tenant import TenantDao, UserTenantDao
 from bisheng.org_sync.domain.models.org_sync import OrgSyncConfig, encrypt_auth_config
+from bisheng.role.application import effective_roles
+from bisheng.sso_sync.api.endpoints import biam_login
 from bisheng.sso_sync.domain.repositories import wecom_phone_binding
 from bisheng.sso_sync.domain.services import biam_login_service as biam
+from bisheng.sso_sync.domain.services import biam_login_state
 from bisheng.sso_sync.domain.services import wecom_login_service as wecom
 from bisheng.sso_sync.domain.services.wecom_login_state import WeComPhoneState
 from bisheng.tenant.domain.services.user_tenant_sync_service import UserTenantSyncService
 from bisheng.user.domain.models.user import User
 from bisheng.user.domain.repositories import login_identity
-from bisheng.user.domain.services import auth, jwt_secret
 from bisheng.user.domain.services import user as accounts
+from bisheng.user.domain.services.account_identity_service import AccountIdentityService
+from test.platform_auth.test_platform_api import app_for
+from test.platform_auth.test_platform_api import runtime as _runtime
+
+runtime = _runtime
 
 SERVICE = biam.BiamLoginService
 IDP = "https://biam.cggc.cn:1443/idp/oauth2"
@@ -102,7 +110,7 @@ async def test_public_registration_cannot_assign_an_sso_login_phone(monkeypatch)
     class ReachedInsert(Exception):
         pass
 
-    async def inspect_insert(user):
+    async def inspect_insert(user, *, bootstrap):
         assert user.source == "local" and user.phone_number is None
         raise ReachedInsert
 
@@ -114,11 +122,9 @@ async def test_public_registration_cannot_assign_an_sso_login_phone(monkeypatch)
             multi_tenant=SimpleNamespace(enabled=False),
         ),
     )
-    monkeypatch.setattr(accounts.UserDao, "aget_by_external_id", AsyncMock(return_value=None))
-    monkeypatch.setattr(accounts.UserDao, "aget_user", AsyncMock(return_value=True))
     monkeypatch.setattr(accounts.UserService, "_resolve_registration_tenant_id", AsyncMock(return_value=1))
     monkeypatch.setattr(accounts.UserService, "decrypt_md5_password_strict", lambda _: "hashed")
-    monkeypatch.setattr(accounts.UserDao, "add_user_and_default_role", inspect_insert)
+    monkeypatch.setattr(AccountIdentityService, "acreate_local", inspect_insert)
     user = UserCreate(user_name="employee", external_id="example", password="pw", source="wecom", phone_number=PHONE)
     with pytest.raises(ReachedInsert):
         await accounts.UserService.user_register(user)
@@ -170,10 +176,18 @@ async def test_account_refusals_issue_no_session(rows, error, provider, request_
     finalizer.assert_not_awaited()
 
 
-async def test_phone_lookup_counts_disabled_duplicates_and_excludes_aliases(monkeypatch, async_db_session):
+@pytest.fixture
+async def user_table(async_db_session):
     # The common SQLite fixture predates these user columns; complete only its local schema.
-    for column in ["disable_source VARCHAR(32)", "dsh_profile_version INTEGER NOT NULL DEFAULT 0"]:
+    for column in [
+        "disable_source VARCHAR(32)", "dsh_profile_version INTEGER NOT NULL DEFAULT 0",
+        "account_rule_version INTEGER", "account_match_key VARCHAR(64)",
+        "nickname_customized BOOLEAN", "legacy_sso_name VARCHAR(128)",
+    ]:
         await async_db_session.execute(text(f"ALTER TABLE user ADD COLUMN {column}"))
+
+
+async def test_phone_lookup_counts_disabled_duplicates_and_excludes_aliases(monkeypatch, async_db_session, user_table):
     async_db_session.add_all(
         [
             User(user_name="Alice", phone_number=f" {PHONE} ", password="x", delete=0),
@@ -221,59 +235,49 @@ async def test_provider_log_only_identifies_stage_and_safe_error(raw, safe, monk
 
 
 @pytest.fixture
-def session_services(monkeypatch):
-    user = User(user_id=3, user_name="Local Person", phone_number=PHONE, password="x")
+def session_services(monkeypatch, runtime, request_response):
+    service, _, _ = runtime
+    request_response[0].scope["app"] = app_for(service)
+    monkeypatch.setattr(service, "issue", AsyncMock(wraps=service.issue))
+    user = User(user_id=7, user_name="Local Person", phone_number=PHONE, password="x")
     monkeypatch.setattr(biam, "login_candidates_by_phone", AsyncMock(return_value=[user]))
-    conf = SimpleNamespace(
-        jwt_iss="fixture",
-        jwt_token_expire_time=3600,
-        max_age=3600,
-        path="/",
-        domain=None,
-        secure=True,
-        httponly=True,
-        samesite="lax",
-    )
-    settings = SimpleNamespace(cookie_conf=conf, multi_tenant=SimpleNamespace(enabled=True))
-    monkeypatch.setattr(auth, "settings", settings)
-    monkeypatch.setattr(accounts, "settings", settings)
-    monkeypatch.setattr(jwt_secret, "resolve_jwt_secret", lambda: "test-signing-key" * 3)
-    monkeypatch.setattr(accounts.UserRoleDao, "aget_user_roles", AsyncMock(return_value=[SimpleNamespace(role_id=1)]))
+    monkeypatch.setattr(accounts, "settings", SimpleNamespace(multi_tenant=SimpleNamespace(enabled=True)))
+    policy = SimpleNamespace(is_identity_admin=False, role_ids=[2])
+    monkeypatch.setattr(effective_roles, "load_effective_roles", AsyncMock(return_value=policy))
+    monkeypatch.setattr(accounts.DepartmentDao, "aget_user_admin_departments", AsyncMock(return_value=[]))
+    monkeypatch.setattr(accounts.LoginUser, "is_home_tenant_admin", AsyncMock(return_value=False))
+    monkeypatch.setattr(accounts.LoginUser, "user_has_workbench_or_admin_effective_menu", AsyncMock(return_value=True))
     monkeypatch.setattr(UserDepartmentDao, "aget_user_primary_department", AsyncMock(return_value=None))
     monkeypatch.setattr(
-        UserTenantDao, "aget_user_tenants_with_details", AsyncMock(return_value=[{"tenant_id": 7, "status": "active"}])
+        UserTenantDao, "aget_user_tenants_with_details", AsyncMock(return_value=[{"tenant_id": 9, "status": "active"}])
     )
-    monkeypatch.setattr(UserTenantDao, "aget_active_user_tenant", AsyncMock(return_value=SimpleNamespace(tenant_id=7)))
+    monkeypatch.setattr(UserTenantDao, "aget_active_user_tenant", AsyncMock(return_value=SimpleNamespace(tenant_id=9)))
     monkeypatch.setattr(UserTenantDao, "aupdate_last_access_time", AsyncMock())
-    monkeypatch.setattr(UserTenantSyncService, "sync_user", AsyncMock(return_value=SimpleNamespace(id=7)))
+    monkeypatch.setattr(UserTenantSyncService, "sync_user", AsyncMock(return_value=SimpleNamespace(id=9)))
     monkeypatch.setattr(
         TenantDao, "aget_by_id", AsyncMock(return_value=SimpleNamespace(status="active", tenant_name="Test"))
     )
     monkeypatch.setattr(accounts.UserDao, "aget_token_version", AsyncMock(return_value=4))
-    redis = SimpleNamespace(aget=AsyncMock(return_value=None), aset=AsyncMock())
+    redis = SimpleNamespace(aget=AsyncMock(return_value=None))
     monkeypatch.setattr(accounts, "get_redis_client", AsyncMock(return_value=redis))
     monkeypatch.setattr(
         accounts.LoginUser, "init_login_user", AsyncMock(return_value=SimpleNamespace(is_global_super=False))
     )
-    monkeypatch.setattr(
-        accounts.LoginUser, "user_entry_payload_for_read", AsyncMock(return_value={"default_entry": "workspace"})
-    )
     monkeypatch.setattr(AuditLogService, "user_login", MagicMock())
+    monkeypatch.setattr(AuditLogService, "record", MagicMock())
     monkeypatch.setattr(accounts.telemetry_service, "log_event", AsyncMock())
-    return redis
+    return service
 
 
 async def test_consented_wecom_phone_unlocks_biam_for_the_same_account(
-    provider, request_response, session_services, async_db_session, monkeypatch
+    provider, request_response, session_services, async_db_session, user_table, monkeypatch
 ):
-    for column in ["disable_source VARCHAR(32)", "dsh_profile_version INTEGER NOT NULL DEFAULT 0"]:
-        await async_db_session.execute(text(f"ALTER TABLE user ADD COLUMN {column}"))
     config = wecom.WeComLoginConfig(1, "corp", "test-secret", "agent")
     await async_db_session.execute(text("INSERT INTO tenant(id,tenant_code,tenant_name) VALUES(1,'root','Root')"))
     async_db_session.add(OrgSyncConfig(id=1, tenant_id=1, provider="wecom", config_name="test",
         auth_type="api_key", status="active",
         auth_config=encrypt_auth_config({"corpid": config.corpid, "agent_id": config.agent_id})))
-    user = User(user_id=3, user_name="Existing member", source="wecom", external_id="wx-member", password="x")
+    user = User(user_id=7, user_name="Existing member", source="wecom", external_id="wx-member", password="x")
     async_db_session.add(user)
     await async_db_session.commit()
 
@@ -304,24 +308,45 @@ async def test_consented_wecom_phone_unlocks_biam_for_the_same_account(
     assert parse_qs(urlsplit(landing).fragment)["flow"] == ["done"]
 
     result = await SERVICE.complete_login("biam-code", *request_response)
-    claims = auth.AuthJwt().decode_jwt_token(result.data.access_token)
-    assert claims["user_id"] == user.user_id and claims["tenant_id"] == 7
-
-
-async def test_verified_identity_uses_existing_local_session(provider, request_response, session_services):
-    request, response = request_response
-    result = await SERVICE.complete_login("encoded+code", request, response)
     assert result.status_code == 200
-    token = result.data.access_token
-    assert auth.AuthJwt().decode_jwt_token(token) == {
-        "user_id": 3,
-        "user_name": "Local Person",
-        "tenant_id": 7,
-        "token_version": 4,
-    }
-    cookie = response.headers["set-cookie"]
-    assert f"access_token_cookie={token}" in cookie and "HttpOnly" in cookie and "Secure" in cookie
-    session_services.aset.assert_awaited_once_with(accounts.USER_CURRENT_SESSION.format(3), token, 7200)
+    session_services.issue.assert_awaited_once_with(user.user_id, 9, "bisheng-web", pending=True)
+
+
+async def test_biam_portal_callback_binds_verified_web_session(provider, request_response, session_services, monkeypatch):
+    app = request_response[0].app
+    app.include_router(biam_login.router, prefix="/api/v1")
+    keys = {}
+    store = SimpleNamespace(
+        set=AsyncMock(side_effect=lambda key, value, ex: keys.setdefault(key, value)),
+        delete=AsyncMock(side_effect=lambda key: int(keys.pop(key, None) is not None)),
+    )
+    redis = SimpleNamespace(async_connection=store)
+    monkeypatch.setattr(biam_login_state, "get_redis_client", AsyncMock(return_value=redis))
+    origin = "https://platform.example"
+    callback = "/api/v1/user/biam/callback"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=origin) as client:
+        portal = await client.get(callback, params={"code": "discarded", "state": "STATE"})
+        assert portal.headers["location"] == "/api/v1/user/biam/authorize?from_portal=true"
+        start = await client.get(portal.headers["location"])
+        state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+        assert state != "STATE"
+        result = await client.get(callback, params={"code": "encoded+code", "state": state})
+        assert result.status_code == 302 and result.headers["location"] == "/?biam_login=1"
+        assert not keys and "__Host-biam_login" not in client.cookies
+        cookie = next(c for c in result.headers.get_list("set-cookie") if c.startswith("access_token_cookie="))
+        assert "HttpOnly" in cookie and "Secure" in cookie and "Max-Age=300" in cookie
+        pending = (await client.get("/api/v1/auth/session")).json()["data"]
+        assert pending["delivery_state"] == "PENDING_WEB_BIND"
+        bound = await client.post(
+            "/api/v1/auth/web-bootstrap", headers={"origin": origin, "x-csrf-token": pending["csrf_token"]}
+        )
+        sid = pending["session_id"]
+        assert bound.json()["data"]["delivery_state"] == "BOUND"
+        assert f"platform_refresh_{sid}" in client.cookies
+        client.cookies.set("platform_session_hint", sid)
+        session = (await client.get("/api/v1/auth/session")).json()["data"]
+        assert session["session_id"] == sid and session["delivery_state"] == "BOUND"
+        assert session["user"]["id"] == 7 and session["tenant"]["id"] == 9
     assert accounts.telemetry_service.log_event.await_args.kwargs["event_data"].method == "biam"
     AuditLogService.user_login.assert_called_once()
     requests, _ = provider
@@ -347,10 +372,20 @@ async def test_verified_identity_uses_existing_local_session(provider, request_r
     ]
 
 
-@pytest.mark.parametrize("case", ["role", "inactive", "history", "disabled"])
+async def test_rejected_session_never_reports_login_success(provider, request_response, session_services, monkeypatch):
+    session_services.issue.side_effect = PlatformAuthError("session_revoked")
+    monkeypatch.setattr(biam_login, "consume_state", AsyncMock(return_value=True))
+    response = await biam_login.callback(request_response[0], code="code", state="verified")
+    assert response.headers["location"] == "/?biam_error=access"
+    assert "access_token_cookie" not in response.headers["set-cookie"]
+    AuditLogService.user_login.assert_not_called()
+    accounts.telemetry_service.log_event.assert_not_awaited()
+
+
+@pytest.mark.parametrize("case", ["role", "inactive", "history", "other_tenant", "disabled"])
 async def test_existing_access_gates_precede_session(case, monkeypatch, provider, request_response, session_services):
     if case == "role":
-        monkeypatch.setattr(accounts.UserRoleDao, "aget_user_roles", AsyncMock(return_value=[]))
+        effective_roles.load_effective_roles.return_value.role_ids = []
         monkeypatch.setattr(accounts.DepartmentDao, "aget_user_admin_departments", AsyncMock(return_value=[]))
         monkeypatch.setattr(accounts.UserGroupDao, "aget_user_admin_group", AsyncMock(return_value=[]))
         result = await SERVICE.complete_login("code", *request_response)
@@ -360,9 +395,12 @@ async def test_existing_access_gates_precede_session(case, monkeypatch, provider
             monkeypatch.setattr(UserTenantDao, "aget_user_tenants_with_details", AsyncMock(return_value=[]))
         elif case == "history":
             monkeypatch.setattr(UserTenantDao, "aget_active_user_tenant", AsyncMock(return_value=None))
+        elif case == "other_tenant":
+            other_tenant = SimpleNamespace(tenant_id=8)
+            monkeypatch.setattr(UserTenantDao, "aget_active_user_tenant", AsyncMock(return_value=other_tenant))
         else:
             monkeypatch.setattr(TenantDao, "aget_by_id", AsyncMock(return_value=SimpleNamespace(status="disabled")))
         with pytest.raises(TenantDisabledError if case == "disabled" else NoTenantsAvailableError):
             await SERVICE.complete_login("code", *request_response)
     assert "set-cookie" not in request_response[1].headers
-    session_services.aset.assert_not_awaited()
+    session_services.issue.assert_not_awaited()

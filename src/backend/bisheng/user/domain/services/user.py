@@ -43,6 +43,7 @@ from bisheng.database.models.department import DepartmentDao
 from bisheng.database.models.user_group import UserGroupDao
 from bisheng.permission.domain.services.legacy_rbac_sync_service import LegacyRBACSyncService
 from bisheng.user.domain.models.user import User, UserCreate, UserDao, UserLogin, UserRead
+from bisheng.user.domain.schemas.password_identity import PasswordLoginIdentity
 from bisheng.utils import generate_uuid, get_request_ip, md5_hash
 from bisheng.utils.constants import RSA_KEY
 
@@ -688,8 +689,8 @@ class UserService:
     @classmethod
     async def complete_verified_login(
         cls, request: Request, db_user: User, *, method: str, require_current_tenant: bool = False
-    ) -> UnifiedResponseModel:
-        """Apply platform access checks and issue the session for an authenticated local account."""
+    ) -> PasswordLoginIdentity | UnifiedResponseModel:
+        """Return the verified identity or an access refusal. The caller issues the session."""
 
         # Multi-tenant login flow
         tenant_id = None
@@ -846,8 +847,6 @@ class UserService:
                     exc,
                 )
 
-        from bisheng.user.domain.schemas.password_identity import PasswordLoginIdentity
-
         fresh_token_version = await UserDao.aget_token_version(db_user.user_id)
         return PasswordLoginIdentity(
             user=db_user,
@@ -860,7 +859,7 @@ class UserService:
         )
 
     @classmethod
-    async def complete_password_login(cls, request, identity):
+    async def record_login_success(cls, request: Request, identity: PasswordLoginIdentity, *, method: str):
         from bisheng.api.services.audit_log import AuditLogService
 
         login_user = await LoginUser.init_login_user(
@@ -871,9 +870,14 @@ class UserService:
             user_id=identity.user.user_id,
             event_type=BaseTelemetryTypeEnum.USER_LOGIN,
             trace_id=trace_id_var.get(),
-            event_data=UserLoginEventData(method="password"),
+            event_data=UserLoginEventData(method=method),
             tenant_id=identity.tenant_id,
         )
+        return login_user
+
+    @classmethod
+    async def complete_password_login(cls, request, identity):
+        login_user = await cls.record_login_success(request, identity, method="password")
         entry = await LoginUser.user_entry_payload_for_read(
             identity.user, role_ids=identity.role_ids, is_department_admin=identity.is_department_admin
         )
@@ -883,7 +887,6 @@ class UserService:
     async def user_login(cls, request: Request, user: UserLogin, auth_jwt: AuthJwt = Depends()):
         """Compatibility adapter; identity validation is shared with /auth/login."""
         from bisheng.api.services.audit_log import AuditLogService
-        from bisheng.user.domain.schemas.password_identity import PasswordLoginIdentity
 
         identity = await cls.authenticate_password(request, user)
         if not isinstance(identity, PasswordLoginIdentity):

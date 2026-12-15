@@ -215,3 +215,16 @@
 ## 验证记录（2026-12-15 第五批）
 
 - 前端：`clientDownloadPage.test.tsx` 与 `clientDownloadAdmin.test.tsx` 9 passed；通过 `vite build --outDir /tmp/gwork-enterprise-build` 验证生成 `zh/enterprise/index.html`（无 BISHENG 标题、无 brand-runtime、含新标题/描述/OG 元信息与 G-WORK 图标）。
+
+## 迭代任务（2026-12-15 第六批）
+
+- [x] **T023**: 公开下载页分享 logo 改为系统浏览器标签图标（上传/更新后生效）
+  **文件**: `src/backend/bisheng/brand/domain/services/brand_service.py`、`src/backend/bisheng/brand/api/endpoints/brand.py`、`src/backend/bisheng/api/router.py`、`src/backend/test/brand/test_brand_service.py`、`src/backend/test/api/test_route_login_guard.py`、`src/frontend/packages/api-client/src/requestScopeRoutes.json`、`src/frontend/platform/vite.config.mts`、`src/frontend/platform/src/pages/ClientDownload/ClientDownloadPage.tsx`、`src/frontend/platform/src/test/clientDownloadPage.test.tsx`
+  **逻辑**: 品牌服务新增 `get_favicon()` 读取当前配置的 favicon 对象；新增 PUBLIC `GET /api/v1/brand/favicon` 返回上传的图标字节（未上传/读取失败 302 到内置默认图标，`no-store`）；Vite 生成页的 `<link rel="icon">`、`og:image` 与页面运行时 favicon 统一指向该稳定地址；移除硬编码 `g-work-desktop.{svg,png}` 分享图文件。
+  **覆盖 AC**: AC-21
+  **依赖**: T022
+
+## 验证记录（2026-12-15 第六批）
+
+- 后端：`test/brand/test_brand_service.py` 7 passed（上传 favicon 字节/类型读取、默认回退 302、响应头）；`test/admin/test_request_scope_registry.py` 等 scope 元数据校验通过；Ruff 通过；`export_request_scopes.py` 已重新生成 `requestScopeRoutes.json`（新增 `GET /api/v1/brand/favicon`，scope `public`）。
+- 前端：`clientDownloadPage.test.tsx` 4 passed；受影响 4 个前端测试文件 33 passed；`pnpm --filter bisheng typecheck` 通过；`vite build --outDir /tmp/gwork-enterprise-build-favicon` 产物校验 `<link rel="icon" href="/api/v1/brand/favicon">`、`og:image` 同地址、标题仍为 `G-WORK Desktop`。

@@ -180,7 +180,8 @@
 | 13 | 升级判断若用 `version` 字符串会受手填错误或“换版本不换包/换包不换版本”影响 | 客户端误判是否需要更新 | 统一以数据库保存的 `sha256` 对比，最新包与公开页使用同一 `created_at DESC, id DESC` 排序 |
 | 14 | 移除版本唯一约束后，同一 `(platform, arch, version)` 可同时存在多条记录（hash 不同） | 误以为版本仍唯一或同时发布两条同版本包，会导致客户端下载到哪条不确定 | 上传不按版本拦截；发布时服务检查 `has_published_version_conflict` 并拒绝，列表返回 `has_published_conflict` 禁用开关并提示；需人工下线/删除旧版本再启用新包 |
 | 15 | 前端表格列需区分「发布」状态与「操作」动作 | 开关留在操作列/状态列显示文字不符合最新交互 | 「发布」列使用 `Switch`（冲突时禁用并显示提示），操作列仅保留「删除」按钮 |
-| 16 | 平台 SPA 所有路由共用 `index.html`，静态 `<title>`/favicon 为 BISHENG；分享抓取不会执行 `brand-runtime.js` | 外部分享 `/zh/enterprise/` 时链接卡片仍显示 BISHENG 的 logo 与文案 | Vite 构建插件额外产出 `zh/enterprise/index.html`：G-WORK Desktop 标题/描述/OG 元信息、独立图标、移除 `brand-runtime.js`；页面组件运行时也设置标题与图标兜底 |
+| 16 | 平台 SPA 所有路由共用 `index.html`，静态 `<title>`/favicon 为 BISHENG；分享抓取不会执行 `brand-runtime.js` | 外部分享 `/zh/enterprise/` 时链接卡片仍显示 BISHENG 的 logo 与文案 | Vite 构建插件额外产出 `zh/enterprise/index.html`：G-WORK Desktop 标题/描述/OG 元信息、移除 `brand-runtime.js`；页面组件运行时设置标题；页面与分享 logo 统一由 PUBLIC `GET /api/v1/brand/favicon` 提供系统当前品牌 favicon（上传/更新后立即生效，`no-store`） |
+| 17 | 品牌 favicon 上传到 MinIO 后 runtime-config 返回的是 7 天有效期的预签名 URL，而分享抓取需要稳定且可更新的公开图片地址 | 直接把预签名 URL 写进静态分享页会过期，且 Vite 构建时无法知道上传后的对象路径；分享抓取也不执行 JS | 新增 PUBLIC `GET /api/v1/brand/favicon`：按当前品牌配置从 public bucket 读取上传的 favicon 并直接返回字节与正确 Content-Type；未上传或读取失败时 302 到内置默认 favicon；响应 `Cache-Control: no-store`，静态分享页与页面运行时都引用该稳定地址 |
 
 ## 6. 对外契约与依赖
 
@@ -190,6 +191,7 @@
 - `GET /api/v1/client-packages/latest`（PUBLIC）— 按 `platform`/`arch` 查询最新已发布安装包，可选 `current_sha256` 返回 `has_update` 与 `package`，`Cache-Control: no-store`。
 - `GET /api/v1/client-packages/{id}/download`（PUBLIC）— 附件流；未发布/不存在返回 404（错误码 26179）；摘要存在时带 `X-Checksum-Sha256` 响应头。
 - `GET/POST /api/v1/dsh/admin/client-packages`、`PATCH/DELETE .../{id}`（PLATFORM，全局管理员）— 管理端使用；上传成功后返回含 `sha256`、`created_at` 的管理视图。
+- `GET /api/v1/brand/favicon`（PUBLIC）— 当前系统品牌 favicon 图片（外观设置上传/更新后即生效），公开下载页 `<link rel="icon">` 与分享图使用；未上传时 302 到内置默认图标；`Cache-Control: no-store`。
 
 ### 6.2 我依赖的
 

@@ -42,7 +42,8 @@
 | TC-CDL-014 | 相同内容 hash 去重 | P0 | A1，已有 F1 对应记录 | 1. 将同一 F1 复制改名为 `copy.exe`，修改版本号为未使用版本后上传。<br>2. 查看提示与列表。 | 1. 返回 26180 提示安装包文件已存在。<br>2. 列表不新增记录，对象存储不新增对象。 | 待执行 | — |
 | TC-CDL-015 | 客户端获新升级判断 | P0 | 已发布记录 | 1. 请求 `GET /api/v1/client-packages/latest?platform=windows&arch=x64&current_sha256=<最新hash>`。<br>2. 将 `current_sha256` 改为不同的 64 位 hash 再请求。<br>3. 不传 `current_sha256` 再请求。 | 1. `has_update=false`，`package` 为最新已发布包。<br>2. `has_update=true`，`package` 为最新已发布包。<br>3. `has_update=true`。<br>4. 无已发布包时 `package=null, has_update=false`。 | 待执行 | — |
 | TC-CDL-016 | 客户端下载地址预览窗口 | P1 | A1，URL2；「接入设置」已配置客户端下载地址 | 1. 打开 URL2。<br>2. 查看右侧预览窗口与模拟浏览器框架，确认页面只有一处「前往客户端下载地址」超链接。<br>3. 点击「前往客户端下载地址」。<br>4. 将接入设置下载地址留空保存后再次打开 URL2。 | 1. 右侧显示「预览」窗口与「客户端下载地址」标识。<br>2. 模拟浏览器框架内 iframe 渲染出完整客户端下载页；仅一处跳转超链接。<br>3. 新窗口打开该地址。<br>4. 预览窗口显示「尚未配置客户端下载地址」空状态且无跳转链接。 | 待执行 | — |
-| TC-CDL-017 | 公开页分享不带 BISHENG 品牌 | P0 | 已发布安装包 | 1. 打开无痕窗口访问 URL1，查看标签页标题/图标。<br>2. 查看页面源码 `<head>` 的 title/description/og 元信息与 favicon。<br>3. 将 URL1 分享到外部聊天/抓取工具查看链接卡片。 | 1. 标题为「G-WORK Desktop」，图标为 G-WORK Desktop 图标，不出现 BISHENG logo。<br>2. 静态 head 含 G-WORK Desktop 标题/描述/OG 元信息，不含 BISHENG 标题与 brand-runtime 脚本。<br>3. 链接卡片不显示 BISHENG logo 与文案。 | 待执行 | — |
+| TC-CDL-017 | 公开页分享使用系统浏览器标签图标 | P0 | 已发布安装包；外观设置已上传 G-WORK favicon | 1. 打开无痕窗口访问 URL1，查看标签页标题/图标。<br>2. 查看页面源码 `<head>` 的 title/description/og 元信息与 favicon。<br>3. 将 URL1 分享到外部聊天/抓取工具查看链接卡片。 | 1. 标题为「G-WORK Desktop」，图标与系统当前浏览器标签图标一致。<br>2. 静态 head 含 G-WORK Desktop 标题/描述/OG 元信息，`icon` 与 `og:image` 均指向 `/api/v1/brand/favicon`，不含 BISHENG 标题与 brand-runtime 脚本。<br>3. 链接卡片图标与系统当前浏览器标签图标一致，不显示 BISHENG 文案。 | 待执行 | — |
+| TC-CDL-018 | 更新浏览器标签图标后分享图标同步更新 | P0 | A1，已上传旧 favicon | 1. 访问 `GET /api/v1/brand/favicon` 记录返回图片。<br>2. 在外观设置上传新的 favicon 并保存生效。<br>3. 无痕窗口重新访问 URL1 并再次请求 `GET /api/v1/brand/favicon`，再次分享 URL1。 | 1. 接口直接返回当前 favicon 图片（响应 `Cache-Control: no-store`）。<br>2. 新 favicon 生效，浏览器标签图标更新。<br>3. 接口返回新图片，链接卡片图标同步为新 favicon。 | 待执行 | — |
 
 ## 用例依据与待确认项
 
@@ -65,3 +66,4 @@
 | TC-CDL-015 | AC-18 | design §3 决策 8、§6.1 | 升级判断基于 sha256；历史 null 摘要记录按无法确认相同处理 |
 | TC-CDL-016 | AC-20 | design §4.3、外观设置 `BrandPreviewPanel` | 预览窗口读取 `dsh/browser-config.download_url`，不发起额外接口请求 |
 | TC-CDL-017 | AC-21 | design §5 #16、Vite `client-download-page-html` 插件 | 分享抓取不执行 JS，需同时校验静态 `zh/enterprise/index.html` |
+| TC-CDL-018 | AC-21 | design §5 #17、`BrandService.get_favicon`、PUBLIC `/api/v1/brand/favicon` | 未上传 favicon 时接口 302 到内置默认图标；分享平台可能缓存旧卡片，需重新抓取验证 |

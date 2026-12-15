@@ -4518,7 +4518,6 @@
     "clientDownloadPreview": {
       "title": "Preview",
       "empty": "No client download URL is configured",
-      "hint": "Open the configured client download URL in a new window",
       "open": "Open client download URL"
     },
     "enterprisePlugins": "Enterprise plugins",

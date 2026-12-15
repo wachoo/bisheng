@@ -196,7 +196,7 @@
 
 - [x] **T021**: APP下载页增加客户端下载地址预览窗口
   **文件**: `src/frontend/platform/src/pages/DshPage/client-download/ClientDownloadPreviewPanel.tsx`、`ClientDownloadAdmin.tsx`、`DshPage/index.tsx`、`public/locales/{zh-Hans,en-US,ja}/bs.json`、`test/clientDownloadAdmin.test.tsx`
-  **逻辑**: 参考外观设置 `BrandPreviewPanel` 的粘性 aside 与 mock 浏览器框架；从 DshPage 已有 `dsh/browser-config.download_url` 传入，展示配置的客户端下载地址并提供预览窗口内与页面顶部两处新窗口跳转链接；未配置时展示空状态；管理页主区域改为左侧内容 + 右侧预览的响应式两栏布局。
+  **逻辑**: 参考外观设置 `BrandPreviewPanel` 的粘性 aside 与 mock 浏览器框架；从 DshPage 已有 `dsh/browser-config.download_url` 传入，在模拟浏览器框架内通过 iframe 渲染完整客户端下载页，并在页面顶部提供唯一一处「前往客户端下载地址」新窗口跳转超链接（预览地址栏仅展示文本）；未配置时展示空状态；管理页主区域改为左侧内容 + 右侧预览的响应式两栏布局。
   **覆盖 AC**: AC-20
   **依赖**: 无
 

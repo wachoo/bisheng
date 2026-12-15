@@ -1,4 +1,3 @@
-import { Button } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
 import { useTranslation } from "react-i18next";
 
@@ -6,7 +5,7 @@ interface ClientDownloadPreviewPanelProps {
     downloadUrl: string | null;
 }
 
-/** Mirrors the appearance-settings preview aside, linking to the configured download page. */
+/** Mirrors the appearance-settings preview aside, rendering the full configured download page. */
 export function ClientDownloadPreviewPanel({ downloadUrl }: ClientDownloadPreviewPanelProps) {
     const { t } = useTranslation();
     const url = downloadUrl?.trim() || null;
@@ -28,28 +27,20 @@ export function ClientDownloadPreviewPanel({ downloadUrl }: ClientDownloadPrevie
                         <span className="size-2 rounded-full bg-border" />
                         <span className="size-2 rounded-full bg-border" />
                         <span className="size-2 rounded-full bg-border" />
-                        <a
-                            href={url}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                        <span
                             title={url}
-                            className="min-w-0 flex-1 truncate rounded bg-background px-3 py-1 text-xs text-primary hover:underline"
+                            className="min-w-0 flex-1 truncate rounded bg-background px-3 py-1 text-xs text-text-2"
                         >
                             {url}
-                        </a>
+                        </span>
                     </div>
-                    <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 bg-background p-6 text-center">
-                        <div className="flex size-12 items-center justify-center rounded-md bg-muted/60 text-text-2">
-                            <Outlined.DeviceDesktopExchange className="size-6" aria-hidden="true" />
-                        </div>
-                        <p className="text-sm text-text-2">{t("dsh.clientDownloadPreview.hint")}</p>
-                        <Button asChild variant="solid">
-                            <a href={url} target="_blank" rel="noopener noreferrer">
-                                <Outlined.Eye className="mr-1.5 size-4" aria-hidden="true" />
-                                {t("dsh.clientDownloadPreview.open")}
-                            </a>
-                        </Button>
-                    </div>
+                    <iframe
+                        title={t("dsh.clientDownloadPreview.title")}
+                        src={url}
+                        className="block h-[520px] w-full border-0 bg-background"
+                        loading="lazy"
+                        sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-downloads"
+                    />
                 </div>
             ) : (
                 <div className="flex min-h-[220px] items-center justify-center rounded-md border border-dashed border-border-base bg-muted/30 p-6">

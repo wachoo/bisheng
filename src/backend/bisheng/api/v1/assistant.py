@@ -97,11 +97,11 @@ async def prepare_chat_attachment(
     from bisheng.api.services.assistant_agent import AssistantAgent
     from bisheng.assistant.domain.services.chat_attachments import prepare_file
 
-    await require_business_action(login_user, resource_type="assistant", resource_id=assistant_id, action="use")
+    await require_business_action(login_user, resource_type="assistant", resource_id=assistant_id, action="visible")
     assistant = await AssistantService.get_one_assistant(assistant_id)
     if not assistant:
         raise HTTPException(status_code=404, detail="助手不存在。")
-    model = await AssistantAgent.configured_model(assistant.model_name, assistant.runtime_driver)
+    model = await AssistantAgent.configured_model(assistant.model_name, assistant.runtime_driver, login_user=login_user)
     try:
         result = await prepare_file(file, login_user.user_id, model, assistant, ocr, check_vision)
     except ValueError as exc:

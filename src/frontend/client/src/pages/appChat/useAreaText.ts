@@ -28,7 +28,10 @@ export const FileTypes = {
     MEDIA: ['.MP3', '.WAV', '.M4A', '.AAC', '.FLAC', '.OGG', '.MP4', '.MOV', '.AVI', '.MKV', '.WEBM'],
 }
 
-export const useAreaText = (restoreAttachments: (items: AssistantAttachment[]) => void) => {
+export const useAreaText = (
+    restoreAttachments: (items: AssistantAttachment[]) => void,
+    onSubmit: (suggestion: string) => void,
+) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null)
     const [_, setSubmitDataState] = useRecoilState(submitDataState)
     const [__, setRunningState] = useRecoilState(runningState)
@@ -171,7 +174,6 @@ export const useAreaText = (restoreAttachments: (items: AssistantAttachment[]) =
     // 接收事件的处理
     useEffect(() => {
         const handleEvent = (event: CustomEvent) => {
-            console.log('处理自定义事件:', event.detail);
             const action = event.detail.action;
             switch (action) {
                 case EVENT_TYPE.FILE_ACCEPTS:
@@ -194,7 +196,7 @@ export const useAreaText = (restoreAttachments: (items: AssistantAttachment[]) =
                     })
                     break;
                 case EVENT_TYPE.INPUT_SUBMIT:
-                    handleSendClick(event.detail.data)
+                    onSubmit(event.detail.data)
                     break;
                 case EVENT_TYPE.RE_ENTER:
                     if (event.detail.autoSend) {
@@ -232,7 +234,7 @@ export const useAreaText = (restoreAttachments: (items: AssistantAttachment[]) =
         return () => {
             eventTarget.removeEventListener(AREA_TEXT_EVENT, handleEvent as EventListener);
         };
-    }, [chatId]);
+    }, [chatId, onSubmit, restoreAttachments]);
 
 
     return {

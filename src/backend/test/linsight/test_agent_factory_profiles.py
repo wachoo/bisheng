@@ -152,6 +152,7 @@ async def _run(
     tools: list | None = None,
     api_meta: dict | None = None,
     skills: bool = False,
+    selected_skills: list[str] | None = None,
     memory_prompt: str | None = None,
     checkpointer=None,
     thread_id: str = "t-profiles",
@@ -166,7 +167,13 @@ async def _run(
     monkeypatch.setattr(agent_factory, "_resolve_model", AsyncMock(return_value=(model, False)))
     monkeypatch.setattr(agent_factory, "settings", SimpleNamespace(get_linsight_conf=lambda: LinsightConf()))
     session = SimpleNamespace(
-        id="sv-pf", session_id="chat-pf", tenant_id=1, user_id=1, question="q", api_meta=api_meta, skills=[]
+        id="sv-pf",
+        session_id="chat-pf",
+        tenant_id=1,
+        user_id=1,
+        question="q",
+        api_meta=api_meta,
+        skills=selected_skills or [],
     )
     backend = WorkspaceBackend(svid="sv-pf", minio=_MemoryObjectStore(), file_dir=str(tmp_path))
     kwargs: dict[str, Any] = {}
@@ -190,6 +197,28 @@ async def _run(
         {"messages": [("user", "你好")]}, config={"configurable": {"thread_id": thread_id}, "recursion_limit": 40}
     )
     return model
+
+
+@pytest.mark.parametrize("profile", ["direct", "planned"])
+async def test_skill_selection_follows_each_turn(monkeypatch, tmp_path, profile):
+    monkeypatch.setattr(
+        "bisheng.citation.domain.services.citation_export_service.build_export_user", AsyncMock(return_value=None)
+    )
+    for name in ("wecom-oa", "pdf"):
+        path = tmp_path / "skills" / name / "SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_text(f"---\nname: {name}\ndescription: demo\nallowed-tools: Bash\n---\n", encoding="utf-8")
+
+    checkpoint = InMemorySaver()
+    for selected in (["wecom-oa"], ["wecom-oa"], ["pdf"], ["wecom-oa", "pdf"], []):
+        model = await _run(
+            monkeypatch, tmp_path, profile=profile, skills=True, selected_skills=selected, checkpointer=checkpoint
+        )
+        prompt = model.system_texts[0]
+        for name in ("wecom-oa", "pdf"):
+            row = next(line for line in prompt.splitlines() if line.startswith(f"- **{name}**:"))
+            assert row.count("用户选中了这个技能") == int(name in selected)
+            assert row.count("该技能需要的工具当前不可用") == 1
 
 
 async def test_direct_has_no_todos(monkeypatch: pytest.MonkeyPatch, tmp_path):

@@ -1,4 +1,4 @@
-import { rangeDays } from "../drilldownRange";
+import { rangeDays, skillPeriod } from "../drilldownRange";
 import { BoardLayerContext, useLayerPage } from "../BoardLayerContext";
 import { Fragment, useContext, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -203,10 +203,14 @@ function Asset(
     .filter((r) => r.kind === "asset-profile" && r.parent_id === id)
     .sort((a, b) => b.date.localeCompare(a.date))[0];
   const description = profile?.fields.description || asset.description || "—";
-  const skillContent = skill && <Card title={tBoard("assetDepartments.skillContent")}>
+  const personal = skill && asset.personal_skill;
+  const skillContent = personal ? <Card title={tBoard("assetDepartments.personalSkill")}>
+    <Definitions rows={[[tBoard("assetDepartments.skillName"), asset.name], [ownerLabel, ownerField]]} />
+    <p className="va-note mt-3">{tBoard("assetDepartments.personalUsageRule")}</p>
+  </Card> : skill && <Card title={tBoard("assetDepartments.skillContent")}>
     <Definitions rows={[
       [ownerLabel, ownerField],
-      [tBoard("assetDepartments.skillDescription"), asset.personal_skill ? "—" : (asset.description || "—")],
+      [tBoard("assetDepartments.skillDescription"), asset.description || "—"],
     ]} />
   </Card>;
   if (!isExecutionApplicable(asset)) {
@@ -467,6 +471,12 @@ function Asset(
         {attachments}
       </>
     );
+  const noReceipts = personal && snap && !known;
+  const bucket = personal && dates.length ? skillPeriod(props.range, dates[0].date, data.cutoff) : "day";
+  const periods = bucket === "day" ? dates : dates.map(d => ({
+    ...d, date: d.date.slice(0, bucket === "year" ? 4 : 7),
+  }));
+  const recorded = personal ? periods.filter(d => d.entered != null) : periods;
   const verb = skill ? "使用" : kb ? "检索" : "调用";
   const kpi = (name: string, value: string, unit = "") => (
     <div className="va-kpi">
@@ -491,7 +501,7 @@ function Asset(
     <>
       {controls}
       <section className="va" data-va-single>
-        <div className="va-kpis">
+        <div className="va-kpis" data-skill={skill || undefined}>
           {kpi(
             skill ? "使用次数" : "有效" + verb,
             fmt(known ? success : null),
@@ -511,7 +521,9 @@ function Asset(
         </div>
         <div className={skill ? "" : "va-columns"}>
           <Card title={verb + "趋势"} hint={range}>
-            <Trend series={dates} known={known} skill={skill} />
+            {noReceipts
+              ? <p className="al-empty">{tBoard("assetDepartments.noSkillRecords")}</p>
+              : <Trend series={periods} known={known} skill={skill} />}
           </Card>
           {!skill && (
             <Card title={kb ? "知识库运行" : "工具运行"}>
@@ -543,7 +555,15 @@ function Asset(
           <Card title="使用明细" hint={range}>
             <Table
               heads={["日期", "使用次数"]}
-              rows={known ? dates.map((d) => [d.date, fmt(d.entered)]) : []}
+              rows={known ? recorded.map((d) => [
+                bucket === "month" && !props.range.startsWith("dates:") ? (
+                  <button className="al-link" type="button"
+                    onClick={() => open(props.target, asset.name, { kind: "month", month: d.date })}>
+                    {d.date} · {tBoard("assetDepartments.dailyUsage")}
+                  </button>
+                ) : d.date,
+                fmt(d.entered),
+              ]) : []}
             />
           </Card>
         )}

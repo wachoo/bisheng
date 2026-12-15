@@ -108,12 +108,7 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
             "skill",
             select(
                 LinsightSkill.id,
-                case(
-                    (
-                        LinsightSkill.owner_user_id == 0,
-                        func.coalesce(func.nullif(LinsightSkill.display_name, ""), LinsightSkill.name),
-                    )
-                ),
+                func.coalesce(func.nullif(LinsightSkill.display_name, ""), LinsightSkill.name),
                 case((LinsightSkill.owner_user_id == 0, LinsightSkill.description)),
                 LinsightSkill.create_time,
                 case((LinsightSkill.owner_user_id != 0, LinsightSkill.owner_user_id), else_=LinsightSkill.created_by),
@@ -166,7 +161,7 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
             if prefix == "knowledge":
                 asset["knowledge_type"] = extra[0]
             if prefix == "skill" and extra[0]:
-                asset["name"] = personal_skill_name(ident)
+                asset["name"] = name or personal_skill_name(ident)
                 asset["personal_skill"] = True
             if owner:
                 owners.setdefault(owner, []).append(asset)

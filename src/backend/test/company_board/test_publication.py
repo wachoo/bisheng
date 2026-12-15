@@ -1017,7 +1017,7 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
                 {
                     "id": "skill:5",
                     "kind": "skill",
-                    "name": "个人 Skill #5",
+                    "name": "机密标题",
                     "description": None,
                     "created_at": skills["skill:5"]["created_at"],
                     "department_id": 9,
@@ -1025,6 +1025,12 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
                     "personal_skill": True,
                 },
             )
+            with patch("bisheng.company_board.domain.services.publication_report.attach_asset_topics", AsyncMock()):
+                _, _, report, _ = await publication_report(1, self.day.year, self.day, window=None)
+            personal = next(row for row in report if row.get("asset_key") == "skill:5")
+            self.assertEqual(personal["name"], "机密标题")
+            self.assertNotIn("机密说明", str(personal))
+            self.assertNotIn("private/b", str(personal))
             await LinsightSkillDao.set_owner_enabled(5, owner_user_id=9, enabled=False)
             _, assets = await load_catalog(1)
             self.assertNotIn("skill:5", {asset["id"] for asset in assets})

@@ -23,15 +23,15 @@ vi.mock("@/controllers/managementScope", () => ({
 
 beforeEach(() => vi.resetAllMocks());
 
-function showSkill(personal = false) {
+function showSkill(personal = false, active = false, open = vi.fn()) {
   const props: PrototypeDetailProps = {
     board: "lead", target: "asset:skill:27", title: "Usage Skill", period: "2026-12", range: "all",
     access: { lead: true, monitor: true, manage: true, resolve: true, assign_asset_department: true },
-    registers: [], changePeriod: vi.fn(), open: vi.fn(),
+    registers: [], changePeriod: vi.fn(), open,
     data: {
       year: 2026, month: 12, cutoff: "2026-12-10", catalog_as_of: "2026-12-10",
       assets: [{
-        id: "skill:27", kind: "skill", name: personal ? "Personal Skill #27" : "Usage Skill",
+        id: "skill:27", kind: "skill", name: personal ? "Monthly report" : "Usage Skill",
         department_id: 10, department_name: "Operations / Dispatch",
         personal_skill: personal, description: personal ? null : "Description",
       }],
@@ -55,11 +55,11 @@ function showSkill(personal = false) {
     name: "Legacy profile", parent_id: "skill:27", date: "2026-12-01",
     fields: { description: "Private legacy description" },
   });
-  render(<QueryClientProvider client={new QueryClient()}><BoardLayerContext.Provider value={{ active: false }}>
+  render(<QueryClientProvider client={new QueryClient()}><BoardLayerContext.Provider value={{ active }}>
     <SubjectDetail {...props} />
   </BoardLayerContext.Provider></QueryClientProvider>);
 
-  return within(screen.getByRole("heading", { name: "assetDepartments.skillContent" }).closest("article")!);
+  return within(screen.getByRole("heading", { name: personal ? "assetDepartments.personalSkill" : "assetDepartments.skillContent" }).closest("article")!);
 }
 
 function openSettings(isAdmin: boolean, submit = vi.fn()) {
@@ -87,7 +87,32 @@ it("shows a read-only department and Skill description even to a system administ
 it("keeps the legacy description out of the personal Skill detail", () => {
   const content = showSkill(true);
   expect(content.getByText("Operations / Dispatch")).toBeInTheDocument();
+  expect(content.getByText("Monthly report")).toBeInTheDocument();
+  expect(content.queryByText("assetDepartments.skillDescription")).not.toBeInTheDocument();
   expect(content.queryByText("Private legacy description")).not.toBeInTheDocument();
+});
+
+it("uses recorded personal Skill reads for KPIs, Beijing dates, trends and monthly drill-down", async () => {
+  vi.mocked(request.get).mockImplementation(async (url: string) => url.endsWith("asset-activity") ? {
+    known: true, last: "2026-12-08T16:10:00", series: [
+      { date: "2026-12-01", success: 0, failed: 0, entered: 6 },
+    ],
+  } : {});
+  const open = vi.fn();
+  showSkill(true, true, open);
+  const monthly = await screen.findByRole("button", { name: /2026-12.*dailyUsage/ });
+  expect(screen.getByRole("img")).toHaveTextContent("6");
+  const metrics = Array.from(document.querySelectorAll(".va-kpi b"), node => node.firstChild?.textContent);
+  expect(metrics).toEqual(["6", "0.6", "2026-12-09"]);
+  fireEvent.click(monthly);
+  expect(open).toHaveBeenCalledWith("asset:skill:27", "Monthly report", { kind: "month", month: "2026-12" });
+});
+
+it("explains missing personal Skill usage without claiming zero runs", async () => {
+  vi.mocked(request.get).mockResolvedValue({ known: false, series: [], last: null });
+  showSkill(true, true);
+  expect(await screen.findByText("assetDepartments.noSkillRecords")).toBeInTheDocument();
+  expect(document.querySelector(".va-kpi b")?.firstChild?.textContent).toBe("—");
 });
 
 it("hides the department field and skips its API for ordinary settings editors", () => {

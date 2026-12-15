@@ -1,6 +1,6 @@
 beforeAll(() => { global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }; });
 import { useState, type ReactNode } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ChatResourceMenu } from './ChatResourceMenu';
 import { useAgentToolPreferences } from './AgentToolSelector';
 import { ComposerSubmenu } from './ComposerSubmenu';
@@ -30,11 +30,17 @@ async function openMenu() {
 
 async function openTools() {
   fireEvent.click(screen.getByRole('menuitem', { name: 'com_ui_tools' }));
-  await screen.findByRole('menuitem', { name: 'dshChat.backToCapabilities' });
+  const search = await screen.findByRole('searchbox', { name: 'com_nav_tool_search' });
+  expect(search).toHaveFocus();
+  expect(screen.queryByRole('menuitem', { name: 'dshChat.backToCapabilities' })).toBeNull();
+  expect(screen.queryByText('com_ui_tools')).toBeNull();
+  return search;
 }
 
-function backToMenu() {
-  fireEvent.click(screen.getByRole('menuitem', { name: 'dshChat.backToCapabilities' }));
+async function reopenMenu() {
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  await openMenu();
 }
 
 test('toolbar shortcuts upload directly and open the tool list in one click', async () => {
@@ -44,7 +50,8 @@ test('toolbar shortcuts upload directly and open the tool list in one click', as
   fireEvent.click(screen.getByRole('button', { name: 'com_ui_upload_files' }));
   expect(upload).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'com_ui_tools' }));
-  expect(await screen.findByRole('menuitemcheckbox', { name: 'Web search' })).toBeInTheDocument();
+  expect(await screen.findByRole('searchbox', { name: 'com_nav_tool_search' })).toHaveFocus();
+  expect(screen.getByRole('menuitemcheckbox', { name: 'Web search' })).toBeInTheDocument();
 });
 
 test('add menu owns tool toggles and retains selection after reopening', async () => {
@@ -68,7 +75,7 @@ test('add menu owns tool toggles and retains selection after reopening', async (
   await openMenu();
   await openTools();
   expect(screen.getByRole('menuitemcheckbox', { name: 'Web search' })).toHaveAttribute('aria-checked', 'false');
-  backToMenu();
+  await reopenMenu();
   fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'com_linsight_task_mode' }));
   expect(research).toHaveBeenCalledTimes(1);
   await openMenu();
@@ -84,7 +91,7 @@ test('legacy search toggles through its existing callback; established chat keep
   await openTools();
   fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'com_tools_web_search' }));
   expect(change).toHaveBeenCalledWith(true);
-  backToMenu();
+  await reopenMenu();
   view.rerender(<RecoilRoot><ChatResourceMenu {...props} /></RecoilRoot>);
   expect(screen.queryByRole('menuitemcheckbox')).toBeNull();
   fireEvent.click(screen.getByRole('menuitem', { name: 'dshChat.selectKnowledge' }));
@@ -114,7 +121,7 @@ test('selected tools stay in the menu while task mode keeps its own control', as
   await openMenu();
   await openTools();
   fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'com_tools_web_search' }));
-  backToMenu();
+  await reopenMenu();
   fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'com_linsight_task_mode' }));
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   expect(screen.queryByRole('button', { name: 'com_tools_web_search' })).toBeNull();
@@ -161,21 +168,50 @@ test('selected platform tools keep their checkbox without a toolbar tag', async 
   expect(screen.getByRole('menuitemcheckbox', { name: 'Calculator' })).toHaveAttribute('aria-checked', 'true');
 });
 
+test('tool search filters by name and description without changing the selected tools', async () => {
+  const configured = [
+    ...tools,
+    { id: 3, name: 'Calculator', description: 'Arithmetic operations '.repeat(50).trim(), children: [{ id: 4, tool_key: 'calculator' }] },
+  ];
+  render(<RecoilRoot><ChatResourceMenu value={[]} onChange={jest.fn()} availableTools={configured} showTools /></RecoilRoot>);
+  await openMenu();
+  const search = await openTools();
+  fireEvent.keyDown(search, { key: 'Escape', isComposing: true });
+  expect(screen.getByRole('menu')).toBeInTheDocument();
+  fireEvent.change(search, { target: { value: 'ARITHMETIC' } });
+  const calculator = screen.getByRole('menuitemcheckbox', { name: 'Calculator' });
+  const calculatorName = within(calculator).getByText('Calculator');
+  expect(calculatorName.parentElement).not.toBe(calculator);
+  expect(calculatorName.parentElement).toContainElement(within(calculator).getByText(/^Arithmetic operations/));
+  expect(screen.queryByRole('menuitemcheckbox', { name: 'Web search' })).toBeNull();
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(calculator).toHaveFocus();
+  fireEvent.click(calculator);
+  expect(calculator).toBeChecked();
+  expect(screen.getByRole('menu')).toContainElement(search);
+
+  fireEvent.change(search, { target: { value: 'Web search' } });
+  expect(screen.getByRole('menuitemcheckbox', { name: 'Web search' })).not.toBeChecked();
+  expect(screen.queryByRole('menuitemcheckbox', { name: 'Calculator' })).toBeNull();
+  fireEvent.change(search, { target: { value: '' } });
+  expect(screen.getByRole('menuitemcheckbox', { name: 'Calculator' })).toBeChecked();
+});
+
 test('skills open a dedicated page and closing resets navigation', async () => {
   render(<RecoilRoot><ChatResourceMenu value={[]} onChange={jest.fn()} showFileUpload>
-    <ComposerSubmenu label="Skills" icon={<span />}><input aria-label="Search skills" /></ComposerSubmenu>
+    <ComposerSubmenu label="Skills" icon={<span />}><input type="search" data-composer-picker-search aria-label="Search skills" /></ComposerSubmenu>
   </ChatResourceMenu></RecoilRoot>);
   await openMenu();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Skills' }));
   expect(screen.queryByRole('menuitem', { name: 'com_ui_upload_files' })).toBeNull();
-  expect(screen.getByRole('textbox', { name: 'Search skills' })).toHaveFocus();
-  fireEvent.click(screen.getByRole('menuitem', { name: 'dshChat.backToCapabilities' }));
+  expect(screen.getByRole('searchbox', { name: 'Search skills' })).toHaveFocus();
+  await reopenMenu();
   expect(screen.getByRole('menuitem', { name: 'com_ui_upload_files' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Skills' }));
-  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+  fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   await openMenu();
-  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('searchbox')).toBeNull();
   expect(screen.getByRole('menuitem', { name: 'Skills' })).toBeInTheDocument();
 });
 
@@ -183,7 +219,7 @@ test('skills open a dedicated page and closing resets navigation', async () => {
 test('root starts with task mode and keeps skills and tools in separate second-level menus', async () => {
   render(<RecoilRoot><ChatResourceMenu value={[]} onChange={jest.fn()} availableTools={tools}
     showTools showResearch showFileUpload showKnowledgeSelection>
-    <ComposerSubmenu label="Skills" icon={<span />}><input aria-label="Search skills" /></ComposerSubmenu>
+    <ComposerSubmenu label="Skills" icon={<span />}><input type="search" data-composer-picker-search aria-label="Search skills" /></ComposerSubmenu>
   </ChatResourceMenu></RecoilRoot>);
   await openMenu();
   expect(screen.getAllByRole('menuitemcheckbox').map(row => row.getAttribute('aria-label'))).toEqual(['com_linsight_task_mode']);
@@ -192,9 +228,9 @@ test('root starts with task mode and keeps skills and tools in separate second-l
   await openTools();
   expect(screen.getByRole('menuitemcheckbox', { name: 'Web search' })).toBeInTheDocument();
   expect(screen.queryByRole('menuitem', { name: 'Skills' })).toBeNull();
-  backToMenu();
+  await reopenMenu();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Skills' }));
-  expect(screen.getByRole('textbox', { name: 'Search skills' })).toHaveFocus();
+  expect(screen.getByRole('searchbox', { name: 'Search skills' })).toHaveFocus();
   expect(screen.queryByRole('menuitemcheckbox', { name: 'Web search' })).toBeNull();
 });
 

@@ -29,6 +29,11 @@ export interface ClientPackageUpload {
     file: File;
 }
 
+export interface ClientPackageUploadOptions {
+    onProgress?: (percent: number) => void;
+    silent?: boolean;
+}
+
 const adminBase = "/api/v1/dsh/admin/client-packages";
 
 export const getPublishedClientPackages = (signal?: AbortSignal) =>
@@ -37,13 +42,26 @@ export const getPublishedClientPackages = (signal?: AbortSignal) =>
 export const getAdminClientPackages = (signal?: AbortSignal) =>
     request.get<unknown, ClientPackageAdmin[]>(adminBase, { signal });
 
-export const uploadClientPackage = ({ platform, arch, version, file }: ClientPackageUpload) => {
+export const uploadClientPackage = (
+    { platform, arch, version, file }: ClientPackageUpload,
+    options: ClientPackageUploadOptions = {},
+) => {
     const body = new FormData();
     body.append("platform", platform);
     body.append("arch", arch);
     body.append("version", version);
     body.append("file", file);
-    return request.post<unknown, ClientPackageAdmin>(adminBase, body);
+    return request.post<unknown, ClientPackageAdmin>(adminBase, body, {
+        silent: options.silent,
+        onUploadProgress: options.onProgress
+            ? (event: { loaded?: number; total?: number }) => {
+                  const total = event.total && event.total > 0 ? event.total : file.size;
+                  const percent =
+                      total > 0 ? Math.min(100, Math.round(((event.loaded ?? 0) * 100) / total)) : 0;
+                  options.onProgress?.(percent);
+              }
+            : undefined,
+    });
 };
 
 export const setClientPackagePublished = (id: string, published: boolean) =>

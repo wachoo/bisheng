@@ -3,7 +3,7 @@
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import col, select
 
-from bisheng.common.errcode.dsh import DshClientPackageConflictError
+from bisheng.common.errcode.dsh import DshClientPackageConflictError, DshClientPackageDuplicateError
 from bisheng.core.database import get_async_db_session
 from bisheng.dsh.domain.models.client_package import DshClientPackage, now
 
@@ -23,6 +23,33 @@ class DshClientPackageRepository:
             statement = select(DshClientPackage).where(DshClientPackage.id == package_id)
             return (await session.exec(statement)).one_or_none()
 
+    async def get_by_version(self, *, platform: str, arch: str, version: str) -> DshClientPackage | None:
+        async with get_async_db_session() as session:
+            statement = (
+                select(DshClientPackage)
+                .where(col(DshClientPackage.platform) == platform)
+                .where(col(DshClientPackage.arch) == arch)
+                .where(col(DshClientPackage.version) == version)
+            )
+            return (await session.exec(statement)).first()
+
+    async def get_by_sha256(self, sha256: str) -> DshClientPackage | None:
+        async with get_async_db_session() as session:
+            statement = select(DshClientPackage).where(col(DshClientPackage.sha256) == sha256)
+            return (await session.exec(statement)).first()
+
+    async def latest_published(self, *, platform: str, arch: str) -> DshClientPackage | None:
+        async with get_async_db_session() as session:
+            statement = (
+                select(DshClientPackage)
+                .where(col(DshClientPackage.published).is_(True))
+                .where(col(DshClientPackage.platform) == platform)
+                .where(col(DshClientPackage.arch) == arch)
+                .order_by(col(DshClientPackage.created_at).desc(), col(DshClientPackage.id).desc())
+                .limit(1)
+            )
+            return (await session.exec(statement)).first()
+
     async def create(self, **fields) -> DshClientPackage:
         async with get_async_db_session() as session:
             row = DshClientPackage(**fields)
@@ -31,6 +58,8 @@ class DshClientPackageRepository:
                 await session.commit()
             except IntegrityError as exc:
                 await session.rollback()
+                if fields.get("sha256") and await self.get_by_sha256(fields["sha256"]) is not None:
+                    raise DshClientPackageDuplicateError() from exc
                 raise DshClientPackageConflictError() from exc
             await session.refresh(row)
             return row

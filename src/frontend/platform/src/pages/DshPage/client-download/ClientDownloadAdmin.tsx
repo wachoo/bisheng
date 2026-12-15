@@ -1,6 +1,6 @@
-import { Button, Input, Select, toast } from "@bisheng/ui";
+import { Button, Input, Select, Switch, toast } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { type DragEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSelectLabels } from "@/components/bs-comp/formFields/useSelectLabels";
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
@@ -12,9 +12,10 @@ import {
     deleteClientPackage,
     getAdminClientPackages,
     setClientPackagePublished,
-    uploadClientPackage,
 } from "@/controllers/API/clientPackages";
 import { showApiError } from "@/controllers/request";
+import { useClientPackageUploads } from "@/store/clientPackageUploads";
+import { startClientPackageUpload } from "./clientPackageUpload";
 
 const PLATFORM_OPTIONS = [
     { value: "windows", label: "Windows" },
@@ -34,6 +35,8 @@ const ACCEPTED_FILES: Record<ClientPackagePlatform, string> = {
     windows: ".exe,.msi,.zip",
     macos: ".dmg,.pkg,.zip",
 };
+const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
+const MAX_UPLOAD_LABEL = "1024 MiB";
 
 function formatSize(bytes: number): string {
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
@@ -62,8 +65,10 @@ export function ClientDownloadAdmin() {
     const [arch, setArch] = useState<ClientPackageArch>("x64");
     const [version, setVersion] = useState("");
     const [file, setFile] = useState<File | null>(null);
-    const [busy, setBusy] = useState(false);
+    const [dragActive, setDragActive] = useState(false);
+    const [publishingId, setPublishingId] = useState<string | null>(null);
     const fileInput = useRef<HTMLInputElement>(null);
+    const uploadRevision = useClientPackageUploads((state) => state.revision);
 
     const load = useCallback(async (signal?: AbortSignal) => {
         try {
@@ -78,31 +83,54 @@ export function ClientDownloadAdmin() {
         const controller = new AbortController();
         void load(controller.signal);
         return () => controller.abort();
-    }, [load]);
+    }, [load, uploadRevision]);
 
-    const handleUpload = async () => {
-        if (!file || !version.trim() || busy) return;
-        setBusy(true);
-        try {
-            await uploadClientPackage({ platform, arch, version: version.trim(), file });
-            setVersion("");
+    const selectFile = (nextFile: File | null) => {
+        if (!nextFile) {
             setFile(null);
-            if (fileInput.current) fileInput.current.value = "";
-            await load();
-            toast.show({ type: "success", message: t("dsh.clientDownloadForm.uploaded") });
-        } catch (cause) {
-            showApiError(cause);
-        } finally {
-            setBusy(false);
+            return;
         }
+        const accepted = ACCEPTED_FILES[platform].split(",");
+        const validExtension = accepted.some((ext) => nextFile.name.toLowerCase().endsWith(ext));
+        if (!validExtension || nextFile.size <= 0 || nextFile.size > MAX_UPLOAD_BYTES) {
+            toast.show({
+                type: "error",
+                message: t("dsh.clientDownloadForm.allowedHint", {
+                    types: ACCEPTED_FILES[platform],
+                    limit: MAX_UPLOAD_LABEL,
+                }),
+            });
+            if (fileInput.current) fileInput.current.value = "";
+            return;
+        }
+        setFile(nextFile);
+    };
+
+    const handleDrop = (event: DragEvent<HTMLButtonElement>) => {
+        event.preventDefault();
+        setDragActive(false);
+        selectFile(event.dataTransfer.files?.[0] ?? null);
+    };
+
+    const handleUpload = () => {
+        if (!file || !version.trim()) return;
+        startClientPackageUpload({ platform, arch, version: version.trim(), file });
+        setVersion("");
+        setFile(null);
+        setDragActive(false);
+        if (fileInput.current) fileInput.current.value = "";
     };
 
     const handlePublished = async (row: ClientPackageAdmin, published: boolean) => {
+        if (publishingId !== null) return;
+        setPublishingId(row.id);
         try {
             await setClientPackagePublished(row.id, published);
             await load();
         } catch (cause) {
             showApiError(cause);
+        } finally {
+            setPublishingId(null);
         }
     };
 
@@ -127,80 +155,101 @@ export function ClientDownloadAdmin() {
     return (
         <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto px-6 py-5">
             {canEdit && (
-                <>
-                    <section className="flex flex-wrap items-end gap-3">
-                <label className="flex flex-col gap-1">
-                    <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.platform")}</span>
-                    <Select
-                        {...selectLabels}
-                        aria-label={t("dsh.clientDownloadForm.platform")}
-                        className="w-40"
-                        value={platform}
-                        options={PLATFORM_OPTIONS}
-                        onChange={(value) => {
-                            if (value === "windows" || value === "macos") {
-                                setPlatform(value);
-                                setArch("x64");
-                                setFile(null);
-                                if (fileInput.current) fileInput.current.value = "";
-                            }
-                        }}
-                    />
-                </label>
-                <label className="flex flex-col gap-1">
-                    <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.arch")}</span>
-                    <Select
-                        {...selectLabels}
-                        aria-label={t("dsh.clientDownloadForm.arch")}
-                        className="w-48"
-                        value={arch}
-                        options={ARCH_OPTIONS[platform].map((option) => ({
-                            value: option.value,
-                            label: t(option.label),
-                        }))}
-                        onChange={(value) => {
-                            if (value === "x64" || value === "arm64") setArch(value);
-                        }}
-                    />
-                </label>
-                <label className="flex flex-col gap-1">
-                    <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.version")}</span>
-                    <Input
-                        className="w-48"
-                        value={version}
-                        placeholder="3.1.0"
-                        onChange={(event) => setVersion(event.target.value)}
-                    />
-                </label>
-                <div className="flex flex-col gap-1">
-                    <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.file")}</span>
-                    <div className="flex items-center gap-2">
+                <section className="flex flex-col gap-3">
+                    <div className="flex flex-wrap items-end gap-3">
+                        <label className="flex flex-col gap-1">
+                            <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.platform")}</span>
+                            <Select
+                                {...selectLabels}
+                                aria-label={t("dsh.clientDownloadForm.platform")}
+                                className="w-40"
+                                value={platform}
+                                options={PLATFORM_OPTIONS}
+                                onChange={(value) => {
+                                    if (value === "windows" || value === "macos") {
+                                        setPlatform(value);
+                                        setArch("x64");
+                                        setFile(null);
+                                        if (fileInput.current) fileInput.current.value = "";
+                                    }
+                                }}
+                            />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                            <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.arch")}</span>
+                            <Select
+                                {...selectLabels}
+                                aria-label={t("dsh.clientDownloadForm.arch")}
+                                className="w-48"
+                                value={arch}
+                                options={ARCH_OPTIONS[platform].map((option) => ({
+                                    value: option.value,
+                                    label: t(option.label),
+                                }))}
+                                onChange={(value) => {
+                                    if (value === "x64" || value === "arm64") setArch(value);
+                                }}
+                            />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                            <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.version")}</span>
+                            <Input
+                                className="w-48"
+                                value={version}
+                                placeholder="3.1.0"
+                                onChange={(event) => setVersion(event.target.value)}
+                            />
+                        </label>
+                        <Button type="button" disabled={!file || !version.trim()} onClick={handleUpload}>
+                            {t("dsh.clientDownloadForm.upload")}
+                        </Button>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                        <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.file")}</span>
                         <input
                             ref={fileInput}
                             type="file"
                             accept={ACCEPTED_FILES[platform]}
                             className="hidden"
-                            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                            onChange={(event) => selectFile(event.target.files?.[0] ?? null)}
                         />
-                        <Button type="button" variant="outlined" onClick={() => fileInput.current?.click()}>
-                            {t("dsh.clientDownloadForm.chooseFile")}
-                        </Button>
-                        <span className="max-w-64 truncate text-body-sm text-text-2">
-                            {file?.name ?? t("dsh.clientDownloadForm.noFile")}
-                        </span>
+                        <button
+                            type="button"
+                            onClick={() => fileInput.current?.click()}
+                            onDragEnter={(event) => {
+                                event.preventDefault();
+                                setDragActive(true);
+                            }}
+                            onDragOver={(event) => {
+                                event.preventDefault();
+                                setDragActive(true);
+                            }}
+                            onDragLeave={() => setDragActive(false)}
+                            onDrop={handleDrop}
+                            className={`flex w-full items-center gap-3 rounded-xl border border-dashed px-4 py-3 text-left transition-colors ${
+                                dragActive
+                                    ? "border-primary bg-primary/5"
+                                    : "border-border-base hover:border-primary"
+                            }`}
+                        >
+                            <Outlined.Upload className="size-5 shrink-0 text-text-2" aria-hidden="true" />
+                            <span className="min-w-0 flex-1 truncate text-body text-text-1">
+                                {dragActive
+                                    ? t("dsh.clientDownloadForm.dropActive")
+                                    : file?.name ?? t("dsh.clientDownloadForm.dropHere")}
+                            </span>
+                            <span className="shrink-0 text-caption text-text-3">
+                                {t("dsh.clientDownloadForm.chooseFile")}
+                            </span>
+                        </button>
                     </div>
-                </div>
-                <Button type="button" loading={busy} disabled={!file || !version.trim()} onClick={() => void handleUpload()}>
-                    {t("dsh.clientDownloadForm.upload")}
-                </Button>
-            </section>
-            <p className="text-caption text-text-3">
-                {t("dsh.clientDownloadForm.allowedHint", {
-                    types: ACCEPTED_FILES[platform],
-                    limit: "1024 MiB",
-                })}
-            </p>
-                </>
+                    <p className="text-caption text-text-3">
+                        {t("dsh.clientDownloadForm.allowedHint", {
+                            types: ACCEPTED_FILES[platform],
+                            limit: MAX_UPLOAD_LABEL,
+                        })}
+                    </p>
+                </section>
             )}
 
             <section className="flex min-h-0 flex-col gap-2">
@@ -252,15 +301,21 @@ export function ClientDownloadAdmin() {
                                             : t("dsh.clientDownloadForm.unpublished")}
                                     </td>
                                     {canEdit && (
-                                        <td className="flex gap-2 py-2">
-                                            <Button
-                                                variant="text"
-                                                onClick={() => void handlePublished(row, !row.published)}
-                                            >
-                                                {row.published
-                                                    ? t("dsh.clientDownloadForm.unpublish")
-                                                    : t("dsh.clientDownloadForm.publish")}
-                                            </Button>
+                                        <td className="flex items-center gap-2 py-2">
+                                            <Switch
+                                                size="small"
+                                                checked={row.published}
+                                                loading={publishingId === row.id}
+                                                disabled={publishingId !== null && publishingId !== row.id}
+                                                aria-label={
+                                                    row.published
+                                                        ? t("dsh.clientDownloadForm.unpublish")
+                                                        : t("dsh.clientDownloadForm.publish")
+                                                }
+                                                onCheckedChange={(checked) => {
+                                                    void handlePublished(row, checked);
+                                                }}
+                                            />
                                             <Button variant="text" onClick={() => handleDelete(row)}>
                                                 <Outlined.Delete className="mr-1 size-4" />
                                                 {t("dsh.clientDownloadForm.delete")}

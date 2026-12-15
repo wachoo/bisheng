@@ -3,7 +3,7 @@
 import re
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -64,6 +64,24 @@ async def public_client_packages(
     response.headers["Cache-Control"] = "no-store"
     rows = await service.list_public()
     return resp_200([_view(row, admin=False) for row in rows])
+
+
+@router.get("/client-packages/latest")
+async def public_client_package_latest(
+    response: Response,
+    platform: str = Query(...),
+    arch: str = Query(DEFAULT_ARCH),
+    current_sha256: str | None = Query(default=None),
+    service: DshClientPackageService = Depends(client_package_service),
+):
+    response.headers["Cache-Control"] = "no-store"
+    row, has_update = await service.check_update(platform=platform, arch=arch, current_sha256=current_sha256)
+    return resp_200(
+        {
+            "has_update": has_update,
+            "package": _view(row, admin=False) if row is not None else None,
+        }
+    )
 
 
 @router.get("/client-packages/{package_id}/download")

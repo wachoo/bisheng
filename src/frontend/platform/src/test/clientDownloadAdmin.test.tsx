@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ClientDownloadAdmin } from '@/pages/DshPage/client-download/ClientDownloadAdmin'
@@ -6,8 +6,10 @@ import { userContext } from '@/contexts/userContext'
 import {
     getAdminClientPackages,
     setClientPackagePublished,
+    uploadClientPackage,
     type ClientPackageAdmin,
 } from '@/controllers/API/clientPackages'
+import { useClientPackageUploads } from '@/store/clientPackageUploads'
 
 vi.mock('@/controllers/API/clientPackages', () => ({
     getAdminClientPackages: vi.fn(),
@@ -30,12 +32,30 @@ const installer: ClientPackageAdmin = {
     download_url: null,
 }
 
+function renderAdmin() {
+    return render(
+        <userContext.Provider
+            value={{
+                user: { user_id: 1, user_name: 'admin', role: 'admin', tenant_id: 1 },
+                setUser: vi.fn(),
+                savedComponents: [],
+                addSavedComponent: vi.fn(),
+                checkComponentsName: vi.fn(),
+                delComponent: vi.fn(),
+            }}
+        >
+            <ClientDownloadAdmin />
+        </userContext.Provider>,
+    )
+}
+
 describe('ClientDownloadAdmin', () => {
     beforeEach(() => {
         vi.clearAllMocks()
+        useClientPackageUploads.setState({ tasks: [], revision: 0 })
     })
 
-    it('publishes an installer and reflects the new state', async () => {
+    it('publishes an installer with a switch and reflects the new state', async () => {
         let published = false
         vi.mocked(getAdminClientPackages).mockImplementation(async () => [{ ...installer, published }])
         vi.mocked(setClientPackagePublished).mockImplementation(async (_id, value) => {
@@ -43,26 +63,48 @@ describe('ClientDownloadAdmin', () => {
             return { ...installer, published }
         })
 
-        render(
-            <userContext.Provider
-                value={{
-                    user: { user_id: 1, user_name: 'admin', role: 'admin', tenant_id: 1 },
-                    setUser: vi.fn(),
-                    savedComponents: [],
-                    addSavedComponent: vi.fn(),
-                    checkComponentsName: vi.fn(),
-                    delComponent: vi.fn(),
-                }}
-            >
-                <ClientDownloadAdmin />
-            </userContext.Provider>,
-        )
+        renderAdmin()
 
         expect(await screen.findByText(installer.file_name)).toBeInTheDocument()
         expect(screen.getByText('dsh.clientDownloadForm.uploadedAt')).toBeInTheDocument()
         expect(screen.getByText(new Date(`${installer.created_at}Z`).toLocaleString())).toBeInTheDocument()
-        fireEvent.click(screen.getByRole('button', { name: 'dsh.clientDownloadForm.publish' }))
+        const publishSwitch = screen.getByRole('switch', { name: 'dsh.clientDownloadForm.publish' })
+        expect(publishSwitch).toHaveAttribute('aria-checked', 'false')
+        fireEvent.click(publishSwitch)
         await waitFor(() => expect(setClientPackagePublished).toHaveBeenCalledWith('win-1', true))
-        expect(await screen.findByRole('button', { name: 'dsh.clientDownloadForm.unpublish' })).toBeInTheDocument()
+        const publishedSwitch = await screen.findByRole('switch', { name: 'dsh.clientDownloadForm.unpublish' })
+        expect(publishedSwitch).toHaveAttribute('aria-checked', 'true')
+    })
+
+    it('accepts a dropped installer and reports background upload progress', async () => {
+        vi.mocked(getAdminClientPackages).mockResolvedValue([])
+        let resolveUpload!: (value: ClientPackageAdmin) => void
+        vi.mocked(uploadClientPackage).mockImplementation(
+            () => new Promise<ClientPackageAdmin>((resolve) => { resolveUpload = resolve }),
+        )
+
+        renderAdmin()
+
+        const dropZone = await screen.findByRole('button', { name: /dsh\.clientDownloadForm\.dropHere/ })
+        const file = new File([new Uint8Array(1024)], 'G-WORK-Desktop-3.1.0.exe', {
+            type: 'application/octet-stream',
+        })
+        fireEvent.drop(dropZone, { dataTransfer: { files: [file] } })
+        expect(screen.getByText(file.name)).toBeInTheDocument()
+        fireEvent.change(screen.getByPlaceholderText('3.1.0'), { target: { value: '3.1.0' } })
+        fireEvent.click(screen.getByRole('button', { name: 'dsh.clientDownloadForm.upload' }))
+
+        await waitFor(() => expect(uploadClientPackage).toHaveBeenCalledTimes(1))
+        const [payload, options] = vi.mocked(uploadClientPackage).mock.calls[0]
+        expect(payload).toMatchObject({ platform: 'windows', arch: 'x64', version: '3.1.0', file })
+        const task = () => useClientPackageUploads.getState().tasks[0]
+        expect(task()).toMatchObject({ file_name: file.name, progress: 0, status: 'uploading' })
+
+        act(() => options?.onProgress?.(40))
+        expect(task()).toMatchObject({ progress: 40, status: 'uploading' })
+        act(() => options?.onProgress?.(100))
+        expect(task()).toMatchObject({ progress: 100, status: 'processing' })
+        act(() => resolveUpload(installer))
+        await waitFor(() => expect(task()).toMatchObject({ progress: 100, status: 'success' }))
     })
 })

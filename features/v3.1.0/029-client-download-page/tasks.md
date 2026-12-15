@@ -146,3 +146,29 @@
 - 后端：`BISHENG_GATEWAY_HMAC_SECRET=test-only .venv/bin/python -m pytest test/dsh/test_client_packages.py test/database/test_alembic_single_head.py -q` → 15 passed（本地 `bisheng/config.yaml` 的 `!env` 要求该环境变量，仅测试进程注入占位值）；`ruff check` / `ruff format --check` 通过（改动文件）；`.venv/bin/python -m alembic heads` → 单 head `v310_f029_client_package_sha256`。
 - 前端：`pnpm exec vitest run src/test/clientDownloadAdmin.test.tsx src/test/clientDownloadPage.test.tsx src/pages/DshPage/dshPageNavigation.test.tsx` → 3 files / 25 passed；`pnpm --filter bisheng typecheck` → 1136 strict files 通过；改动文件 ESLint 通过；`pnpm check-i18n` → no new drift。
 - `bash scripts/arch-guard.sh` 通过（无输出）。
+
+## 迭代任务（2026-12-15 第二批）
+
+- [x] **T016**: 前端拖拽上传与跨页面进度
+  **文件**: `src/frontend/platform/src/store/clientPackageUploads.ts`、`src/frontend/platform/src/pages/DshPage/client-download/clientPackageUpload.ts`、`src/frontend/platform/src/components/ClientPackageUploadPanel.tsx`、ClientDownloadAdmin、MainLayout、`controllers/API/clientPackages.ts`、`test/clientDownloadAdmin.test.tsx`、`test/clientPackageUploadPanel.test.tsx`
+  **逻辑**: 管理页上传区支持拖拽/点击选择并按平台校验扩展名/大小；提交后调用 `startClientPackageUpload` 立即释放表单；上传管理器用 XHR `onUploadProgress` 更新全局 Zustand store，进度面板挂载在 MainLayout，离开当前路由仍可见；上传成功递增 `revision` 触发列表刷新；store 遵守 C7 不直接调 HTTP。
+  **覆盖 AC**: AC-01, AC-02, AC-16
+  **依赖**: 无
+
+- [x] **T017**: SHA-256 去重与客户端获新升级接口
+  **文件**: `src/backend/bisheng/dsh/domain/models/client_package.py`、`repositories/client_package.py`、`services/client_package.py`、`api/endpoints/client_packages.py`、`api/router.py`、`common/errcode/dsh.py`、`core/database/alembic/versions/v3_1_0_f029_client_package_sha256_unique.py`、`test/dsh/test_client_packages.py`、`packages/locales/src/api_errors/*`
+  **逻辑**: 模型/迁移新增 `uq_dsh_client_package_sha256` 唯一约束；上传先校验同版本（26178）再校验同 hash（26180 新错误码），仓库层并发冲突按 hash 区分；新增 PUBLIC `GET /api/v1/client-packages/latest`，按平台/处理器取最新已发布记录并用 `current_sha256` 与存储的 `sha256` 比较 `has_update`；错误码 26180 三语文案生成。
+  **覆盖 AC**: AC-04, AC-15, AC-17, AC-18
+  **依赖**: 无
+
+- [x] **T018**: 操作列发布/下线改为开关控件与文档同步
+  **文件**: `ClientDownloadAdmin.tsx`、`features/v3.1.0/029-client-download-page/{spec,design,tasks,test-cases}.md`、`platform/public/locales/{zh-Hans,en-US,ja}/bs.json`
+  **逻辑**: 操作列使用 `@bisheng/ui` `Switch`（small）替代发布/下线文字按钮，带逐行 loading 与失败回弹；补充拖拽/上传进度/升级接口/开关操作相关三语文案与文档。
+  **覆盖 AC**: AC-01, AC-05, AC-06
+  **依赖**: T016, T017
+
+## 验证记录（2026-12-15 第二批）
+
+- 后端：`BISHENG_GATEWAY_HMAC_SECRET=test-only .venv/bin/python -m pytest test/dsh/test_client_packages.py test/database/test_alembic_single_head.py -q` → 19 passed；`ruff check` / `ruff format --check` 通过（改动文件）；`.venv/bin/python -m alembic heads` → 单 head `v310_f029_client_package_sha256_unique`。
+- 前端：`pnpm exec vitest run src/test/clientDownloadAdmin.test.tsx src/test/clientDownloadPage.test.tsx src/test/clientPackageUploadPanel.test.tsx src/pages/DshPage/dshPageNavigation.test.tsx` → 4 files / 29 passed；`pnpm --filter bisheng typecheck` → 1614 strict files 通过；改动文件 ESLint 通过；`pnpm check-i18n` 与 `pnpm --filter @bisheng/locales check` 通过。
+- `bash scripts/arch-guard.sh` 通过（无输出）。

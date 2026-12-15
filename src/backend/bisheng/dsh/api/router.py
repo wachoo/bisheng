@@ -32,7 +32,13 @@ scope_overrides(unified_policy_router, S.IDENTITY, "personal_credits")
 scope_overrides(settings_router, S.PUBLIC, "browser_config")
 # The public download page and its file endpoint are reachable without a session;
 # the admin half of the same router stays PLATFORM.
-scope_overrides(client_package_router, S.PUBLIC, "public_client_packages", "public_client_package_download")
+scope_overrides(
+    client_package_router,
+    S.PUBLIC,
+    "public_client_packages",
+    "public_client_package_latest",
+    "public_client_package_download",
+)
 router = APIRouter()
 router.include_router(skill_center_router, request_scope=S.CREDENTIAL)
 router.include_router(local_auth_router, request_scope=S.CREDENTIAL)

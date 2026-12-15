@@ -23,7 +23,11 @@ from deepagents.middleware.filesystem import (
     FilesystemMiddleware,
     _extract_text_from_message,
 )
-from deepagents.middleware.summarization import SummarizationMiddleware, compute_summarization_defaults
+from deepagents.middleware.summarization import (
+    SUMMARIZATION_EVENT_KEY,
+    SummarizationMiddleware,
+    compute_summarization_defaults,
+)
 from langchain.agents.middleware.types import AgentMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage, get_buffer_string, trim_messages
@@ -108,6 +112,14 @@ def _reported_total(message: BaseMessage) -> int | None:
         return None
     total = message.usage_metadata.get("total_tokens")
     return total if isinstance(total, int) and total > 0 else None
+
+
+def _without_usage(messages: list) -> list:
+    """Recount the entire request without changing the checkpoint or billing receipts."""
+    return [
+        m.model_copy(update={"usage_metadata": None}) if isinstance(m, AIMessage) and m.usage_metadata else m
+        for m in messages
+    ]
 
 
 def count_context_tokens(messages: Sequence[BaseMessage], tools: Sequence[Any] | None = None) -> int:
@@ -257,6 +269,24 @@ class BishengSummarizationMiddleware(SummarizationMiddleware):
             tail = [HumanMessage(content=_clip_suffix_to_tokens(text, remaining))]
         return [*head, *tail]
 
+    def _get_effective_messages(self, request) -> list:
+        messages = super()._get_effective_messages(request)
+        if self._usable_input is None:
+            return messages
+        # Replaying an event restores the original receipts. The effective list
+        # starts with the summary, then the tail kept at the time of compaction.
+        event = request.state.get(SUMMARIZATION_EVENT_KEY) or {}
+        created, cutoff = event.get("created_at_index"), event.get("cutoff_index")
+        retained = created - cutoff if isinstance(created, int) and isinstance(cutoff, int) else 0
+        # LangChain also checks the last receipt independently of our token counter.
+        for index in range(len(messages) - 1, -1, -1):
+            total = _reported_total(messages[index])
+            if total is not None:
+                if total > self._usable_input or (retained > 0 and index <= retained):
+                    return _without_usage(messages)
+                break
+        return messages
+
     def _count_tokens(self, messages, system_message, tools) -> int:
         if self._usable_input is None:
             return super()._count_tokens(messages, system_message, tools)
@@ -274,7 +304,8 @@ class BishengSummarizationMiddleware(SummarizationMiddleware):
             elif text := _content_text(message.content).strip():
                 texts.append(text)
         _PINNED_USER_TEXTS.set(tuple(dict.fromkeys(texts)))
-        return to_summarize, preserved
+        # Every retained receipt includes the old prefix that the summary replaces.
+        return to_summarize, _without_usage(preserved) if self._usable_input is not None else preserved
 
     def _build_new_messages_with_path(self, summary: str, file_path: str | None) -> list:
         texts = _PINNED_USER_TEXTS.get()

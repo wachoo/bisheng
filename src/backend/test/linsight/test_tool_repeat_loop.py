@@ -367,6 +367,62 @@ async def test_alternating_success_cycle_receives_early_nudge():
     assert "write_todos" in received.messages[-1].content
 
 
+def _paged_writes(n, *, change=None):
+    messages = []
+    for i in range(n):
+        read = {"file_path": "/skills/source.py", "offset": i * 30, "limit": 30}
+        write = {"file_path": "/scratch/preview.py", "content": "same"}
+        if change:
+            write[change] = str(i)
+        messages.extend([_ai_call("read_file", read), _offloaded_tm("read_file")])
+        messages.extend([_ai_call("write_file", write), _offloaded_tm("write_file")])
+    return messages
+
+
+async def test_identical_writes_across_paged_reads_warn_then_stop_before_execution():
+    mw = _mw()
+    request = _request(_paged_writes(3))
+    received = await _run_nudge(mw, request)
+    assert "write_file" in received.messages[-1].content
+    messages = _paged_writes(8)
+    mw.after_model({"messages": messages[:-3]}, None)  # eighth read is still allowed
+    with pytest.raises(LinsightToolLoopError) as exc:
+        await mw.aafter_model({"messages": messages[:-1]}, None)
+    assert exc.value.reason == "repeat"
+    assert exc.value.tool_name == "write_file"
+    assert exc.value.count == 8
+
+
+def test_successful_reads_do_not_turn_failed_writes_into_successful_repeats():
+    messages = _paged_writes(8)[:-1]
+    for msg in messages:
+        if isinstance(msg, ToolMessage) and msg.name == "write_file":
+            msg.status = "error"
+    _mw().after_model({"messages": messages}, None)
+
+
+def test_parallel_paged_read_does_not_hide_repeated_write():
+    messages = []
+    for i in range(8):
+        read = _ai_call("read_file", {"file_path": "source.py", "offset": i * 30}, "r")
+        write = _ai_call("write_file", {"file_path": "preview.py", "content": "same"}, "w")
+        messages.append(AIMessage("", tool_calls=[*read.tool_calls, *write.tool_calls]))
+        messages.extend([_offloaded_tm("read_file", "r"), _offloaded_tm("write_file", "w")])
+    with pytest.raises(LinsightToolLoopError) as exc:
+        _mw().after_model({"messages": messages[:-2]}, None)
+    assert exc.value.tool_name == "write_file"
+
+
+@pytest.mark.parametrize("change", ["file_path", "content"])
+def test_paged_reads_with_useful_writes_continue(change):
+    _mw().after_model({"messages": _paged_writes(12, change=change)}, None)
+
+
+@pytest.mark.parametrize("boundary", [HumanMessage("继续"), _ai_call("ask_user"), _ai_call("edit_file")])
+def test_paged_write_count_resets_at_progress_boundary(boundary):
+    _mw().after_model({"messages": [*_paged_writes(7), boundary, *_paged_writes(2)]}, None)
+
+
 def test_changing_file_content_establishes_progress():
     messages = _cycle_turns(7)
     messages.extend(

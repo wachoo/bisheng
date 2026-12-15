@@ -160,7 +160,7 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
 
     return (
         <div className="h-full min-h-0 overflow-y-auto px-6 py-5">
-            <div className="mx-auto grid max-w-[1480px] grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+            <div className="mx-auto grid max-w-[1480px] grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_520px]">
                 <div className="flex min-w-0 flex-col gap-6">
                     {previewDownloadUrl && (
                         <div className="flex justify-end">

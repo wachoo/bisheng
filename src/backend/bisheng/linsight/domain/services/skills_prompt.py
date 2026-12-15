@@ -10,14 +10,16 @@ miss. The template also carried text that does not apply here: a doubled
 "Skills Skills" label, the "Deepagents / Agents" source legend, and a
 web-research example for a skill that does not exist.
 
-Two framework hooks are overridden. The skill rows keep the ``- **<name>**:``
-prefix, which ``annotate_available_skills`` matches to append its notes.
+Deep Agents 0.7 renders this section after custom model middleware. Annotate
+each row here using this turn's selection, not the checkpoint's cached metadata.
 """
 
 from __future__ import annotations
 
 from deepagents.middleware.skills import SkillMetadata, SkillsMiddleware, _format_skill_annotations
 
+SKILL_SELECTED_NOTE = "用户选中了这个技能"
+SKILL_TOOL_UNAVAILABLE_NOTE = "该技能需要的工具当前不可用"
 LINSIGHT_SKILLS_HEADING = "可用技能"
 
 LINSIGHT_SKILLS_PROMPT_ZH = (
@@ -37,8 +39,10 @@ LINSIGHT_SKILLS_PROMPT_ZH = (
 class LinsightSkillsMiddleware(SkillsMiddleware):
     """deepagents' ``SkillsMiddleware`` with the Chinese section above."""
 
-    def __init__(self, *, backend, sources) -> None:
+    def __init__(self, *, backend, sources, selected_names: list[str], tool_names: set[str]) -> None:
         super().__init__(backend=backend, sources=sources, system_prompt=LINSIGHT_SKILLS_PROMPT_ZH)
+        self._selected = set(selected_names)
+        self._available = tool_names
 
     @property
     def name(self) -> str:
@@ -61,6 +65,10 @@ class LinsightSkillsMiddleware(SkillsMiddleware):
             row = f"- **{skill['name']}**: {skill['description']}"
             if annotations := _format_skill_annotations(skill):
                 row += f" ({annotations})"
+            if skill["name"] in self._selected:
+                row += f" {SKILL_SELECTED_NOTE}"
+            if any(tool and tool not in self._available for tool in skill["allowed_tools"]):
+                row += f" {SKILL_TOOL_UNAVAILABLE_NOTE}"
             lines.append(row)
             if skill["allowed_tools"]:
                 lines.append(f"  -> 需要的工具：{', '.join(skill['allowed_tools'])}")

@@ -1,8 +1,12 @@
+from collections import Counter
 from datetime import date
 from uuid import NAMESPACE_URL, uuid5
 
 from bisheng.company_board.domain.repositories.catalog import load_catalog
-from bisheng.company_board.domain.repositories.employee_construction import query_employee_page
+from bisheng.company_board.domain.repositories.employee_construction import (
+    query_employee_page,
+    query_employee_release_dates,
+)
 from bisheng.company_board.domain.repositories.ledger import (
     app_release_names,
     list_ledger,
@@ -94,6 +98,31 @@ async def publication_report(
     return departments, assets, rows, years
 
 
+def _current_employee_releases(rows, asset_ids):
+    return (
+        row
+        for row in rows
+        if row["kind"] == "release"
+        and row["asset_key"].startswith(("assistant:", "flow:", "app:"))
+        and row["asset_key"] in asset_ids
+    )
+
+
+async def employee_construction_months(tenant: int, window: DrilldownWindow, catalog: list[dict]) -> dict[str, int]:
+    # Use the employee set already selected for the response if an asset goes online mid-request.
+    asset_ids = {asset["id"] for asset in catalog if asset["kind"] == "employee"}
+    facts = await query_employee_release_dates(tenant, window)
+    if facts is None:
+        _, current_assets, rows, _ = await publication_report(
+            tenant, window.plan_year, window.cutoff, window=window, employees_only=True
+        )
+        facts = (
+            (row["asset_key"], row["effective_date"])
+            for row in _current_employee_releases(rows, {asset["id"] for asset in current_assets})
+        )
+    return dict(Counter(day.isoformat()[:7] for key, day in facts if key in asset_ids))
+
+
 async def employee_construction(tenant, window, department, search, page, page_size, asset_type=None, topic=None):
     result = await query_employee_page(tenant, window, department, search, page, page_size, asset_type, topic)
     if result is not None:
@@ -107,19 +136,15 @@ async def employee_construction(tenant, window, department, search, page, page_s
     assets_by_id = {asset["id"]: asset for asset in assets}
     needle = search.strip().casefold()
     matching = []
-    for row in rows:
-        if row["kind"] != "release":
-            continue
+    for row in _current_employee_releases(rows, assets_by_id):
         key = row["asset_key"]
         prefix = key.partition(":")[0]
-        if prefix not in {"assistant", "flow", "app"} or (asset_type and prefix != asset_type):
+        if asset_type and prefix != asset_type:
             continue
         owner = row["department_id"]
         if department and department != ("unassigned" if owner is None else str(owner)):
             continue
-        asset = assets_by_id.get(key)
-        if asset is None:
-            continue
+        asset = assets_by_id[key]
         topic_id = asset.get("topic_id", scene_topics.get(row["parent_id"]))
         if topic and topic != topic_id:
             continue

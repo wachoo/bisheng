@@ -4413,7 +4413,7 @@
     "usageMemberDetails": "成员明细",
     "messagesUnit": "条消息",
     "accessSettings": "接入设置",
-    "clientDownload": "客户端下载",
+    "clientDownload": "APP下载",
     "clientDownloadForm": {
       "arch": "处理器",
       "platform": "平台",
@@ -4425,6 +4425,7 @@
       "uploaded": "安装包已上传，发布后生效",
       "allowedHint": "支持 {{types}}，单文件不超过 {{limit}}",
       "size": "大小",
+      "uploadedAt": "上传时间",
       "status": "状态",
       "published": "已发布",
       "unpublished": "未发布",

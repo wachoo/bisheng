@@ -144,7 +144,7 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
   const trends = useDetailTrends(board, ["assets", "worker-ranking"].includes(route)).data;
   const trend = trends?.total ?? boardTrends?.months.find((m) => m.month === data.month);
   const days = rangeDays(range, data.cutoff, trends?.buckets[0]?.start_date);
-  const { topics, scenes, plans, published, workers, onlineWorkers, depRanks, workerRanks } =
+  const { topics, scenes, plans, published, employeeBuiltMonths, onlineWorkers, depRanks, workerRanks } =
     strategyRows(data);
   const [q, search] = useState("");
   const [topic, pickTopic] = useState("all");
@@ -508,7 +508,7 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
                   i +
                     1 +
                     "月 · " +
-                    workers.filter((w) => Number(w.effective_date?.slice(5, 7)) === i + 1).length +
+                    (employeeBuiltMonths[i] ?? 0) +
                     " 位",
                 )}
                 　

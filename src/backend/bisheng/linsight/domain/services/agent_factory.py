@@ -33,7 +33,7 @@ from langchain.agents.middleware import TodoListMiddleware
 from langchain.agents.middleware.todo import Todo
 from langchain.agents.middleware.types import AgentMiddleware, OmitFromInput
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import SystemMessage, ToolMessage
+from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool, tool
 from langchain_core.tools.base import ArgsSchema
 from langgraph.prebuilt import InjectedState
@@ -55,6 +55,7 @@ from bisheng.linsight.domain.services.resilience_middleware import (
     SubagentContextOverflowMiddleware,
     build_resilience_middleware,
 )
+from bisheng.linsight.domain.services.skills_prompt import SKILL_TOOL_UNAVAILABLE_NOTE, LinsightSkillsMiddleware
 from bisheng.linsight.domain.services.tool_loop_middleware import build_tool_loop_breaker_middleware
 from bisheng.linsight.domain.services.unattended_run import caller_instructions, is_unattended_run
 from bisheng.llm.domain.services import LLMService
@@ -1708,9 +1709,6 @@ def _build_data_analyst_subagent(tools: Sequence[BaseTool]) -> dict | None:
     }
 
 
-# Appended to a 可用技能 row. Not written into SKILL.md.
-SKILL_SELECTED_NOTE = "用户选中了这个技能"
-SKILL_TOOL_UNAVAILABLE_NOTE = "该技能需要的工具当前不可用"
 # deepagents always binds these on the main graph. A skill that names one of
 # them is not missing a tool. ``execute`` is omitted: it is filtered per run.
 _FRAMEWORK_TOOL_NAMES = frozenset({"ls", "read_file", "write_file", "edit_file", "glob", "grep", "task"})
@@ -1728,61 +1726,23 @@ def task_tool_names(tools, *, has_code_interpreter: bool) -> set[str]:
     return names
 
 
-def _skill_line_notes(skill: dict, selected: set[str], available: set[str]) -> str:
-    """Sentences for one 可用技能 row. Empty when the row stays as listed."""
-    notes: list[str] = []
-    name = skill.get("name")
-    if name and name in selected:
-        notes.append(SKILL_SELECTED_NOTE)
-    allowed = [item for item in (skill.get("allowed_tools") or []) if item]
-    if allowed and any(item not in available for item in allowed):
-        notes.append(SKILL_TOOL_UNAVAILABLE_NOTE)
-    return " ".join(notes)
-
-
-def annotate_available_skills(text: str, skills: list[dict], selected: set[str], available: set[str]) -> str:
-    """Append the selection and missing-tool sentences onto existing skill rows."""
-    notes = {skill.get("name"): _skill_line_notes(skill, selected, available) for skill in skills}
-    notes = {name: note for name, note in notes.items() if name and note}
-    if not notes:
-        return text
-    lines = []
-    for line in text.split("\n"):
-        rewritten = line
-        for name, note in notes.items():
-            marker = f"- **{name}**:"
-            if marker in line and note not in line:
-                rewritten = f"{line} {note}"
-                break
-        lines.append(rewritten)
-    return "\n".join(lines)
-
-
 def _state_dict(state) -> dict:
     if isinstance(state, dict):
         return state
     return {}
 
 
-class SkillSelectionMiddleware(AgentMiddleware):
-    """Mark checked skills and unavailable tools on the 可用技能 rows.
-
-    Sits after deepagents' ``SkillsMiddleware``. That middleware already wrote
-    the list from ``skills_metadata``; this one only edits those rows. It does
-    not read ``SKILL.md`` again, so a checkpoint that already has
-    ``skills_metadata`` is left on disk as-is.
-    """
+class SkillToolGuardMiddleware(AgentMiddleware):
+    """Guard missing tools and revoked skill access at execution time."""
 
     def __init__(
         self,
-        selected_names: list[str] | None,
         tool_names: set[str] | list[str] | None,
         session=None,
         skill_row_enabled=None,
     ) -> None:
         super().__init__()
         self.tools = []
-        self._selected = set(selected_names or [])
         self._available = set(tool_names or [])
         # Read at call time. Provisioning updates the snapshot after the tools exist.
         self._session = session
@@ -1792,31 +1752,6 @@ class SkillSelectionMiddleware(AgentMiddleware):
     @property
     def name(self) -> str:
         return "LinsightSkillSelection"
-
-    def _rewrite(self, request):
-        skills = _state_dict(getattr(request, "state", None)).get("skills_metadata") or []
-        system_message = getattr(request, "system_message", None)
-        if not skills or system_message is None:
-            return request
-        blocks = []
-        changed = False
-        for block in system_message.content_blocks:
-            text = block.get("text") if isinstance(block, dict) else getattr(block, "text", None)
-            if not isinstance(text, str):
-                blocks.append(block)
-                continue
-            rewritten = annotate_available_skills(text, skills, self._selected, self._available)
-            if rewritten == text:
-                blocks.append(block)
-                continue
-            changed = True
-            if isinstance(block, dict):
-                blocks.append({**block, "text": rewritten})
-            else:
-                blocks.append({"type": "text", "text": rewritten})
-        if not changed:
-            return request
-        return request.override(system_message=SystemMessage(content_blocks=blocks))
 
     def _missing_reply(self, request) -> ToolMessage | None:
         call = getattr(request, "tool_call", None) or {}
@@ -1879,12 +1814,6 @@ class SkillSelectionMiddleware(AgentMiddleware):
         if not text:
             return None
         return ToolMessage(content=text, tool_call_id=call.get("id") or "", name=call.get("name"))
-
-    def wrap_model_call(self, request, handler):
-        return handler(self._rewrite(request))
-
-    async def awrap_model_call(self, request, handler):
-        return await handler(self._rewrite(request))
 
     def wrap_tool_call(self, request, handler):
         reply = self._missing_reply(request)
@@ -2168,23 +2097,17 @@ async def create_linsight_agent(
         from deepagents.backends.filesystem import FilesystemBackend
 
         from bisheng.linsight.domain.services.skill_provisioning import WORKSPACE_SKILLS_DIR
-        from bisheng.linsight.domain.services.skills_prompt import LinsightSkillsMiddleware
 
+        available = task_tool_names(tools, has_code_interpreter=has_code_interpreter)
         middlewares.append(
             LinsightSkillsMiddleware(
                 backend=FilesystemBackend(root_dir=file_dir, virtual_mode=True),
                 sources=[(f"/{WORKSPACE_SKILLS_DIR}/", "Skills")],
+                selected_names=getattr(session_model, "skills", None) or [],
+                tool_names=available,
             )
         )
-        # Session ``skills`` already holds the directory names provisioning kept,
-        # including a personal skill that covered a checked tenant skill.
-        middlewares.append(
-            SkillSelectionMiddleware(
-                selected_names=list(getattr(session_model, "skills", None) or []),
-                tool_names=task_tool_names(tools, has_code_interpreter=has_code_interpreter),
-                session=session_model,
-            )
-        )
+        middlewares.append(SkillToolGuardMiddleware(tool_names=available, session=session_model))
 
     # F132: long-term memory text, after the skills block and before the two tails.
     if memory_prompt and any(getattr(t, "name", "").startswith("memory_") for t in tools):

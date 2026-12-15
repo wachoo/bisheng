@@ -4468,7 +4468,7 @@
     "usageMemberDetails": "Member details",
     "messagesUnit": "messages",
     "accessSettings": "Access settings",
-    "clientDownload": "Client download",
+    "clientDownload": "APP download",
     "clientDownloadForm": {
       "arch": "Processor",
       "platform": "Platform",
@@ -4480,6 +4480,7 @@
       "uploaded": "Installer uploaded and will appear once published.",
       "allowedHint": "Supports {{types}}; one file up to {{limit}}",
       "size": "Size",
+      "uploadedAt": "Upload time",
       "status": "Status",
       "published": "Published",
       "unpublished": "Unpublished",

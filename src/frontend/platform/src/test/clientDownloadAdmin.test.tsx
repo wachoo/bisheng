@@ -23,6 +23,7 @@ const installer: ClientPackageAdmin = {
     version: '3.1.0',
     file_name: 'G-WORK-Desktop-3.1.0.exe',
     size: 120 * 1024 * 1024,
+    sha256: 'a'.repeat(64),
     published: false,
     created_at: '2026-12-10T02:00:00',
     published_at: null,
@@ -58,6 +59,8 @@ describe('ClientDownloadAdmin', () => {
         )
 
         expect(await screen.findByText(installer.file_name)).toBeInTheDocument()
+        expect(screen.getByText('dsh.clientDownloadForm.uploadedAt')).toBeInTheDocument()
+        expect(screen.getByText(new Date(`${installer.created_at}Z`).toLocaleString())).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'dsh.clientDownloadForm.publish' }))
         await waitFor(() => expect(setClientPackagePublished).toHaveBeenCalledWith('win-1', true))
         expect(await screen.findByRole('button', { name: 'dsh.clientDownloadForm.unpublish' })).toBeInTheDocument()

@@ -24,6 +24,7 @@ from bisheng.company_board.domain.repositories.workbench_employees import (
 from bisheng.core.context.tenant import get_current_tenant_id, tenant_execution_scope
 from bisheng.database.models.flow import FlowType
 from bisheng.database.models.session import MessageSessionDao
+from bisheng.linsight.domain.services.unattended_run import is_unattended_run
 
 accepted_task_round = ContextVar("accepted_task_round", default=None)
 
@@ -128,7 +129,7 @@ def direct_model_usage(clock, chunk):
 
 async def task_subject(version):
     tenant = get_current_tenant_id()
-    if not tenant or tenant != version.tenant_id or version.api_meta:
+    if not tenant or tenant != version.tenant_id or is_unattended_run(version):
         return None
     subject = SessionSubject.natural_person(tenant_id=tenant, user_id=version.user_id)
     conversation = await MessageSessionDao.async_get_one(version.session_id)

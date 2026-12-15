@@ -156,7 +156,22 @@ async def test_task_clock_excludes_parking_and_stale_cross_tenant_sessions(emplo
         assert [(r.run_id, r.terminal_message_id, r.active_seconds) for r in terminals] == [(key, 303, 12)]
 
 
-async def test_active_task_stream_passes_outputs_through_and_saves_its_measurement(employee_db, monkeypatch):
+async def test_open_api_task_is_excluded_even_with_personal_conversation(monkeypatch):
+    from bisheng.linsight.domain.services.unattended_run import OPEN_API_CHANNEL
+
+    monkeypatch.setattr(observation.MessageSessionDao, "async_get_one", AsyncMock(return_value=conversation(11)))
+    version = SimpleNamespace(
+        tenant_id=1,
+        session_id="personal",
+        user_id=11,
+        api_meta={"channel": OPEN_API_CHANNEL, "run_id": "r", "thread_id": "t"},
+    )
+    with tenant_execution_scope(1):
+        assert await observation.task_subject(version) is None
+
+
+@pytest.mark.parametrize("meta", [None, {"run_id": "r"}, {"run_id": "r", "thread_id": "t"}])
+async def test_active_task_stream_passes_outputs_through_and_saves_its_measurement(employee_db, monkeypatch, meta):
     monkeypatch.setattr(observation.MessageSessionDao, "async_get_one", AsyncMock(return_value=conversation(11)))
     ticks = iter([10, 12, 23, 28])
     monkeypatch.setattr(
@@ -171,7 +186,7 @@ async def test_active_task_stream_passes_outputs_through_and_saves_its_measureme
             yield data
 
     version = SimpleNamespace(
-        tenant_id=1, id="live-sv", session_id="personal", user_id=11, status="completed", api_meta=None
+        tenant_id=1, id="live-sv", session_id="personal", user_id=11, status="completed", api_meta=meta
     )
     with tenant_execution_scope(1):
         assert [x async for x in observation.task_stream(Agent(), version, "saved answer", config={})] == [
@@ -212,7 +227,9 @@ async def test_repeated_task_segments_project_each_skill_once_for_the_board(empl
             assert backend.read("/skills/personal-report/SKILL.md").file_data
             yield "done"
 
-    version = SimpleNamespace(tenant_id=1, id="skill-task", session_id="personal", user_id=11, api_meta=None)
+    version = SimpleNamespace(
+        tenant_id=1, id="skill-task", session_id="personal", user_id=11, api_meta={"run_id": "r", "thread_id": "t"}
+    )
     with tenant_execution_scope(1):
         for _ in range(2):
             assert [x async for x in observation.task_stream(Agent(), version, config={})] == ["done"]

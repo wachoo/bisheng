@@ -31,21 +31,9 @@ export function ClientDownloadPreviewPanel({ downloadUrl }: ClientDownloadPrevie
                         {url && <RefreshCw className="size-3.5" aria-hidden="true" />}
                     </button>
                 </h3>
-                {url ? (
-                    <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={url}
-                        className="truncate rounded bg-primary/10 px-2 py-1 text-xs text-primary hover:underline"
-                    >
-                        {t("dsh.downloadAddress")}
-                    </a>
-                ) : (
-                    <span className="truncate rounded bg-primary/10 px-2 py-1 text-xs text-primary">
-                        {t("dsh.downloadAddress")}
-                    </span>
-                )}
+                <span className="truncate rounded bg-primary/10 px-2 py-1 text-xs text-primary">
+                    {t("dsh.downloadAddress")}
+                </span>
             </div>
             {url ? (
                 <div className="overflow-hidden rounded-md border border-border-base bg-background shadow-sm">

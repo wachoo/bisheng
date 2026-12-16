@@ -267,7 +267,7 @@ def _move_plan() -> ProjectionPlan:
     )
 
 
-def _service(plan: ProjectionPlan):
+def _service(plan: ProjectionPlan, **options):
     initial = {_key(delta) for delta in plan.deltas if delta.action == "DELETE"}
     repository = FakeProjectionRepository()
     marker = FakeRecentMarker()
@@ -283,8 +283,55 @@ def _service(plan: ProjectionPlan):
         finalizer=finalizer,
         events=events,
         stage_batch_size=1,
+        **options,
     )
     return service, repository, marker, scope, fga, finalizer, events
+
+
+def _history_delete_plan():
+    deltas = tuple(
+        ProjectionTupleDelta("COMMIT", n, "DELETE", user, "permission_enabled", "workflow:42")
+        for n, user in enumerate(("user:*", "service_account:*"))
+    )
+    return replace(_plan(*deltas, idempotency_key="history-delete:run:42"), operation_type="RESOURCE_DELETE")
+
+
+@pytest.mark.asyncio
+async def test_history_delete_present_markers_keeps_commit_retry():
+    plan = _history_delete_plan()
+    service, repo, _, scope, fga, finalizer, _ = _service(plan, reconcile_history_deletes=True)
+    fga.timeout_mode = "before"
+    outcome = await service.execute(plan)
+    assert outcome.status == "FINALIZED" and finalizer.calls == 1
+    assert "COMMIT_UNKNOWN" in repo.log and len(fga.calls) == 2
+    assert not scope.fenced and not fga.present
+
+
+@pytest.mark.asyncio
+async def test_history_delete_partial_markers_fails_closed():
+    plan = _history_delete_plan()
+    service, repo, _, scope, fga, finalizer, _ = _service(plan, reconcile_history_deletes=True)
+    fga.present.pop()
+    with pytest.raises(PermissionProjectionFailedError):
+        await service.execute(plan)
+    assert repo.operation.status == "FAILED_CLOSED" and scope.fenced
+    assert not fga.calls and not finalizer.calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("history,present,writes", [(True, False, 0), (True, True, 1), (False, False, 1)])
+async def test_history_delete_missing_markers(history, present, writes):
+    plan = _history_delete_plan()
+    service, repo, marker, scope, fga, finalizer, _ = _service(plan, reconcile_history_deletes=history)
+    if not present:
+        fga.present.clear()
+    outcome = await service.execute(plan)
+    assert len(fga.calls) == writes
+    assert not fga.present
+    assert outcome.status == "FINALIZED" and finalizer.calls == 1
+    assert scope.reservations == [(plan.idempotency_key, outcome.operation_id)]
+    assert repo.operation.commit_checksum
+    assert marker.log
 
 
 @pytest.mark.asyncio
@@ -653,6 +700,24 @@ async def test_definite_stage_failure_applies_inverse_compensation() -> None:
     assert [_key(row) for row in inverse_deletes] == [_key(_delta(1))]
     assert repository.operation.status == ProjectionOperationStatus.PREPARED
     assert scope.fenced is False
+
+
+async def test_late_stage_failure_never_compensates_into_a_newer_scope():
+    plan = _plan(_delta(1, phase="STAGE"), _delta(2, phase="STAGE"), _delta(3))
+    service, repository, _, scope, fga, _, _ = _service(plan)
+    original_write = fga.write_atomic
+
+    async def write(**kwargs):
+        if len(fga.calls) == 1:
+            scope.current = False  # a later durable intent now owns the fence
+        return await original_write(**kwargs)
+
+    fga.write_atomic = write
+    fga.fail_call = 2
+    with pytest.raises(PermissionProjectionFailedError):
+        await service.execute(plan)
+    assert len(fga.calls) == 2  # no inverse FGA write after losing the fence
+    assert repository.operation.status == ProjectionOperationStatus.FAILED_CLOSED
 
 
 @pytest.mark.asyncio

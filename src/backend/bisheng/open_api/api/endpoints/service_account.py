@@ -14,9 +14,11 @@ from bisheng.open_api.domain.schemas.service_account import (
 )
 from bisheng.open_api.domain.services.service_account_scope_service import ServiceAccountScopeService
 from bisheng.open_api.domain.services.service_account_service import ServiceAccountService
-from bisheng.permission.application.identity import resolve_permission_actor as permission_actor
-from bisheng.permission.application.resource_dependencies import (
+from bisheng.permission.api.actors import permission_actor
+from bisheng.permission.api.dependencies import (
+    PermissionResourceNormalizerPort,
     ResourcePermissionApiPort,
+    get_permission_resource_normalizer,
     get_resource_permission_api,
 )
 from bisheng.permission.domain.schemas import GrantMutationRequest
@@ -149,10 +151,12 @@ async def mutate_service_account_resource_grants(
     resource_id: str = Query(min_length=1, max_length=128),
     admin: UserPayload = Depends(get_service_account_manager),
     api: ResourcePermissionApiPort = Depends(get_resource_permission_api),
+    resources: PermissionResourceNormalizerPort = Depends(get_permission_resource_normalizer),
 ):
     """Mutate grants while fixing every addressed subject to this account."""
 
     account = await ServiceAccountService.get_row(service_account_id)
+    resource_type = await resources.anormalize_permission_resource(resource_type, resource_id)
     actor = await _grant_actor(admin, account.tenant_id)
     subject_id = str(service_account_id)
     # Use the account's reverse index. The resource roster can exceed a single page.

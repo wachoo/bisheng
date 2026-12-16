@@ -23,7 +23,7 @@ export default function MessagePanne({ canExecute = false, mark = false, logo, u
             messages={guideWord ? [{ category: 'guide_word', message: guideWord }, ...messagesList] : messagesList}
             canExecute={canExecute} canAnnotate={mark} logo={logo} title={chat?.name ?? ''} runCatalog={chat} userName={useName} version={version} onMarkClick={onMarkClick} />
         <SuggestedQuestions questions={questions} canExecute={canExecute && !inputLocked && showGuideQuestion}
-            onSelect={word => { setShowGuideQuestion(false); eventTarget.dispatchEvent(new CustomEvent('userResendMsgEvent', { detail: { send: true, message: word } })); }} />
+            onSelect={word => eventTarget.dispatchEvent(new CustomEvent('userResendMsgEvent', { detail: { send: true, message: word } }))} />
         </div>
     </div>;
 }

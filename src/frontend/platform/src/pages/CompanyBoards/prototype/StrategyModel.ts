@@ -43,6 +43,13 @@ export function strategyRows(data: BoardOverview) {
   const workers = published.filter((row) => /^(assistant|flow|app):/.test(row.asset_key || ""));
   const onlineEmployeeIds = new Set(data.assets.filter((asset) => asset.kind === "employee").map((asset) => asset.id));
   const onlineWorkers = workers.filter((row) => row.asset_key != null && onlineEmployeeIds.has(row.asset_key));
+  const reportedMonths = data.strategy?.employee_built_months;
+  const employeeBuiltMonths = Array.from({ length: data.month ?? 12 }, (_, index) => {
+    const month = data.year + "-" + String(index + 1).padStart(2, "0");
+    return reportedMonths
+      ? reportedMonths[month] ?? 0
+      : onlineWorkers.filter(row => row.effective_date?.slice(0, 7) === month).length;
+  });
   const depCounts = new Map<number, number>();
   for (const row of published)
     if (row.department_id != null)
@@ -59,7 +66,7 @@ export function strategyRows(data: BoardOverview) {
       name: data.assets.find((a) => a.id === r.asset_id)?.name || r.asset_id,
     }))
     .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
-  return { topics, scenes, plans, published, workers, onlineWorkers, depRanks, workerRanks };
+  return { topics, scenes, plans, published, workers, onlineWorkers, employeeBuiltMonths, depRanks, workerRanks };
 }
 
 export function sceneAssetIds(

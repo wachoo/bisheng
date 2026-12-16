@@ -22,6 +22,7 @@ from bisheng.common.errcode.permission import (
 )
 from bisheng.common.errcode.tenant_fga import PermissionBackendUnavailableError
 from bisheng.open_api.domain.http_status import open_api_http_status
+from bisheng.utils.mask_data import redact_validation_errors
 
 OPEN_API_PATH_PREFIX = "/api/v2"
 # F051: the model protocol face renders errors in the OpenAI shape instead of
@@ -58,6 +59,7 @@ _OPENAI_ERROR_BY_CODE: dict[int, tuple[str, str]] = {
     26019: ("invalid_request_error", "identity_header_not_accepted"),
     26030: ("server_error", "service_unavailable"),
     26031: ("server_error", "service_unavailable"),
+    26121: ("rate_limit_error", "credit_exhausted"),
 }
 
 
@@ -277,7 +279,7 @@ async def open_api_validation_exception_handler(request: Request, exc: RequestVa
     return JSONResponse(
         status_code=400,
         content=jsonable_encoder(
-            {"status_code": 400, "status_message": exc.errors()},
+            {"status_code": 400, "status_message": redact_validation_errors(exc.errors())},
             custom_encoder={ValueError: str},
         ),
     )

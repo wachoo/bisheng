@@ -21,19 +21,22 @@ export function sceneAssets(props: PrototypeViewProps, sceneIds: Set<string>) {
   const { data, registers } = props;
   const inherited = new Set([...sceneIds].filter(id => !data.scene_asset_links?.[id]));
   const ids = new Set(
-    data.ledger.flatMap((r) =>
-      r.kind === "release" &&
-      r.parent_id &&
-      inherited.has(r.parent_id) &&
-      r.effective_date &&
-      r.effective_date <= data.cutoff &&
-      r.asset_key ? [r.asset_key] : [],
-    ),
+    data.ledger
+      .filter(
+        (r) =>
+          r.kind === "release" &&
+          !!r.parent_id &&
+          inherited.has(r.parent_id) &&
+          r.effective_date &&
+          r.effective_date <= data.cutoff &&
+          r.asset_key,
+      )
+      .map((r) => r.asset_key as string),
   );
   for (const r of registers)
     if (
       r.kind === "scene-asset" &&
-      r.parent_id &&
+      !!r.parent_id &&
       inherited.has(r.parent_id) &&
       r.date <= data.cutoff &&
       (!r.fields.end || r.fields.end >= data.cutoff) &&

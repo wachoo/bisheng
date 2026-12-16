@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
 from bisheng.common.errcode.dsh import DshInvalidRequestError, DshModelNotAllowedError, DshQuotaUnavailableError
+from bisheng.core.session_activity import business_activity
 from bisheng.dsh.api.dependencies import DshRuntime, desktop_principal, get_runtime
 from bisheng.dsh.api.responses import DshRoute
 from bisheng.dsh.domain.schemas.chat import DshChatRequest
@@ -93,6 +94,7 @@ async def _complete(request, model, principal, runtime):
 
 
 @router.post("/dsh/chat/completions", openapi_extra=_body_schema(DshChatRequest))
+@business_activity()
 async def complete(
     request: Request,
     principal: DshPrincipal = Depends(desktop_principal),
@@ -102,6 +104,7 @@ async def complete(
 
 
 @router.post("/dsh/responses", openapi_extra=_body_schema(DshResponsesRequest))
+@business_activity()
 async def native_responses(
     request: Request,
     principal: DshPrincipal = Depends(desktop_principal),
@@ -145,6 +148,26 @@ async def usage(
     snapshot = None
     model_id = int(model.removeprefix("bisheng:")) if model else None
     selected_limit = None
+    from bisheng.common.services.config_service import settings
+    from bisheng.dsh.domain.schemas.unified_policy import UNLIMITED_TOKEN_LIMIT
+
+    if not settings.credit_billing.enabled:
+        if model_id is not None:
+            from bisheng.dsh.domain.services.model_catalog import visible_workbench_models
+
+            visible = await visible_workbench_models(int(principal.user_id))
+            if not any(int(item["id"]) == model_id for item in visible):
+                raise DshModelNotAllowedError()
+        return {
+            **period,
+            "used": 0,
+            "limit": UNLIMITED_TOKEN_LIMIT,
+            "remaining": UNLIMITED_TOKEN_LIMIT,
+            "source": "disabled",
+            "as_of": rfc3339(datetime.now(UTC)),
+            "quota_state": "available",
+            "billing_enabled": False,
+        }
     with principal_scope(principal):
         try:
             policy = await read_policy(int(principal.user_id))
@@ -193,7 +216,7 @@ async def usage(
                 "as_of": None,
                 "quota_state": "unavailable",
             }
-        snapshot = {**snapshot, "used": used, "limit": limit, "remaining": max(limit - used, 0)}
+        snapshot = {**snapshot, "used": used, "limit": limit, "remaining": limit - used}
     live = snapshot["source"] == "live"
     state = "unavailable"
     if live and snapshot["quota_state"] == "ready":

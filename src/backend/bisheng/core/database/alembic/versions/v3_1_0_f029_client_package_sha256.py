@@ -18,7 +18,7 @@ from alembic import op
 from bisheng.core.database.alembic_helpers.online import column_exists, table_exists
 
 revision = "v310_f029_client_package_sha256"
-down_revision = "f122_merge_deliveries_heads"
+down_revision = "v310_merge_uat310_heads"
 branch_labels = None
 depends_on = None
 

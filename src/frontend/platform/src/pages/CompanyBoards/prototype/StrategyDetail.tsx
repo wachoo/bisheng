@@ -144,7 +144,7 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
   const trends = useDetailTrends(board, ["assets", "worker-ranking"].includes(route)).data;
   const trend = trends?.total ?? boardTrends?.months.find((m) => m.month === data.month);
   const days = rangeDays(range, data.cutoff, trends?.buckets[0]?.start_date);
-  const { topics, scenes, plans, published, workers, onlineWorkers, depRanks, workerRanks } =
+  const { topics, scenes, plans, published, employeeBuiltMonths, onlineWorkers, depRanks, workerRanks } =
     strategyRows(data);
   const [q, search] = useState("");
   const [topic, pickTopic] = useState("all");
@@ -508,7 +508,7 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
                   i +
                     1 +
                     "月 · " +
-                    workers.filter((w) => Number(w.effective_date?.slice(5, 7)) === i + 1).length +
+                    (employeeBuiltMonths[i] ?? 0) +
                     " 位",
                 )}
                 　
@@ -530,15 +530,18 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
       match(a.name, dept(a.department_id)),
   );
   const type = kinds.find((k) => k.kind === arg);
-  const totals = (id: string) => data.runtime.usage.find((u) => u.asset_id === id)?.count;
+  const usageByAsset = new Map(data.runtime.usage.map(u => [u.asset_id, u.count]));
+  const totals = (id: string) => usageByAsset.get(id);
   const table = (
     <Table
-      heads={["资产名称", "资产类型", "归属部门", "首次正式发布日期"]}
+      heads={["资产名称", "资产类型", "归属部门", "首次正式发布日期",
+        ...(type?.kind === "skill" ? [boardText("skillUses")] : [])]}
       rows={rows.map((a) => [
         link("asset:" + a.id, a.name),
         kindLabel(a.id),
         a.department_id ? link("department:" + a.department_id + "?view=published", dept(a.department_id)) : dept(null),
         a.published_at || published.find((r) => r.asset_key === a.id)?.effective_date || "—",
+        ...(type?.kind === "skill" ? [fmt(totals(a.id))] : []),
       ])}
     />
   );
@@ -596,7 +599,7 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
         {searchBox}
       </div>
       <section className="va">
-        <div className="va-kpis">
+        <div className="va-kpis" data-skill={type?.kind === "skill" || undefined}>
           {!type ? (
             kinds.map((k) => (
               <div className="va-kpi" key={k.kind}>
@@ -627,7 +630,7 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
                   : [
                       [
                         "日均有效" + verb[type.kind],
-                        usage === null || !days ? "—" : (usage / days).toFixed(1),
+                        usage === null || !days ? "—" : type.kind === "skill" ? fmt(usage / days) : (usage / days).toFixed(1),
                         "次 / 日",
                       ],
                       ...(type.kind === "skill"

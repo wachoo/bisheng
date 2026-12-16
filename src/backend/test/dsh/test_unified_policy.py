@@ -66,11 +66,14 @@ def test_unconfigured_user_is_uncapped_but_a_matching_zero_still_denies():
     assert effective_token_limit(user_id=3, departments=set(), roles=set(), rules=disabled) == UNLIMITED_TOKEN_LIMIT
 
 
-def test_conversion_preserves_small_usage_and_clamps_display_balance():
+def test_conversion_preserves_small_usage_and_allows_negative_remaining():
     assert CreditRuleInput(version=0, monthly_credits="500").monthly_token_limit == 500_000_000
     assert Decimal(credits_from_tokens(1)) == Decimal("0.000001")
+    with pytest.raises(ValueError):
+        credits_from_tokens(-1)
     assert credit_balance(limit=500_000_000, used=499_000_001)["remaining"] == "0.999999"
-    assert credit_balance(limit=0, used=1)["remaining"] == "0"
+    assert credit_balance(limit=0, used=1)["remaining"] == "-0.000001"
+    assert credit_balance(limit=1_000_000_000, used=1_284_754_515)["remaining"] == "-284.754515"
     assert credit_balance(limit=100, used=None)["remaining"] is None
     assert credit_balance(limit=100, used=1)["unlimited"] is False
     assert credit_balance(limit=UNLIMITED_TOKEN_LIMIT, used=1)["unlimited"] is True
@@ -99,13 +102,15 @@ def test_credit_input_accepts_smallest_allowance_increment():
     assert CreditRuleInput(version=0, monthly_credits="0.1").monthly_token_limit == 100_000
 
 
-@pytest.mark.parametrize("multiplier,rate", [("1", 100), ("1.1", 110), ("1.25", 125), ("0.01", 1), ("1000", 100000)])
-def test_model_multiplier_uses_exact_fixed_point(multiplier, rate):
-    assert ModelVisibilityInput(version=0, credit_multiplier=multiplier).credit_rate == rate
+@pytest.mark.parametrize("multiplier", ["1", "1.25", "0", "1000.01", None])
+def test_removed_model_multiplier_is_accepted_and_ignored(multiplier):
+    # F016: older admin pages still send it; it no longer affects billing.
+    value = ModelVisibilityInput(version=0, credit_multiplier=multiplier)
+    assert not hasattr(value, "credit_rate")
 
 
-@pytest.mark.parametrize("multiplier", ["0", "-1", "1000.01", "1.001", "NaN", "1e2", True, 1.25])
-def test_invalid_model_multiplier_is_rejected(multiplier):
+@pytest.mark.parametrize("multiplier", [True, 1.25, "1" * 17])
+def test_removed_model_multiplier_must_still_be_a_short_string(multiplier):
     with pytest.raises(ValidationError):
         ModelVisibilityInput(version=0, credit_multiplier=multiplier)
 

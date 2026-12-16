@@ -195,7 +195,9 @@ class RemoteDifyAppService:
                 app = await RemoteDifyRepository.get_app(session, app_id, lock=True)
                 if app is None or app.tenant_id != login_user.tenant_id or app.state not in {"online", "stopped"}:
                     raise AppNotFoundError()
-                if not await check_business_action(login_user, resource_type="app", resource_id=app.id, action="use"):
+                if not await check_business_action(
+                    login_user, resource_type="app", resource_id=app.id, action="visible"
+                ):
                     raise AppNotFoundError()
                 if app.state == "stopped":
                     raise AppStateConflictError(reason="stopped")

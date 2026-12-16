@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detailRanges, rangeDays, parseDrilldownRange, serializeDrilldownRange, toProductionDates } from "./drilldownRange";
+import { detailRanges, rangeDays, skillPeriod, parseDrilldownRange, serializeDrilldownRange, toProductionDates } from "./drilldownRange";
 
 const today = "2026-12-08";
 const keys = (search: string) => detailRanges(new URLSearchParams(search), today).map(serializeDrilldownRange);
@@ -18,6 +18,15 @@ describe("drilldown range links", () => {
     expect(keys("detail=deliveries&start_date=2026-05-11&end_date=2026-05-31")).toEqual(["dates:2026-05-11..2026-05-31"]);
     expect(keys("detail=labor:11&labor-range=2026-05-11..2026-05-31")).toEqual(["dates:2026-05-11..2026-05-31"]);
   });
+  it("distinguishes daily, monthly and annual Skill buckets even when the first use was mid-month", () => {
+    expect(skillPeriod("all", "2024-11-20", today)).toBe("year");
+    expect(skillPeriod("all", "2025-01-20", today)).toBe("month");
+    expect(skillPeriod("all", "2026-12-02", today)).toBe("month");
+    expect(skillPeriod("year", "2026-01-01", today)).toBe("month");
+    expect(skillPeriod("month:2026-12", "2026-12-01", today)).toBe("day");
+    expect(skillPeriod("dates:2026-11-29..2026-12-08", "2026-11-29", today)).toBe("month");
+  });
+
   it("uses explicit inclusive dates or the first dated bucket for the daily average", () => {
     expect(rangeDays("year", "2024-03-01")).toBe(61);
     expect(rangeDays("dates:2025-11-29..2025-12-02", "2025-12-02")).toBe(4);

@@ -41,6 +41,14 @@ class SubscribeChannelRequest(BaseModel):
     channel_id: str = Field(..., description="Channel ID")
 
 
+class KnowledgeSyncReferenceState(BaseModel):
+    slot_key: str
+    target_type: str
+    target_id: str
+    state: str
+    is_valid: bool
+
+
 class KnowledgeSyncSpaceItem(BaseModel):
     """One knowledge-space / folder binding inside the sync config."""
 
@@ -48,6 +56,9 @@ class KnowledgeSyncSpaceItem(BaseModel):
     knowledge_space_name: str | None = Field(None, description="Knowledge Space display name")
     folder_id: str | None = Field(None, description="Target folder ID; NULL = space root")
     folder_path: str | None = Field(None, description="Full folder display path, parent/child/target")
+    reference_states: list[KnowledgeSyncReferenceState] | None = Field(
+        None, description="Read-only reference state; None means no inspection was performed"
+    )
 
 
 class KnowledgeSyncMainConfig(BaseModel):
@@ -153,12 +164,26 @@ class SetPinRequest(BaseModel):
     is_pinned: bool = Field(..., description="Whether to pin the channel")
 
 
+class ChannelSourcePreviewResponse(BaseModel):
+    id: str
+    source_name: str
+    source_icon: str | None = None
+
+
 class ChannelItemResponse(BaseModel):
     """Channel List Item Response"""
 
     id: str = Field(..., description="Channel ID")
     name: str = Field(..., description="Channel Name")
+    description: str | None = Field(None, description="Channel Description/Brief")
+    creator_name: str | None = Field(None, description="Channel Creator Name")
+    creator_avatar: str | None = Field(None, description="Current avatar URL of the channel creator")
     source_list: list[str] = Field(default_factory=list, description="Data Source List")
+    source_previews: list[ChannelSourcePreviewResponse] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Display metadata for the first three distinct sources of a followed channel",
+    )
     visibility: ChannelVisibilityEnum = Field(..., description="Channel Visibility")
     is_released: bool = Field(default=False, description="Whether the channel is released")
     latest_article_update_time: datetime | None = Field(None, description="Channel Latest Article Update Time")
@@ -202,6 +227,7 @@ class ChannelDetailResponse(BaseModel):
     latest_article_update_time: datetime | None = Field(None, description="Channel Latest Article Update Time")
     create_time: datetime | None = Field(None, description="Channel Creation Time")
     creator_name: str = Field(..., description="Channel Creator Name")
+    creator_avatar: str | None = Field(None, description="Current avatar URL of the channel creator")
     subscriber_count: int = Field(default=0, description="Number of subscribers")
     article_count: int = Field(default=0, description="Total number of articles in the main channel")
     # F040: per-sub-channel unread counts moved to GET /channel/manager/{id}/unread-counts

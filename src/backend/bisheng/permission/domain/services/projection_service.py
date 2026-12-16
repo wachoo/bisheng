@@ -14,6 +14,7 @@ from bisheng.common.errcode.permission import (
     PermissionPublishNotReadyError,
     PermissionVersionConflictError,
 )
+from bisheng.core.openfga.authorization_model_f048 import TECHNICAL_MARKER_SUBJECTS
 from bisheng.permission.domain.models import (
     PermissionProjectionOperation,
     ProjectionOperationStatus,
@@ -35,6 +36,10 @@ from bisheng.permission.domain.services.projection_plan import (
 )
 
 ProjectionCommitUnknownError = projection_plan_types.ProjectionCommitUnknownError
+
+
+class ProjectionScopeDeferred(PermissionPublishNotReadyError):
+    """A model journal exists but its business owner has not bound it yet."""
 
 
 class ProjectionMarkerPort(Protocol):
@@ -186,6 +191,7 @@ class ProjectionService:
         finalizer: ProjectionFinalizerPort | None = None,
         events: ProjectionEventPort | None = None,
         stage_batch_size: int = MAX_ATOMIC_TUPLES,
+        reconcile_history_deletes: bool = False,
     ) -> None:
         if not 1 <= stage_batch_size <= MAX_ATOMIC_TUPLES:
             raise ValueError("stage_batch_size must be between 1 and 90")
@@ -196,6 +202,7 @@ class ProjectionService:
         self._finalizer = finalizer or _NullFinalizer()
         self._events = events or _NullEvents()
         self._stage_batch_size = stage_batch_size
+        self._reconcile_history_deletes = reconcile_history_deletes
 
     async def execute(self, plan: ProjectionPlan) -> ProjectionOutcome:
         """Prepare, project, verify, and finalize one idempotent plan."""
@@ -314,9 +321,12 @@ class ProjectionService:
             raise PermissionPublishNotReadyError(
                 msg=f"Projection operation is not recoverable from status {status}",
             )
-        if plan.scope_type != "resource":
+        if plan.scope_type != "resource" and not (
+            plan.scope_type == "llm_model_deletion"
+            and await self._scope_guard.is_failed_closed_recovery_scope(plan, int(operation.id))
+        ):
             raise PermissionPublishNotReadyError(
-                msg="FAILED_CLOSED forward recovery only supports resource scopes",
+                msg="FAILED_CLOSED forward recovery requires its original business fence",
             )
 
         correction = await self._terminal_correction(plan.deltas)
@@ -373,10 +383,7 @@ class ProjectionService:
             )
         if len(preview.correction_deltas) > MAX_ATOMIC_TUPLES:
             raise PermissionPublishNotReadyError(
-                msg=(
-                    "FAILED_CLOSED recovery requires more than "
-                    f"{MAX_ATOMIC_TUPLES} atomic tuple corrections"
-                ),
+                msg=(f"FAILED_CLOSED recovery requires more than {MAX_ATOMIC_TUPLES} atomic tuple corrections"),
             )
         if not await self._scope_guard.is_failed_closed_recovery_scope(
             plan,
@@ -405,9 +412,7 @@ class ProjectionService:
         try:
             await self._marker.arm(plan)
             commit_checksum = (
-                await self._write(preview.correction_deltas)
-                if preview.correction_deltas
-                else operation.after_checksum
+                await self._write(preview.correction_deltas) if preview.correction_deltas else operation.after_checksum
             )
         except Exception as exc:
             if not await self._is_after(plan.deltas):
@@ -455,6 +460,10 @@ class ProjectionService:
     ) -> ProjectionOutcome:
         try:
             await self._scope_guard.reserve(plan, int(operation.id))
+        except ProjectionScopeDeferred as exc:
+            if plan.scope_type != "llm_model_deletion":
+                await self.abandon_prepared(plan, exc)
+            raise
         except Exception as exc:
             await self.abandon_prepared(plan, exc)
             raise
@@ -489,6 +498,20 @@ class ProjectionService:
             raise PermissionProjectionFailedError(exception=exc) from exc
 
         commit_deltas = tuple(delta for delta in plan.deltas if delta.phase == "COMMIT")
+        # Historical resources may predate both markers. Resolve their actual
+        # state before dispatch so an absent pair never creates a failed Write.
+        if (
+            self._reconcile_history_deletes
+            and plan.operation_type == "RESOURCE_DELETE"
+            and plan.idempotency_key.startswith("history-delete:")
+            and not stage_deltas
+            and len(commit_deltas) == len(TECHNICAL_MARKER_SUBJECTS)
+            and all(d.action == "DELETE" for d in commit_deltas)
+            and {d.key for d in commit_deltas}
+            == {(user, "permission_enabled", plan.scope_key) for user in TECHNICAL_MARKER_SUBJECTS}
+            and await self._classify(commit_deltas) != "BEFORE"
+        ):
+            return await self._resolve_commit(plan, operation, request_checksum=request_checksum, allow_retry=False)
         try:
             commit_checksum = await self._write(commit_deltas)
         except Exception as exc:
@@ -656,7 +679,9 @@ class ProjectionService:
     ) -> str:
         writes = tuple(delta for delta in deltas if delta.action == "WRITE")
         deletes = tuple(delta for delta in deltas if delta.action == "DELETE")
-        return await self._fga.write_atomic(writes=writes, deletes=deletes)
+        from bisheng.permission.domain.services.maintenance_guard import guarded_fga_write
+
+        return await guarded_fga_write(self._fga, writes=writes, deletes=deletes)
 
     async def _pending_stage_deltas(
         self,
@@ -771,6 +796,8 @@ class ProjectionService:
         )
         try:
             if inverse:
+                if not await self._scope_guard.is_expected_version(plan, int(operation.id)):
+                    raise PermissionVersionConflictError(msg="Projection scope changed before stage compensation")
                 await self._write(inverse)
             if applied and await self._classify(applied) != "BEFORE":
                 raise RuntimeError("stage compensation verification failed")

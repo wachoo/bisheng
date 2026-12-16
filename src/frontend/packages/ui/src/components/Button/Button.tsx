@@ -3,6 +3,7 @@ import { Slot } from '@radix-ui/react-slot';
 import { cva } from 'class-variance-authority';
 import { Outlined } from 'bisheng-icons';
 import cn from '../../utils/cn';
+import { useLoadingIndicatorRenderer } from '../../providers/LoadingIndicatorProvider';
 
 /**
  * Button — design-system base component (docs-ui-refactor/组件-Button按钮.md).
@@ -12,7 +13,8 @@ import cn from '../../utils/cn';
  * plus `iconOnly` for icon buttons and `shape` (square/circle, circle being
  * icon-only). All colors go through semantic
  * tokens (`btn-*` in tailwind.config / style.css, brand via `blue-*`); hover
- * states are disabled on touch (§5.5) and disabled/loading are uniform (§5.2).
+ * states are disabled on touch (§5.5). Disabled colors are neutral, and
+ * icon-only danger text buttons keep a transparent background (§6.2).
  *
  * The legacy shadcn API (`variant="outline" | "ghost" | ...`, `size="sm" |
  * "icon" | ...`) still works through an automatic mapping (§6.3) so existing
@@ -38,11 +40,11 @@ type LegacyVariant =
 type LegacySize = 'default' | 'sm' | 'lg' | 'icon';
 
 const buttonStyles = cva(
-  // Disabled is uniform across every combo (§5.2) and must beat both the
-  // combo colors and legacy className overrides, hence the `!` importants.
+  // The shared disabled foreground and border override combo colors and
+  // legacy className values, so both use !important.
   // `relative` anchors the .btn-touch-hit ::after hot zone (style.css).
   // Weight 400 across all sizes/types (§3.1) — heavier weights are not a knob.
-  'relative inline-flex items-center justify-center whitespace-nowrap font-normal transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:!border-btn-disabled-border disabled:!bg-btn-disabled-bg disabled:!text-btn-disabled-text [&_svg]:shrink-0',
+  'relative inline-flex items-center justify-center whitespace-nowrap font-normal transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:!border-btn-disabled-border disabled:!text-btn-disabled-text [&_svg]:shrink-0',
   {
     variants: {
       // Color axis only carries what is combo-independent (focus ring, §5.2).
@@ -61,19 +63,18 @@ const buttonStyles = cva(
         text: '',
         link: '',
       },
-      // Heights/radii per §2 (24/32/40, 4/6/8px). Font sizes reference the
-      // PRIMITIVE type scale vars on purpose: the semantic --text-body remaps
-      // 14→16 under 768px, but control text must not follow (§5.5 / 适配原则 §3).
+      // Heights/radii per §2 (24/32/40, 4/6/8px). Compact-control typography
+      // stays independent of the responsive reading and field roles.
       // Icon size is one 14/16/18 ladder for BOTH icon-only and text+icon (§3.2/3.3).
       // Horizontal padding here is the borderless value (8/16/16); bordered
       // variants override to 7/15/15 in compoundVariants (visual-width parity).
       size: {
         small:
-          'h-6 gap-1 rounded px-2 text-[length:var(--font-size-3)] leading-[var(--line-height-3)] [&_svg]:size-3.5',
+          'h-6 gap-1 rounded px-2 text-control [&_svg]:size-3.5',
         medium:
-          'btn-touch-hit h-8 gap-2 rounded-md px-4 text-[length:var(--font-size-3)] leading-[var(--line-height-3)] [&_svg]:size-4',
+          'btn-touch-hit h-8 gap-2 rounded-md px-4 text-control [&_svg]:size-4',
         large:
-          'h-10 gap-2 rounded-lg px-4 text-[length:var(--font-size-4)] leading-[var(--line-height-4)] [&_svg]:size-[18px]',
+          'h-10 gap-2 rounded-lg px-4 text-control-lg [&_svg]:size-[18px]',
       },
       // `circle` is declared AFTER `size` so its rounded-full wins the merge
       // over the per-size radius; resolveVariants restricts it to icon-only (§1).
@@ -291,7 +292,11 @@ function resolveVariants({ color: rawColor, variant, size, shape, iconOnly }: Bu
 /** Class-only entry point (for <a>/Slot call sites); accepts both APIs. */
 export function buttonVariants(props: ButtonStyleProps & { className?: string } = {}) {
   const { className, ...styleProps } = props;
-  return buttonStyles({ ...resolveVariants(styleProps), className });
+  const variants = resolveVariants(styleProps);
+  const disabledBackground = variants.iconOnly && variants.color === 'danger' && variants.variant === 'text'
+    ? 'disabled:!bg-transparent'
+    : 'disabled:!bg-btn-disabled-bg';
+  return buttonStyles({ ...variants, className: [disabledBackground, className] });
 }
 
 export interface ButtonProps
@@ -325,6 +330,8 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     },
     ref,
   ) => {
+    const renderIndicator = useLoadingIndicatorRenderer();
+    const loadingSize = size === 'small' ? 'size-3.5' : size === 'large' || size === 'lg' ? 'size-[18px]' : 'size-4';
     const Comp = asChild ? Slot : 'button';
     return (
       <Comp
@@ -343,7 +350,9 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
           children
         ) : (
           <>
-            {loading ? <Outlined.Loading className="animate-spin" /> : icon}
+            {loading ? renderIndicator ? (
+              <span aria-hidden className="inline-flex shrink-0">{renderIndicator({ className: loadingSize })}</span>
+            ) : <Outlined.Loading className="animate-spin" /> : icon}
             {children}
           </>
         )}

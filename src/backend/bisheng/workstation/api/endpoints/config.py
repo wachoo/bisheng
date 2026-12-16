@@ -1,5 +1,8 @@
-from fastapi import APIRouter, Body, Depends, Request
+from typing import Literal
 
+from fastapi import APIRouter, Body, Depends, Query, Request
+
+from bisheng.api.services.audit_log import AuditLogService
 from bisheng.api.v1.schemas import (
     KnowledgeSpaceConfig,
     LinsightConfig,
@@ -10,6 +13,7 @@ from bisheng.api.v1.schemas import (
 )
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.services.config_service import settings as bisheng_settings
+from bisheng.database.models.audit_log import EventType, ObjectType
 from bisheng.workstation.domain.services import WorkStationService
 
 from ..dependencies import LoginUserDep
@@ -18,12 +22,17 @@ router = APIRouter()
 
 
 @router.get("/config", summary="Get workbench configuration", response_model=UnifiedResponseModel)
-async def get_config(request: Request, login_user=LoginUserDep):
-    ret = await WorkStationService.get_daily_chat_config(for_picker=True)
-    if bisheng_settings.dsh.enabled:
-        from bisheng.dsh.domain.services.model_catalog import authorized_workbench_models
+async def get_config(
+    request: Request,
+    login_user=LoginUserDep,
+    purpose: Literal["navigation"] | None = Query(default=None),
+):
+    if purpose == "navigation":
+        return resp_200(data=await WorkStationService.get_navigation_config())
+    ret = await WorkStationService.get_daily_chat_config(include_models=False)
+    from bisheng.dsh.domain.services.model_catalog import workbench_models_for_display
 
-        ret.models = await authorized_workbench_models(login_user.user_id)
+    ret.models = await workbench_models_for_display(login_user)
     linsight_config = await WorkStationService.get_linsight_config()
     # `enable_etl4lm` historically gated the frontend on `etl4lm.url` alone, but the
     # parse pipeline now supports mineru / paddle_ocr as alternative providers that
@@ -31,6 +40,13 @@ async def get_config(request: Request, login_user=LoginUserDep):
     # follows whichever loader_provider is actually selected and configured.
     knowledge_conf = await bisheng_settings.async_get_knowledge()
     ret = ret.model_dump(exclude_unset=True) if ret else {}
+    if bisheng_settings.credit_billing.enabled and ret.get("models"):
+        from bisheng.dsh.domain.services.pricing import workbench_pricing_hints
+
+        # F016: response-only field; WSModel is also the stored config, so it never carries it.
+        hints = await workbench_pricing_hints([str(item.get("id")) for item in ret["models"]])
+        for item in ret["models"]:
+            item["pricing_hint"] = hints.get(str(item.get("id")))
     from bisheng.dsh.domain.services.capability_catalog import CapabilityCatalogService
 
     ret["tools"] = await CapabilityCatalogService(login_user).picker_tools(configured_tools=ret.get("tools") or [])
@@ -98,6 +114,17 @@ async def get_daily_config(request: Request, login_user=LoginUserDep):
     )
 
 
+def _audit_conf_saved(login_user: UserPayload, item: str) -> None:
+    AuditLogService.record(
+        operator_id=login_user.user_id,
+        operator_name=login_user.user_name,
+        system_id="system",
+        event_type=EventType.UPDATE_WORKSTATION_CONF.value,
+        object_type=ObjectType.NONE.value,
+        note=f"来源=工作台配置；项={item}；结果=成功",
+    )
+
+
 @router.post("/config/daily", summary="Update daily workbench configuration", response_model=UnifiedResponseModel)
 async def update_daily_config(
     request: Request,
@@ -105,6 +132,7 @@ async def update_daily_config(
     login_user: UserPayload = Depends(UserPayload.get_tenant_admin_user),
 ):
     ret = await WorkStationService.update_daily_chat_config(data)
+    _audit_conf_saved(login_user, "daily")
     return resp_200(data=ret)
 
 
@@ -128,6 +156,7 @@ async def update_linsight_config(
     login_user: UserPayload = Depends(UserPayload.get_tenant_admin_user),
 ):
     ret = await WorkStationService.update_linsight_config(data)
+    _audit_conf_saved(login_user, "linsight")
     return resp_200(data=ret)
 
 
@@ -151,6 +180,7 @@ async def update_subscription_config(
     login_user: UserPayload = Depends(UserPayload.get_tenant_admin_user),
 ):
     ret = await WorkStationService.update_subscription_config(data)
+    _audit_conf_saved(login_user, "subscription")
     return resp_200(data=ret)
 
 
@@ -176,4 +206,5 @@ async def update_knowledge_space_config(
     login_user: UserPayload = Depends(UserPayload.get_tenant_admin_user),
 ):
     ret = await WorkStationService.update_knowledge_space_config(data)
+    _audit_conf_saved(login_user, "knowledge_space")
     return resp_200(data=ret)

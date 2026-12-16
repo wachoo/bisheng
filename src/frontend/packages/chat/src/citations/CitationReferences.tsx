@@ -437,7 +437,7 @@ export function CitationReferences({
               aria-label={localize('com_message.source_panel_label')}
             >
               {panelContent}
-              {documentPreviewOverlay}
+              {isNarrowLayout && documentPreviewOverlay}
             </aside>
           ) : (
             <aside
@@ -450,11 +450,12 @@ export function CitationReferences({
               onPointerDown={(event) => event.stopPropagation()}
             >
               {panelContent}
-              {documentPreviewOverlay}
+              {isNarrowLayout && documentPreviewOverlay}
             </aside>
           ),
           document.body,
         )}
+      {!isDesktopInlinePanel && !isNarrowLayout && documentPreviewOverlay}
     </>
   );
 }

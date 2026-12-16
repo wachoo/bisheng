@@ -17,7 +17,14 @@ interface Context {
   knowledge_category_id?: string | null;
   knowledge_category_name?: string | null;
 }
-interface Props { assetKey?: string; knowledge?: boolean; saveButton?: React.ReactNode }
+interface Props {
+  assetKey?: string;
+  knowledge?: boolean;
+  saveButton?: React.ReactNode;
+  managementTenantId?: number | null;
+  disabled?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+}
 export interface AssetContextHandle {
   persist: (kind: Kind, saveAsset: () => Promise<string | number>) => Promise<string | number>;
 }
@@ -28,8 +35,16 @@ function contextPath(assetKey?: string) {
   return base + (assetKey ? "/" + encodeURIComponent(assetKey) : "/options");
 }
 
-async function readContext(assetKey?: string): Promise<Context> {
-  const data = await request.get<unknown, Context>(contextPath(assetKey), { silent: true });
+function managementScopeConfig(tenantId?: number | null) {
+  if (tenantId == null) return undefined;
+  return { headers: { "X-Management-Tenant": String(tenantId) } };
+}
+
+async function readContext(assetKey?: string, tenantId?: number | null): Promise<Context> {
+  const data = await request.get<unknown, Context>(contextPath(assetKey), {
+    silent: true,
+    ...managementScopeConfig(tenantId),
+  });
   return {
     ...data,
     topic: (assetKey ? data.topic : data.default_topic) ?? null,
@@ -46,10 +61,10 @@ function contextUnavailable(error: unknown) {
 }
 
 export const AssetContextFields = forwardRef<AssetContextHandle, Props>(function AssetContextFields(props, ref) {
-  return <AssetFields key={props.assetKey || "new"} {...props} ref={ref}/>;
+  return <AssetFields key={JSON.stringify([props.assetKey, props.managementTenantId])} {...props} ref={ref}/>;
 });
 
-const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({ assetKey, knowledge, saveButton }, ref) {
+const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({ assetKey, knowledge, saveButton, managementTenantId, disabled, onDirtyChange }, ref) {
   const { t } = useTranslation("companyBoards");
   const id = useId();
   const [context, setContext] = useState<Context | null>(null);
@@ -62,13 +77,14 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
   const selectLabels = useSelectLabels();
   const topicChanged = context && topic !== context.topic;
   const categoryChanged = context && knowledge && category !== context.knowledge_category_id;
-  const dirty = topicChanged || categoryChanged;
+  const dirty = Boolean(topicChanged || categoryChanged);
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   // A metadata retry must never repeat a successful asset creation.
   const savedAsset = useRef<string | number | null>(null);
   useEffect(() => {
     let current = true;
     setLoadState("loading");
-    readContext(assetKey)
+    readContext(assetKey, managementTenantId)
       .then(data => {
         if (!current) return;
         setContext(data);
@@ -80,7 +96,7 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
         if (current) setLoadState(contextUnavailable(error) ? "unavailable" : "failed");
       });
     return () => { current = false; };
-  }, [assetKey, retry]);
+  }, [assetKey, managementTenantId, retry]);
   useImperativeHandle(ref, () => ({
     async persist(kind, saveAsset) {
       setSaving(true);
@@ -90,19 +106,21 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
           if (!assetKey) savedAsset.current = ident;
           const key = assetKey ?? kind + ":" + ident;
           try {
-            const result = await request.put<unknown, { revision: number }>(contextPath(key), {
+            const payload = {
               year: context.year,
               revision: context.revision,
               topic: topic ?? "",
               ...(categoryChanged && { knowledge_category_id: category }),
-            });
+            };
+            const scope = managementScopeConfig(managementTenantId);
+            const result = await request.put<unknown, { revision: number }>(contextPath(key), payload, ...(scope ? [scope] : []));
             setContext({ ...context, revision: result.revision, topic, knowledge_category_id: category });
           } catch (error) {
             let failure = error;
             setSaveError("failed");
             if (isApiError(error) && error.status_code === boardLedgerConflict) {
               try {
-                const latest = await readContext(key);
+                const latest = await readContext(key, managementTenantId);
                 setContext(latest);
                 if (!topicChanged) setTopic(latest.topic);
                 if (!categoryChanged) setCategory(latest.knowledge_category_id ?? null);
@@ -137,7 +155,7 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
         <div className="grid gap-2">
           <label className="bisheng-label" htmlFor={id + "-topic"}>{t("assetContext.topic")}</label>
           <Select id={id + "-topic"} {...selectLabels} aria-label={t("assetContext.topic")}
-            disabled={saving} allowClear={!context.default_topic}
+            disabled={disabled || saving} allowClear={!context.default_topic}
             placeholder={t("assetContext.unassignedTopic")}
             value={topic} options={context.topics.map(option => ({ value: option.id, label: option.name }))}
             onChange={value => {
@@ -147,7 +165,7 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
         </div>
         {knowledge && <div className="grid gap-2">
           <label className="bisheng-label" htmlFor={id + "-category"}>{t("assetContext.category")}</label>
-          <Select id={id + "-category"} {...selectLabels} disabled={saving} allowClear showSearch
+          <Select id={id + "-category"} {...selectLabels} disabled={disabled || saving} allowClear showSearch
             aria-label={t("assetContext.category")}
             placeholder={t(context.categories.length ? "assetContext.chooseCategory" : "assetContext.noCategories")}
             value={category}

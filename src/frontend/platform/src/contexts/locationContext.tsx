@@ -55,7 +55,7 @@ const initialValue = {
   setExtraNavigation: () => { },
   extraComponent: <></>,
   setExtraComponent: () => { },
-  appConfig: { libAccepts: [], helpDocUrl: DEFAULT_HELP_DOC_URL },
+  appConfig: { libAccepts: [], versionManagementEnabled: false, helpDocUrl: DEFAULT_HELP_DOC_URL },
   reloadConfig: () => { }
 };
 
@@ -72,6 +72,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const [appConfig, setAppConfig] = useState<any>({
     libAccepts: [],
     noFace: true,
+    versionManagementEnabled: false,
     helpDocUrl: DEFAULT_HELP_DOC_URL,
   })
 
@@ -113,7 +114,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           openApiManagementEnabled: !!res.open_api_management_enabled,
           // Off unless an operator turned it on: the builder marks the node as
           // disabled rather than letting the author discover it at run time.
-          codeNodeEnabled: !!res.workflow?.code_node_enabled
+          codeNodeEnabled: !!res.workflow?.code_node_enabled,
+          versionManagementEnabled: res.knowledges?.version_management?.enabled === true,
         }));
 
         // backend version
@@ -124,7 +126,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         );
 
         // Then get workstation config separately
-        return getWorkstationConfigApi()
+        return getWorkstationConfigApi("navigation")
           .then(bench => {
             // Only update the benchMenu property
             setAppConfig(prev => ({

@@ -1,5 +1,5 @@
 // @ts-strict-ignore
-import request from '@/controllers/request';
+import request, { managementStreamUrl } from '@/controllers/request';
 import { ConversationComposer, useAssistantAttachments, type PreparedAttachment } from '@bisheng/chat';
 import { Button, notification } from '@bisheng/ui';
 import { Outlined } from "bisheng-icons";
@@ -34,7 +34,7 @@ export default function ChatInput({ assistantId, clear, form, inputForm, wsUrl, 
 
     const { isLoading: audioOpening } = useAudioStore()
 
-    const { messages, hisMessages, chatId, createSendMsg, createWsMsg, updateCurrentMessage, closeDanglingRunLogs, destory, setShowGuideQuestion, setInputLocked } = useMessageStore()
+    const { messages, hisMessages, chatId, historyGeneration, createSendMsg, createWsMsg, updateCurrentMessage, closeDanglingRunLogs, destory, setShowGuideQuestion, setInputLocked } = useMessageStore()
     useEffect(() => { setInputLocked(inputLock.locked); }, [inputLock.locked, setInputLocked]);
     const currentChatIdRef = useRef(null)
     const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -43,7 +43,9 @@ export default function ChatInput({ assistantId, clear, form, inputForm, wsUrl, 
         inputRef.current.value = value
         inputRef.current.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    const draft = useAssistantAttachments(assistantId ? assistantId + '/' + chatId : undefined, async (file, ocr, checkVision) => {
+    // Debug previews reuse an empty chat ID, including after a reset.
+    const draftScope = assistantId ? [assistantId, chatId, historyGeneration].join('/') : undefined;
+    const draft = useAssistantAttachments(draftScope, async (file, ocr, checkVision) => {
         const body = new FormData();
         body.append('file', file);
         body.append('ocr', String(ocr));
@@ -58,6 +60,14 @@ export default function ChatInput({ assistantId, clear, form, inputForm, wsUrl, 
         disable: false
     })
     const [autogenStop, setAutogenStop] = useState(false)
+
+    const sending = useRef<Promise<unknown> | null>(null);
+    useEffect(() => () => {
+        sending.current = null;
+        const ws = wsRef.current;
+        wsRef.current = null;
+        ws?.close();
+    }, [draftScope]);
 
     useEffect(() => {
         currentChatIdRef.current = chatId
@@ -86,30 +96,30 @@ export default function ChatInput({ assistantId, clear, form, inputForm, wsUrl, 
     useEffect(() => {
         return () => {
             destory()
-            const ws = wsRef.current
-            wsRef.current = null
-            ws?.close()
         }
     }, [])
 
-    const handleSendClick = async () => {
-        if (voice.busy) return
-        // 解除锁定状态下 form 按钮开放的状态
-        setShowWhenLocked(false)
-        // 关闭引导词
-        setShowGuideQuestion(false)
-        // 收起表单
-        // formShow && setFormShow(false)
-        setFormShow(false)
-
+    const handleSendClick = async (suggestion = '') => {
+        if (voice.busy || audioOpening || sending.current) return
         const attached = !!assistantId && draft.hasAttachments;
-        const value = inputRef.current.value || (attached ? t('shared:app_chat.assistantFiles.prompt') : '');
+        const value = suggestion || inputRef.current.value || (attached ? t('shared:app_chat.assistantFiles.prompt') : '');
         if (!value.trim() || (attached && !draft.canSend(value))) return;
-        try { await createWebSocket(chatId); } catch { return; }
         const action = continueRef.current ? 'continue' : '';
         const [wsMsg, inputKey] = onBeforSend(action, value);
         if (attached) wsMsg.inputs.assistant_attachments = draft.values;
-        if (!await sendWsMsg(wsMsg)) return;
+        const connection = createWebSocket(chatId);
+        sending.current = connection;
+        try {
+            await connection;
+            if (sending.current !== connection || currentChatIdRef.current !== chatId || !await sendWsMsg(wsMsg)) return;
+        } catch {
+            return;
+        } finally {
+            if (sending.current === connection) sending.current = null;
+        }
+        setShowWhenLocked(false)
+        setShowGuideQuestion(false)
+        setFormShow(false)
 
         const event = new Event('input', { bubbles: true, cancelable: true });
         inputRef.current.value = ''
@@ -150,7 +160,7 @@ export default function ChatInput({ assistantId, clear, form, inputForm, wsUrl, 
 
         return new Promise((res, rej) => {
             try {
-                const ws = new WebSocket(`${webSocketProtocol}://${wsUrl}&chat_id=${chatId}`)
+                const ws = new WebSocket(managementStreamUrl(`${webSocketProtocol}://${wsUrl}&chat_id=${chatId}`))
                 wsRef.current = ws
                 // websocket linsen
                 ws.onopen = () => {
@@ -163,6 +173,7 @@ export default function ChatInput({ assistantId, clear, form, inputForm, wsUrl, 
                     res('ok')
                 };
                 ws.onmessage = (event) => {
+                    if (wsRef.current !== ws) return;
                     // console.log(`WebSocket get: ${Date.now()} 毫秒；与send差值${Date.now() - diffRef.current}毫秒`);
                     const data = JSON.parse(event.data);
 
@@ -198,7 +209,10 @@ export default function ChatInput({ assistantId, clear, form, inputForm, wsUrl, 
                     }
                 }
                 const finishDisconnectedTurn = () => {
-                    if (wsRef.current !== ws || currentChatIdRef.current !== chatId) return
+                    if (wsRef.current !== ws || currentChatIdRef.current !== chatId) {
+                        rej(new Error('WebSocket disconnected'))
+                        return
+                    }
                     wsRef.current = null
                     closeDanglingRunLogs()
                     setStop({ show: false, disable: false })
@@ -257,15 +271,15 @@ export default function ChatInput({ assistantId, clear, form, inputForm, wsUrl, 
             if (voice.busy) return
             if (!showWhenLocked && inputLock.locked) return console.error('弹窗已锁定，消息无法发送')
             const { send, message } = e.detail
+            if (send) return void handleSendClick(message)
             inputRef.current.value = message
             inputRef.current.dispatchEvent(new Event('input', { bubbles: true }))
-            if (send) handleSendClick()
         }
         eventTarget.addEventListener('userResendMsgEvent', handleCustomEvent)
         return () => {
             eventTarget.removeEventListener('userResendMsgEvent', handleCustomEvent)
         }
-    }, [inputLock.locked, showWhenLocked, voice.busy])
+    })
 
     const handleStop = () => {
         if (stop.disable || stopRequested.current) return

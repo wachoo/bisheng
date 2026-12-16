@@ -1,4 +1,5 @@
 """Turn files supplied by the assistant user into ordinary agent input."""
+
 import asyncio
 import base64
 import binascii
@@ -71,6 +72,7 @@ def vision_cache_key(user_id, model_id):
 async def verify_vision(model, assistant, user_id):
     """Use a generated sample so the user's unsent screenshot never reaches the provider."""
     from langchain_core.messages import HumanMessage
+
     from bisheng.api.services.assistant_agent import AssistantAgent
     from bisheng.core.cache.redis_manager import get_redis_client
 
@@ -83,8 +85,12 @@ async def verify_vision(model, assistant, user_id):
     url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
     probe = AssistantAgent(assistant, "", invoke_user_id=user_id)
     await probe.init_llm()
-    prompt = HumanMessage(content=[{"type": "text", "text": "Read the six characters. Reply with just the code."},
-                                  {"type": "image_url", "image_url": {"url": url}}])
+    prompt = HumanMessage(
+        content=[
+            {"type": "text", "text": "Read the six characters. Reply with just the code."},
+            {"type": "image_url", "image_url": {"url": url}},
+        ]
+    )
     try:
         result = await asyncio.wait_for(probe.llm.ainvoke([prompt]), timeout=30)
     except Exception:
@@ -102,12 +108,14 @@ async def vision_allowed(model_id, executor, user_id):
     if executor == "ReAct":
         return False  # This executor formats its current input into a text template.
     config = await LLMService.get_workbench_llm()
-    declared = (any(str(model.id) == str(model_id) and model.visual for model in config.models or [])
-            or bool(config.image_read_model and str(config.image_read_model.id) == str(model_id)))
+    declared = any(str(model.id) == str(model_id) and model.visual for model in config.models or []) or bool(
+        config.image_read_model and str(config.image_read_model.id) == str(model_id)
+    )
 
     if declared:
         return True
     from bisheng.core.cache.redis_manager import get_redis_client
+
     cache = await get_redis_client()
     return await cache.aget(vision_cache_key(user_id, model_id)) == "verified"
 
@@ -126,7 +134,6 @@ async def history_input(saved, agent, user_id):
 
 async def prepare_file(upload, user_id, model, assistant, use_ocr, check_vision):
     from bisheng.common.services.config_service import settings
-    from bisheng.workstation.domain.services.chat_service import _extract_doc_text
 
     name = Path((upload.filename or "").replace("\\", "/")).name[:200]
     ext = Path(name).suffix.lower().lstrip(".")
@@ -149,8 +156,14 @@ async def prepare_file(upload, user_id, model, assistant, use_ocr, check_vision)
         ocr_enabled = (await settings.async_get_knowledge()).image_parser_enabled
         if not use_ocr:
             if (can_probe and not check_vision) or ocr_enabled:
-                return {"requires_choice": True, "can_probe": can_probe and not check_vision, "can_ocr": ocr_enabled,
-                        "message": "当前助手尚未确认支持识图。" if not check_vision else "识图验证未通过，可仅提取图片文字。"}
+                return {
+                    "requires_choice": True,
+                    "can_probe": can_probe and not check_vision,
+                    "can_ocr": ocr_enabled,
+                    "message": "当前助手尚未确认支持识图。"
+                    if not check_vision
+                    else "识图验证未通过，可仅提取图片文字。",
+                }
             raise ValueError("当前助手无法直接识图，系统也未配置 OCR。请粘贴图片中的文字，或联系管理员检查模型配置。")
         if not ocr_enabled:
             raise ValueError("系统未配置 OCR，请粘贴图片中的文字。")
@@ -161,10 +174,22 @@ async def prepare_file(upload, user_id, model, assistant, use_ocr, check_vision)
         except UnicodeError as exc:
             raise ValueError("请将文本文件另存为 UTF-8 后重试。") from exc
     else:
+        from bisheng.knowledge.rag.temp_file_pipeline import TempFilePipeline
+
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / f"upload.{ext}"
-            path.write_bytes(raw)
-            content = await _extract_doc_text(str(path), name, user_id)
+            # The OCR loader accepts PNG but not WebP. Keep the original name on the chat card.
+            parser_name = Path(name).with_suffix(".png").name if ext == "webp" else name
+            path = Path(directory) / f"upload{Path(parser_name).suffix}"
+            if ext == "webp":
+                with Image.open(io.BytesIO(raw)) as image:
+                    await asyncio.to_thread(image.save, path, format="PNG")
+            else:
+                path.write_bytes(raw)
+            pipeline = TempFilePipeline(
+                invoke_user_id=user_id, local_file_path=str(path), file_name=parser_name, split_for_retrieval=False
+            )
+            result = await pipeline.arun()
+            content = "\n".join(doc.page_content for doc in result.documents)
     if not content.strip():
         raise ValueError("未提取到可读文字，请检查文件或改用清晰截图。")
     if len(content) > MAX_TEXT - 1024:

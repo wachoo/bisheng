@@ -2,16 +2,27 @@
 
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 
 import bisheng.channel.domain.services.channel_service as mod
 from bisheng.approval.domain.services.channel_subscribe_scenario_handler import ChannelSubscribeScenarioHandler
 from bisheng.channel.domain.models.channel import ChannelVisibilityEnum
-from bisheng.channel.domain.schemas.channel_manager_schema import SubscribeChannelRequest
+from bisheng.channel.domain.repositories.reference_binding_repository import ChannelReferenceBindingRepository
+from bisheng.channel.domain.schemas.channel_manager_schema import (
+    CreateChannelRequest,
+    SubscribeChannelRequest,
+    UpdateChannelRequest,
+)
 from bisheng.channel.domain.services.channel_service import ChannelService
-from bisheng.common.models.space_channel_member import MembershipStatusEnum, UserRoleEnum
+from bisheng.common.models.space_channel_member import MembershipStatusEnum, SpaceChannelMember, UserRoleEnum
+from bisheng.core.context.tenant import tenant_execution_scope
+from test.knowledge_unification import test_ch_bindings as sql_fixtures
+
+store = sql_fixtures.store
+tenant = sql_fixtures.tenant
+business = sql_fixtures.business
 
 
 @pytest.fixture(autouse=True)
@@ -37,6 +48,7 @@ async def test_detail_square_and_followed_share_effective_access(monkeypatch, st
     now = datetime.now()
     channel = SimpleNamespace(
         id="channel-1",
+        tenant_id=7,
         name="News",
         description="",
         user_id=9,
@@ -60,7 +72,7 @@ async def test_detail_square_and_followed_share_effective_access(monkeypatch, st
     )
     members = SimpleNamespace(
         find_membership_split=AsyncMock(return_value=(None, membership)),
-        find_members_by_role=AsyncMock(return_value=[]),
+        find_members_by_role=AsyncMock(return_value=[SimpleNamespace(user_id=channel.user_id)]),
         count_channel_members=AsyncMock(return_value=1),
         find_channel_memberships=AsyncMock(return_value=[]),
     )
@@ -73,6 +85,13 @@ async def test_detail_square_and_followed_share_effective_access(monkeypatch, st
         channel_info_source_repository=SimpleNamespace(),
     )
     service._get_channel_actions = AsyncMock(return_value={"visible"} if visible or super_admin else set())
+    creator_pair = (channel.tenant_id, channel.user_id)
+    avatar = "/object/bucket/avatar/9/creator.png?signature=fresh"
+    avatar_lookup = AsyncMock(return_value={creator_pair: avatar})
+    monkeypatch.setattr(mod, "read_visible_user_avatar_urls", avatar_lookup)
+    monkeypatch.setattr(
+        mod.UserDao, "aget_user_by_ids", AsyncMock(return_value=[SimpleNamespace(user_id=9, user_name="Creator")])
+    )
     monkeypatch.setattr(mod.ArticleCountCache, "get_main_count", AsyncMock(return_value=22))
     monkeypatch.setattr(mod.ArticleCountCache, "get_main_counts", AsyncMock(return_value={channel.id: 22}))
     monkeypatch.setattr(mod.ArticleCountCache, "set_main_counts", AsyncMock())
@@ -86,13 +105,22 @@ async def test_detail_square_and_followed_share_effective_access(monkeypatch, st
     monkeypatch.setattr(mod, "get_f048_runtime", AsyncMock(return_value=runtime))
     user = SimpleNamespace(user_id=42, tenant_id=7, super_admin=super_admin)
 
-    detail = await service.get_channel_detail(channel.id, user)
-    square = await service._build_square_items([(channel, status, now, 1)], user)
-    followed = await service._get_followed_channels(user, set())
+    with tenant_execution_scope(7):
+        detail = await service.get_channel_detail(channel.id, user)
+        square = await service._build_square_items([(channel, status, now, 1)], user)
+        followed = await service._get_followed_channels(user, set())
 
     assert detail.subscription_status == square[0].subscription_status == expected
     assert ("visible" in detail.actions) == (visible or super_admin)
     assert [item.id for item in followed] == ([channel.id] if visible else [])
+    assert detail.creator_name == "Creator"
+    assert detail.creator_avatar == avatar
+    avatar_requests = [call([creator_pair])]
+    if visible:
+        assert followed[0].creator_name == "Creator"
+        assert followed[0].creator_avatar == avatar
+        avatar_requests.append(call({creator_pair}))
+    assert avatar_lookup.await_args_list == avatar_requests
 
 
 async def test_approval_permission_failure_keeps_pending_and_retry_activates():
@@ -144,7 +172,7 @@ async def test_super_admin_public_subscription_creates_real_membership(monkeypat
     service = ChannelService(
         channel_repository=SimpleNamespace(
             find_channels_by_ids=AsyncMock(
-                return_value=[SimpleNamespace(id="channel-1", visibility=ChannelVisibilityEnum.PUBLIC)]
+                return_value=[SimpleNamespace(id="channel-1", tenant_id=7, visibility=ChannelVisibilityEnum.PUBLIC)]
             )
         ),
         space_channel_member_repository=SimpleNamespace(
@@ -180,7 +208,7 @@ async def test_stale_active_member_can_resubscribe_with_current_approval_rules(m
     service = ChannelService(
         channel_repository=SimpleNamespace(
             find_channels_by_ids=AsyncMock(
-                return_value=[SimpleNamespace(id="channel-1", name="News", visibility=visibility)]
+                return_value=[SimpleNamespace(id="channel-1", tenant_id=7, name="News", visibility=visibility)]
             )
         ),
         space_channel_member_repository=repo,
@@ -214,7 +242,7 @@ async def test_public_subscribe_failure_preserves_retryable_progress(monkeypatch
     service = ChannelService(
         channel_repository=SimpleNamespace(
             find_channels_by_ids=AsyncMock(
-                return_value=[SimpleNamespace(id="channel-1", visibility=ChannelVisibilityEnum.PUBLIC)]
+                return_value=[SimpleNamespace(id="channel-1", tenant_id=7, visibility=ChannelVisibilityEnum.PUBLIC)]
             )
         ),
         space_channel_member_repository=SimpleNamespace(
@@ -263,33 +291,41 @@ async def test_legacy_approval_failure_keeps_pending(monkeypatch):
     repo.update.assert_not_awaited()
 
 
-async def test_public_transition_activates_each_member_after_grant(monkeypatch):
-    member = SimpleNamespace(id=1, status=MembershipStatusEnum.PENDING, user_id=42, user_role=UserRoleEnum.MEMBER)
+async def test_public_transition_activates_each_member_after_grant(monkeypatch, business):
+    root = await business.service.create_channel(
+        CreateChannelRequest(name="review", visibility="review"), business.user
+    )
+    async with business.sessions() as session, session.begin():
+        session.add(
+            SpaceChannelMember(
+                business_id=root.id,
+                business_type="channel",
+                user_id=42,
+                user_role=UserRoleEnum.MEMBER,
+                status=MembershipStatusEnum.PENDING,
+            )
+        )
     order = []
 
     async def grant(*_args, **_kwargs):
-        assert member.status == MembershipStatusEnum.PENDING
+        assert order == []
         order.append("permission")
 
-    repo = SimpleNamespace(
-        find_all=AsyncMock(return_value=[member]),
-        update=AsyncMock(side_effect=lambda _: order.append("membership")),
-        remove_rejected_members=AsyncMock(),
-    )
-    service = ChannelService(
-        channel_repository=SimpleNamespace(),
-        space_channel_member_repository=repo,
-        channel_info_source_repository=SimpleNamespace(),
-    )
+    original = ChannelReferenceBindingRepository.amutate_members
+
+    async def membership(repo, session, channel, **kwargs):
+        order.append("membership")
+        return await original(repo, session, channel, **kwargs)
+
     monkeypatch.setattr(ChannelService, "sync_direct_channel_user_permissions", grant)
-    await service._apply_channel_visibility_transition(
-        SimpleNamespace(id="channel-1"),
-        old_visibility=ChannelVisibilityEnum.REVIEW,
-        new_visibility=ChannelVisibilityEnum.PUBLIC,
-        login_user=SimpleNamespace(user_id=9),
-    )
+    monkeypatch.setattr(ChannelReferenceBindingRepository, "amutate_members", membership)
+    await business.service.update_channel(root.id, UpdateChannelRequest(visibility="public"), business.user)
     assert order == ["permission", "membership"]
-    assert member.status == MembershipStatusEnum.ACTIVE
+    state = await sql_fixtures.state(business)
+    member = next(
+        row for row in state["space_channel_member"] if row["business_id"] == root.id and row["user_id"] == 42
+    )
+    assert member["status"] == MembershipStatusEnum.ACTIVE
 
 
 async def test_subscription_preserves_a_restricted_administrator_role(monkeypatch):
@@ -300,7 +336,7 @@ async def test_subscription_preserves_a_restricted_administrator_role(monkeypatc
     service = ChannelService(
         channel_repository=SimpleNamespace(
             find_channels_by_ids=AsyncMock(
-                return_value=[SimpleNamespace(id="channel-1", visibility=ChannelVisibilityEnum.PUBLIC)]
+                return_value=[SimpleNamespace(id="channel-1", tenant_id=7, visibility=ChannelVisibilityEnum.PUBLIC)]
             )
         ),
         space_channel_member_repository=repo,

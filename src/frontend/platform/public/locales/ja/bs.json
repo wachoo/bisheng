@@ -4452,6 +4452,10 @@
       "publish": "公開",
       "unpublish": "公開停止",
       "delete": "削除",
+      "edit": "編集",
+      "editTitle": "インストーラーを編集",
+      "edited": "インストーラー情報を更新しました",
+      "save": "保存",
       "deleteConfirm": "「{{name}}」を削除しますか？公開ページでは提供されなくなります。",
       "cancel": "キャンセル",
       "actions": "操作",
@@ -4475,7 +4479,8 @@
     "clientDownloadPreview": {
       "title": "プレビュー",
       "empty": "クライアント ダウンロード URL が設定されていません",
-      "refresh": "プレビューを更新"
+      "refresh": "プレビューを更新",
+      "openPage": "クライアント ダウンロードページへ"
     },
     "enterprisePlugins": "企業プラグイン",
     "businessOn": "有効",

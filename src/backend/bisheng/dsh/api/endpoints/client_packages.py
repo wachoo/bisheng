@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from bisheng.common.dependencies.user_deps import UserPayload
+from bisheng.common.errcode.dsh import DshClientPackageInvalidError
 from bisheng.common.schemas.api import resp_200
 from bisheng.dsh.domain.models.client_package import DshClientPackage
 from bisheng.dsh.domain.services.client_package import DEFAULT_ARCH, DshClientPackageService
@@ -20,8 +21,11 @@ def client_package_service() -> DshClientPackageService:
     return DshClientPackageService()
 
 
-class ClientPackagePublish(BaseModel):
-    published: bool
+class ClientPackageUpdate(BaseModel):
+    published: bool | None = None
+    platform: str | None = None
+    arch: str | None = None
+    version: str | None = None
 
 
 def _view(row: DshClientPackage, *, admin: bool, has_published_conflict: bool = False) -> dict:
@@ -170,13 +174,25 @@ async def admin_upload_client_package(
 
 
 @router.patch("/dsh/admin/client-packages/{package_id}")
-async def admin_set_client_package_published(
+async def admin_update_client_package(
     package_id: str,
-    body: ClientPackagePublish,
+    body: ClientPackageUpdate,
     user=Depends(UserPayload.get_admin_user),
     service: DshClientPackageService = Depends(client_package_service),
 ):
-    row = await service.set_published(package_id, body.published)
+    has_meta = body.platform is not None or body.arch is not None or body.version is not None
+    if not has_meta and body.published is None:
+        raise DshClientPackageInvalidError()
+    row = None
+    if has_meta:
+        row = await service.update_metadata(
+            package_id,
+            platform=body.platform,
+            arch=body.arch,
+            version=body.version,
+        )
+    if body.published is not None:
+        row = await service.set_published(package_id, body.published)
     return resp_200(_view(row, admin=True, has_published_conflict=await service.has_published_conflict(row)))
 
 

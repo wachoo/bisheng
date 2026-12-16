@@ -4509,6 +4509,8 @@
       "delete": "Delete",
       "edit": "Edit",
       "editTitle": "Edit installer",
+      "changelog": "Changelog",
+      "changelogPlaceholder": "Describe what changed in this version. Multiple paragraphs and line breaks are supported.",
       "edited": "Installer updated",
       "save": "Save",
       "deleteConfirm": "Delete \"{{name}}\"? The public page will stop offering this installer.",
@@ -4528,6 +4530,7 @@
       "empty": "No versions are available yet. Check back soon.",
       "latestVersion": "Latest {{version}}",
       "version": "Version {{version}}",
+      "changelog": "What's new",
       "download": "Download",
       "footer": "Installers are published by your administrator. Contact them if a download fails."
     },

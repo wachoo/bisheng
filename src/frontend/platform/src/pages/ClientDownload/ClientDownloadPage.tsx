@@ -118,7 +118,7 @@ export function ClientDownloadPage() {
                             <ul className="flex flex-col divide-y divide-border-base">
                                 {items.map((row) => (
                                     <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                                        <div className="flex min-w-0 flex-col gap-0.5">
+                                        <div className="flex min-w-0 flex-col gap-1">
                                             <span className="truncate text-body font-medium">
                                                 {t("dsh.clientDownloadPage.version", { version: row.version })}
                                             </span>
@@ -126,6 +126,16 @@ export function ClientDownloadPage() {
                                                 {t(ARCH_LABELS[row.arch])} · {formatSize(row.size)}
                                                 {row.published_at ? ` · ${formatDate(row.published_at)}` : ""}
                                             </span>
+                                            {row.changelog && (
+                                                <div className="mt-1 flex flex-col gap-1">
+                                                    <span className="text-caption font-medium text-text-2">
+                                                        {t("dsh.clientDownloadPage.changelog")}
+                                                    </span>
+                                                    <p className="whitespace-pre-line break-words text-caption leading-relaxed text-text-2">
+                                                        {row.changelog}
+                                                    </p>
+                                                </div>
+                                            )}
                                         </div>
                                         {row.download_url && (
                                             <Button asChild variant="solid">

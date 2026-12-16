@@ -4159,6 +4159,11 @@
       "download": "Download",
       "footer": "Installers are published by your administrator. Contact them if a download fails."
     },
+    "clientDownloadPreview": {
+      "title": "Preview",
+      "empty": "No client download URL is configured",
+      "refresh": "Refresh preview"
+    },
     "enterprisePlugins": "Enterprise plugins",
     "businessEnabled": "Allow desktop workbench access",
     "businessOn": "Enabled",

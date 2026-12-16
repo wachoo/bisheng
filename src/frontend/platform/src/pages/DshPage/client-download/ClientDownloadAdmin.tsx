@@ -15,6 +15,7 @@ import {
     uploadClientPackage,
 } from "@/controllers/API/clientPackages";
 import { showApiError } from "@/controllers/request";
+import { ClientDownloadPreviewPanel } from "./ClientDownloadPreviewPanel";
 
 const PLATFORM_OPTIONS = [
     { value: "windows", label: "Windows" },
@@ -40,8 +41,12 @@ function formatSize(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
+interface ClientDownloadAdminProps {
+    downloadUrl?: string | null;
+}
+
 /** F029: upload, publish and retire G-WORK Desktop installers from /dsh. */
-export function ClientDownloadAdmin() {
+export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminProps = {}) {
     const { t } = useTranslation();
     const selectLabels = useSelectLabels();
     const { user } = useContext(userContext);
@@ -55,6 +60,7 @@ export function ClientDownloadAdmin() {
     const [file, setFile] = useState<File | null>(null);
     const [busy, setBusy] = useState(false);
     const fileInput = useRef<HTMLInputElement>(null);
+    const previewDownloadUrl = downloadUrl?.trim() || null;
 
     const load = useCallback(async (signal?: AbortSignal) => {
         try {
@@ -116,7 +122,9 @@ export function ClientDownloadAdmin() {
     };
 
     return (
-        <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto px-6 py-5">
+        <div className="h-full min-h-0 overflow-y-auto px-6 py-5">
+            <div className="mx-auto grid max-w-[1480px] grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_520px]">
+                <div className="flex min-w-0 flex-col gap-6">
             {canEdit && (
                 <>
                     <section className="flex flex-wrap items-end gap-3">
@@ -262,6 +270,9 @@ export function ClientDownloadAdmin() {
                     </table>
                 )}
             </section>
+                </div>
+                <ClientDownloadPreviewPanel downloadUrl={previewDownloadUrl} />
+            </div>
         </div>
     );
 }

@@ -4104,6 +4104,11 @@
       "download": "下载",
       "footer": "安装包由平台管理员发布；如遇下载问题，请联系管理员。"
     },
+    "clientDownloadPreview": {
+      "title": "预览",
+      "empty": "尚未配置客户端下载地址",
+      "refresh": "刷新预览"
+    },
     "enterprisePlugins": "企业插件",
     "businessEnabled": "允许使用桌面工作台",
     "businessOn": "已打开",

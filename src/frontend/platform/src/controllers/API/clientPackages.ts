@@ -13,6 +13,8 @@ export interface ClientPackagePublic {
     size: number;
     /** Lowercase SHA-256 of the installer; null for legacy rows uploaded before hashing existed. */
     sha256: string | null;
+    /** Multi-paragraph release notes, stored verbatim apart from newline normalization. */
+    changelog: string | null;
     published_at: string | null;
     download_url: string | null;
 }
@@ -70,6 +72,7 @@ export interface ClientPackageUpdate {
     platform?: ClientPackagePlatform;
     arch?: ClientPackageArch;
     version?: string;
+    changelog?: string | null;
 }
 
 export const updateClientPackage = (id: string, update: ClientPackageUpdate) =>

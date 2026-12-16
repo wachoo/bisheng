@@ -45,6 +45,7 @@
 | TC-CDL-017 | 公开页分享使用系统浏览器标签图标 | P0 | 已发布安装包；外观设置已上传 G-WORK favicon | 1. 打开无痕窗口访问 URL1，查看标签页标题/图标。<br>2. 查看页面源码 `<head>` 的 title/description/og 元信息与 favicon。<br>3. 将 URL1 分享到外部聊天/抓取工具查看链接卡片。 | 1. 标题为「G-WORK Desktop」，图标与系统当前浏览器标签图标一致。<br>2. 静态 head 含 G-WORK Desktop 标题/描述/OG 元信息，`icon` 与 `og:image` 均指向 `/api/v1/brand/favicon`，不含 BISHENG 标题与 brand-runtime 脚本。<br>3. 链接卡片图标与系统当前浏览器标签图标一致，不显示 BISHENG 文案。 | 待执行 | — |
 | TC-CDL-018 | 更新浏览器标签图标后分享图标同步更新 | P0 | A1，已上传旧 favicon | 1. 访问 `GET /api/v1/brand/favicon` 记录返回图片。<br>2. 在外观设置上传新的 favicon 并保存生效。<br>3. 无痕窗口重新访问 URL1 并再次请求 `GET /api/v1/brand/favicon`，再次分享 URL1。 | 1. 接口直接返回当前 favicon 图片（响应 `Cache-Control: no-store`）。<br>2. 新 favicon 生效，浏览器标签图标更新。<br>3. 接口返回新图片，链接卡片图标同步为新 favicon。 | 待执行 | — |
 | TC-CDL-019 | 安装包列表编辑与图标操作 | P1 | A1，URL2，已上传安装包 | 1. 查看操作列，确认只有编辑与删除两个图标按钮，无可见文字。<br>2. 点击编辑图标，修改处理器/版本号并保存。<br>3. 编辑已发布记录使平台/处理器/版本与其他已发布记录冲突并保存。<br>4. 点击删除图标。 | 1. 操作列仅显示编辑与删除图标。<br>2. 弹窗保存成功，列表显示新处理器/版本号，文件与 SHA-256 不变。<br>3. 保存被拒绝并提示发布冲突。<br>4. 弹出原有删除确认弹窗。 | 待执行 | — |
+| TC-CDL-020 | 编辑安装包变更日志（多段落） | P1 | A1，URL2，已发布安装包 | 1. 点击编辑图标，在变更日志中输入多段文字（含空行与列表项）并保存。<br>2. 重新打开编辑弹窗查看回填值。<br>3. 刷新公开下载页 URL1 查看该版本变更日志。<br>4. 清空变更日志并保存。<br>5. 提交超过 20000 字符的变更日志。 | 1. 保存成功，提示安装包信息已更新。<br>2. 变更日志按原段落与换行回填。<br>3. 公开页对应安装包下显示变更日志，保留空行与换行。<br>4. 公开页不再显示变更日志区块。<br>5. 保存被拒绝并提示参数无效。 | 待执行 | — |
 
 ## 用例依据与待确认项
 
@@ -69,3 +70,4 @@
 | TC-CDL-017 | AC-21 | design §5 #16、Vite `client-download-page-html` 插件 | 分享抓取不执行 JS，需同时校验静态 `zh/enterprise/index.html` |
 | TC-CDL-018 | AC-21 | design §5 #17、`BrandService.get_favicon`、PUBLIC `/api/v1/brand/favicon` | 未上传 favicon 时接口 302 到内置默认图标；分享平台可能缓存旧卡片，需重新抓取验证 |
 | TC-CDL-019 | AC-01、AC-22 | `ClientDownloadAdmin`、`DshClientPackageService.update_metadata` | 文件内容、大小与 SHA-256 不可编辑；平台修改需满足扩展名匹配 |
+| TC-CDL-020 | AC-23 | `ClientDownloadAdmin` 编辑弹窗、`DshClientPackageService.normalize_changelog`、`ClientDownloadPage` | 变更日志仅保存为纯文本，不解析 Markdown/HTML；超长由后端校验拒绝 |

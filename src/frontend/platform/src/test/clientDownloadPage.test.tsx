@@ -16,6 +16,7 @@ const windowsPackage: ClientPackagePublic = {
     file_name: 'G-WORK-Desktop-3.1.0.exe',
     size: 120 * 1024 * 1024,
     sha256: 'a'.repeat(64),
+    changelog: 'New features\n\nBug fixes',
     published_at: '2026-12-10T02:00:00',
     download_url: '/api/v1/client-packages/win-1/download',
 }
@@ -28,7 +29,13 @@ describe('ClientDownloadPage', () => {
     it('lists published installers grouped by platform', async () => {
         vi.mocked(getPublishedClientPackages).mockResolvedValue([
             windowsPackage,
-            { ...windowsPackage, id: 'mac-1', platform: 'macos', file_name: 'G-WORK-Desktop-3.1.0.dmg' },
+            {
+                ...windowsPackage,
+                id: 'mac-1',
+                platform: 'macos',
+                file_name: 'G-WORK-Desktop-3.1.0.dmg',
+                changelog: null,
+            },
         ])
 
         render(<ClientDownloadPage />)
@@ -36,6 +43,10 @@ describe('ClientDownloadPage', () => {
         expect(await screen.findByRole('heading', { name: 'Windows' })).toBeInTheDocument()
         expect(screen.getByRole('heading', { name: 'macOS' })).toBeInTheDocument()
         expect(screen.getAllByRole('link', { name: /dsh\.clientDownloadPage\.download/ })).toHaveLength(2)
+        const changelog = screen.getByText(/New features/)
+        expect(changelog.textContent).toBe('New features\n\nBug fixes')
+        expect(changelog.tagName).toBe('P')
+        expect(changelog).toHaveClass('whitespace-pre-line')
     })
 
     it('distinguishes the Intel and Apple Silicon macOS builds', async () => {

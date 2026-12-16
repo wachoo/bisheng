@@ -33,6 +33,7 @@ PUBLIC_PLATFORMS = tuple(PLATFORM_EXTENSIONS)
 # nginx (edge and frontend container) accepts at most 1024m per request body.
 MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
 HASH_CHUNK_BYTES = 1024 * 1024
+MAX_CHANGELOG_LENGTH = 20_000
 _VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 _SHA256_PATTERN = re.compile(r"^[0-9a-fA-F]{64}$")
 
@@ -135,6 +136,17 @@ def normalize_file_name(value: str) -> str:
     ):
         raise DshClientPackageInvalidError()
     return name
+
+
+def normalize_changelog(value: str | None) -> str | None:
+    if value is None:
+        return None
+    text = value.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        return None
+    if len(text) > MAX_CHANGELOG_LENGTH:
+        raise DshClientPackageInvalidError()
+    return text
 
 
 def validate_upload(platform: str, arch: str, version: str, file_name: str, size: int) -> tuple[str, str, str, str]:
@@ -255,6 +267,8 @@ class DshClientPackageService:
         platform: str | None = None,
         arch: str | None = None,
         version: str | None = None,
+        changelog: str | None = None,
+        changelog_provided: bool = False,
     ) -> DshClientPackage:
         """Edit installer metadata; file bytes, size and SHA-256 stay immutable."""
         row = await self.repository.get(package_id)
@@ -263,6 +277,7 @@ class DshClientPackageService:
         new_platform = normalize_platform(platform) if platform is not None else row.platform
         new_arch = normalize_arch(new_platform, arch if arch is not None else row.arch)
         new_version = normalize_version(version) if version is not None else row.version
+        new_changelog = normalize_changelog(changelog) if changelog_provided else row.changelog
         if not row.file_name.lower().endswith(PLATFORM_EXTENSIONS[new_platform]):
             raise DshClientPackageInvalidError()
         if row.published and await self.repository.has_published_version_conflict(
@@ -277,6 +292,7 @@ class DshClientPackageService:
             platform=new_platform,
             arch=new_arch,
             version=new_version,
+            changelog=new_changelog,
         )
         if updated is None:
             raise DshClientPackageNotFoundError()

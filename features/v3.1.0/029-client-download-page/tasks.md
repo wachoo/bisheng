@@ -248,6 +248,19 @@
   **覆盖 AC**: AC-01, AC-20, AC-22
   **依赖**: T025
 
+## 迭代任务（2026-12-16 第十批）
+
+- [x] **T027**: 安装包编辑支持多段落变更日志
+  **文件**: `src/backend/bisheng/dsh/domain/{models,repositories,services}/client_package.py`、`src/backend/bisheng/dsh/api/endpoints/client_packages.py`、`src/backend/bisheng/core/database/alembic/versions/v3_1_0_f029_client_package_changelog.py`、`src/backend/test/dsh/test_client_packages.py`、`src/frontend/platform/src/controllers/API/clientPackages.ts`、`src/frontend/platform/src/pages/DshPage/client-download/ClientDownloadAdmin.tsx`、`src/frontend/platform/src/pages/ClientDownload/ClientDownloadPage.tsx`、`public/locales/{zh-Hans,en-US,ja}/bs.json`、`src/frontend/platform/src/test/clientDownload{Admin,Page}.test.tsx`
+  **逻辑**: `dsh_client_package` 新增可空 `TEXT` 字段 `changelog`（迁移 `v310_f029_client_package_changelog`）；PATCH 通过 `model_fields_set` 区分未提交与清空，服务端统一换行并 trim、限制 20000 字符；管理端编辑弹窗增加带字数统计的多行文本框；公开下载页以 `whitespace-pre-line` 保留段落与换行展示。
+  **覆盖 AC**: AC-18, AC-22, AC-23
+  **依赖**: T026
+
+## 验证记录（2026-12-16 第十批）
+
+- 后端：`test/dsh/test_client_packages.py`、`test/database/test_alembic_single_head.py` 29 passed；Ruff check/format 通过；Alembic head 为 `v310_f029_client_package_changelog`。
+- 前端：`clientDownloadAdmin.test.tsx` 与 `clientDownloadPage.test.tsx` 10 passed；`pnpm --filter bisheng typecheck` 通过；改动文件 ESLint 通过；`pnpm check-i18n` 与 arch-guard 通过。
+
 ## 验证记录（2026-12-16 第九批）
 
 - 后端：`test/dsh/test_client_packages.py` 24 passed；Ruff 通过。

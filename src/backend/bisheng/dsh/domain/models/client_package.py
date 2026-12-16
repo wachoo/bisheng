@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, Column, String, UniqueConstraint, false
+from sqlalchemy import Boolean, Column, String, Text, UniqueConstraint, false
 from sqlmodel import Field
 
 from bisheng.common.models.base import SQLModelSerializable
@@ -32,6 +32,7 @@ class DshClientPackage(SQLModelSerializable, table=True):
     # Lowercase SHA-256 of the stored installer bytes; null only for rows uploaded
     # before hashing was introduced.
     sha256: str | None = Field(default=None, max_length=64)
+    changelog: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     published: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
     created_at: datetime = Field(default_factory=now)
     published_at: datetime | None = Field(default=None)

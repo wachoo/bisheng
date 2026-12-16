@@ -39,11 +39,11 @@ export function ClientDownloadPreviewPanel({ downloadUrl }: ClientDownloadPrevie
                         title={url}
                         className="truncate rounded bg-primary/10 px-2 py-1 text-xs text-primary hover:underline"
                     >
-                        {t("dsh.downloadAddress")}
+                        {t("dsh.clientDownloadPreview.openPage")}
                     </a>
                 ) : (
                     <span className="truncate rounded bg-primary/10 px-2 py-1 text-xs text-primary">
-                        {t("dsh.downloadAddress")}
+                        {t("dsh.clientDownloadPreview.openPage")}
                     </span>
                 )}
             </div>

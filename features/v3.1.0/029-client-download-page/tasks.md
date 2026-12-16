@@ -240,6 +240,19 @@
   **覆盖 AC**: AC-18
   **依赖**: T017
 
+## 迭代任务（2026-12-16 第九批）
+
+- [x] **T026**: APP下载列表支持编辑与图标化操作，预览跳转文案调整
+  **文件**: `src/backend/bisheng/dsh/domain/{repositories,services}/client_package.py`、`src/backend/bisheng/dsh/api/endpoints/client_packages.py`、`src/backend/test/dsh/test_client_packages.py`、`src/frontend/platform/src/controllers/API/clientPackages.ts`、`src/frontend/platform/src/pages/DshPage/client-download/{ClientDownloadAdmin,ClientDownloadPreviewPanel}.tsx`、`public/locales/{zh-Hans,en-US,ja}/bs.json`、`src/frontend/platform/src/test/clientDownloadAdmin.test.tsx`
+  **逻辑**: 管理端新增 `PATCH /api/v1/dsh/admin/client-packages/{id}` 元数据编辑能力（可修改平台/处理器/版本号，保持文件/SHA-256 不变，校验扩展名与平台匹配，已发布冲突返回 26178）；列表操作列改为编辑、删除两个纯图标按钮（aria-label/title 保留可访问名称）；预览头部链接文案改为「前往客户端下载页」。
+  **覆盖 AC**: AC-01, AC-20, AC-22
+  **依赖**: T025
+
+## 验证记录（2026-12-16 第九批）
+
+- 后端：`test/dsh/test_client_packages.py` 24 passed；Ruff 通过。
+- 前端：`clientDownloadAdmin.test.tsx` 与 `clientDownloadPage.test.tsx` 10 passed；`pnpm --filter bisheng typecheck` 通过；改动文件 ESLint 通过；`pnpm check-i18n` 与 arch-guard 通过。
+
 ## 验证记录（2026-12-16 第八批）
 
 - 后端：`test/dsh/test_client_packages.py`（含版本号比较、同版本 hash 重建、不降级、预发布版本）通过；Ruff 通过。

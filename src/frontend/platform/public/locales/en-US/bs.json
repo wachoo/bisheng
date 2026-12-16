@@ -4507,6 +4507,10 @@
       "publish": "Publish",
       "unpublish": "Unpublish",
       "delete": "Delete",
+      "edit": "Edit",
+      "editTitle": "Edit installer",
+      "edited": "Installer updated",
+      "save": "Save",
       "deleteConfirm": "Delete \"{{name}}\"? The public page will stop offering this installer.",
       "cancel": "Cancel",
       "actions": "Actions",
@@ -4530,7 +4534,8 @@
     "clientDownloadPreview": {
       "title": "Preview",
       "empty": "No client download URL is configured",
-      "refresh": "Refresh preview"
+      "refresh": "Refresh preview",
+      "openPage": "Go to client download page"
     },
     "enterprisePlugins": "Enterprise plugins",
     "businessOn": "Enabled",

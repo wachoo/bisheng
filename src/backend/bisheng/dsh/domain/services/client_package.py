@@ -248,6 +248,40 @@ class DshClientPackageService:
             exclude_id=row.id,
         )
 
+    async def update_metadata(
+        self,
+        package_id: str,
+        *,
+        platform: str | None = None,
+        arch: str | None = None,
+        version: str | None = None,
+    ) -> DshClientPackage:
+        """Edit installer metadata; file bytes, size and SHA-256 stay immutable."""
+        row = await self.repository.get(package_id)
+        if row is None:
+            raise DshClientPackageNotFoundError()
+        new_platform = normalize_platform(platform) if platform is not None else row.platform
+        new_arch = normalize_arch(new_platform, arch if arch is not None else row.arch)
+        new_version = normalize_version(version) if version is not None else row.version
+        if not row.file_name.lower().endswith(PLATFORM_EXTENSIONS[new_platform]):
+            raise DshClientPackageInvalidError()
+        if row.published and await self.repository.has_published_version_conflict(
+            platform=new_platform,
+            arch=new_arch,
+            version=new_version,
+            exclude_id=row.id,
+        ):
+            raise DshClientPackageConflictError()
+        updated = await self.repository.update_metadata(
+            package_id,
+            platform=new_platform,
+            arch=new_arch,
+            version=new_version,
+        )
+        if updated is None:
+            raise DshClientPackageNotFoundError()
+        return updated
+
     async def set_published(self, package_id: str, published: bool) -> DshClientPackage:
         row = await self.repository.get(package_id)
         if row is None:

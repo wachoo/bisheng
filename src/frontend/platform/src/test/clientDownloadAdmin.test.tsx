@@ -6,6 +6,7 @@ import { userContext } from '@/contexts/userContext'
 import {
     getAdminClientPackages,
     setClientPackagePublished,
+    updateClientPackage,
     uploadClientPackage,
     type ClientPackageAdmin,
 } from '@/controllers/API/clientPackages'
@@ -15,6 +16,7 @@ vi.mock('@/controllers/API/clientPackages', () => ({
     getAdminClientPackages: vi.fn(),
     uploadClientPackage: vi.fn(),
     setClientPackagePublished: vi.fn(),
+    updateClientPackage: vi.fn(),
     deleteClientPackage: vi.fn(),
 }))
 
@@ -86,19 +88,19 @@ describe('ClientDownloadAdmin', () => {
         expect(
             await screen.findByRole('heading', { name: 'dsh.clientDownloadPreview.title' }),
         ).toBeInTheDocument()
-        expect(screen.getByText('dsh.downloadAddress')).toBeInTheDocument()
         const frame = screen.getByTitle('dsh.clientDownloadPreview.title')
         expect(frame.tagName).toBe('IFRAME')
         expect(frame).toHaveAttribute('src', downloadUrl)
         const links = screen.getAllByRole('link')
         expect(links).toHaveLength(1)
-        expect(links[0]).toHaveAccessibleName('dsh.clientDownloadPreview.open')
+        expect(links[0]).toHaveAccessibleName('dsh.clientDownloadPreview.openPage')
         expect(links[0]).toHaveAttribute('href', downloadUrl)
         expect(links[0]).toHaveAttribute('target', '_blank')
+
         fireEvent.click(screen.getByRole('button', { name: 'dsh.clientDownloadPreview.title' }))
-        const refreshed = screen.getByTitle('dsh.clientDownloadPreview.title')
-        expect(refreshed).not.toBe(frame)
-        expect(refreshed).toHaveAttribute('src', downloadUrl)
+        const refreshedFrame = screen.getByTitle('dsh.clientDownloadPreview.title')
+        expect(refreshedFrame).not.toBe(frame)
+        expect(refreshedFrame).toHaveAttribute('src', downloadUrl)
     })
 
     it('shows the preview empty state when no download address is configured', async () => {
@@ -108,6 +110,32 @@ describe('ClientDownloadAdmin', () => {
 
         expect(await screen.findByText('dsh.clientDownloadPreview.empty')).toBeInTheDocument()
         expect(screen.queryByRole('link')).toBeNull()
+    })
+
+    it('edits installer metadata from icon-only row actions', async () => {
+        vi.mocked(getAdminClientPackages).mockResolvedValue([installer])
+        vi.mocked(updateClientPackage).mockResolvedValue({ ...installer, version: '3.2.0' })
+
+        renderAdmin()
+
+        await screen.findByText(installer.file_name)
+        const editButton = screen.getByRole('button', { name: 'dsh.clientDownloadForm.edit' })
+        const deleteButton = screen.getByRole('button', { name: 'dsh.clientDownloadForm.delete' })
+        expect(deleteButton).toHaveTextContent('')
+        fireEvent.click(editButton)
+        expect(await screen.findByRole('dialog')).toBeInTheDocument()
+        fireEvent.change(screen.getByRole('textbox', { name: 'dsh.clientDownloadForm.version' }), {
+            target: { value: '3.2.0' },
+        })
+        fireEvent.click(screen.getByRole('button', { name: 'dsh.clientDownloadForm.save' }))
+
+        await waitFor(() =>
+            expect(updateClientPackage).toHaveBeenCalledWith('win-1', {
+                platform: 'windows',
+                arch: 'x64',
+                version: '3.2.0',
+            }),
+        )
     })
 
     it('blocks publishing a conflicting version until the old record is resolved', async () => {

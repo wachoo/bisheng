@@ -66,6 +66,15 @@ export const uploadClientPackage = (
     });
 };
 
+export interface ClientPackageUpdate {
+    platform?: ClientPackagePlatform;
+    arch?: ClientPackageArch;
+    version?: string;
+}
+
+export const updateClientPackage = (id: string, update: ClientPackageUpdate) =>
+    request.patch<unknown, ClientPackageAdmin>(`${adminBase}/${id}`, update);
+
 export const setClientPackagePublished = (id: string, published: boolean) =>
     request.patch<unknown, ClientPackageAdmin>(`${adminBase}/${id}`, { published });
 

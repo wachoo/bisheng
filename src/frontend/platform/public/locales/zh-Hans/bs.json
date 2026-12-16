@@ -4452,6 +4452,10 @@
       "publish": "发布",
       "unpublish": "下线",
       "delete": "删除",
+      "edit": "编辑",
+      "editTitle": "编辑安装包",
+      "edited": "安装包信息已更新",
+      "save": "保存",
       "deleteConfirm": "确定删除「{{name}}」？删除后公开页将不再提供该安装包。",
       "cancel": "取消",
       "actions": "操作",
@@ -4476,7 +4480,7 @@
       "title": "预览",
       "empty": "尚未配置客户端下载地址",
       "refresh": "刷新预览",
-      "open": "前往客户端下载地址"
+      "openPage": "前往客户端下载页"
     },
     "enterprisePlugins": "企业插件",
     "businessOn": "已打开",

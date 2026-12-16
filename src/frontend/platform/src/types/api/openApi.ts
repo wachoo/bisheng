@@ -50,6 +50,8 @@ export interface ServiceAccountDeleteResult {
 }
 
 export interface ServiceAccountResourceGrant {
+  resource_version?: number
+  catalog_release_id?: number
   resource_type: string
   resource_id: string
   resource_name: string
@@ -64,6 +66,9 @@ export interface ServiceAccountResourceGrant {
 }
 
 export interface ServiceAccountGrantableResource {
+  catalog_release_id?: number
+  all_members_model_key?: string
+  tool_names?: string[]
   resource_type: string
   resource_id: string
   resource_name: string

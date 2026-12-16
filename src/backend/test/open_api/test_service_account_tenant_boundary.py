@@ -15,10 +15,11 @@ from types import SimpleNamespace
 import pytest
 
 from bisheng.common.errcode.open_api import ServiceAccountNotFoundError
+from bisheng.common.services.config_service import settings
 from bisheng.core.context.tenant import (
     bypass_tenant_filter,
     current_tenant_id,
-    set_admin_scope_tenant_id,
+    management_tenant_scope,
 )
 from bisheng.database.models.tenant import UserTenant
 from bisheng.open_api.api.endpoints import service_account as account_endpoints
@@ -61,9 +62,10 @@ async def seed_account(open_api_db, *, tenant_id: int, owner_user_id: int, name:
 
 
 @pytest.fixture
-async def two_tenant_accounts(open_api_db, fake_redis, audit_events):
+async def two_tenant_accounts(open_api_db, fake_redis, audit_events, monkeypatch):
     """One account in Root and one in a child tenant, both enabled."""
 
+    monkeypatch.setattr(settings.multi_tenant, "enabled", True)
     root = await seed_account(open_api_db, tenant_id=ROOT_TENANT, owner_user_id=10, name="root-account")
     child = await seed_account(open_api_db, tenant_id=CHILD_TENANT, owner_user_id=20, name="child-account")
     return root, child
@@ -207,16 +209,13 @@ async def test_global_super_admin_follows_the_active_admin_scope(open_api_db, tw
         with pytest.raises(ServiceAccountNotFoundError):
             await ServiceAccountService.get_row(child.id)
 
-        set_admin_scope_tenant_id(CHILD_TENANT)
-        try:
+        with management_tenant_scope(CHILD_TENANT):
             assert (await ServiceAccountService.get_row(child.id)).id == child.id
             with pytest.raises(ServiceAccountNotFoundError):
                 await ServiceAccountService.get_row(root.id)
             page = await ServiceAccountService.list_page(keyword=None, page=1, page_size=20)
             assert page.total == len(page.data) == 1
             assert [item.id for item in page.data] == [child.id]
-        finally:
-            set_admin_scope_tenant_id(None)
     finally:
         current_tenant_id.reset(token)
 

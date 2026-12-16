@@ -110,6 +110,8 @@ async def repair_env(monkeypatch):
         "permission_grant_assignee",
         "permission_visible_source_projection",
         "t_gpts_tools_type",
+        "t_gpts_tools",
+        "linsight_skill",
     ):
         cloned = SQLModel.metadata.tables[name].to_metadata(metadata)
         cloned.c.id.type = sa.Integer()

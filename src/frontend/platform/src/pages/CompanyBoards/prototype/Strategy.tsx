@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
+import { currentBoardMonth } from "../boardPeriod";
 import { CaseOutput } from "../CaseOutput";
 import { kinds, strategyRows, strategyTopicAssets } from "./StrategyModel";
 import { aggregation, pct as percentage, useBoardTrends } from "./ActivityData";
@@ -76,14 +77,10 @@ export default function Strategy({ data, period, open, registers, board }: Proto
   const { t: caseText } = useTranslation("topicExample");
   const { t: activityText } = useTranslation("activityCharts");
   const { t: serviceText } = useTranslation("companyBoards", { keyPrefix: "sceneService" });
-  const { topics, workers, depRanks, workerRanks } = strategyRows(data);
+  const { topics, employeeBuiltMonths: months, depRanks, workerRanks } = strategyRows(data);
   const trend = useBoardTrends(data, board).data?.months.find((m) => m.month === data.month);
   const stats = data.strategy;
   const pct = stats.employee_target ? Math.round((stats.employee_built * 100) / stats.employee_target) : null;
-  const months = Array.from(
-    { length: Number(period.slice(5, 7)) },
-    (_, i) => workers.filter((w) => Number(w.effective_date?.slice(5, 7)) === i + 1).length,
-  );
   const featured = topics.filter((item) => item.is_featured);
   const position = Math.max(0, featured.findIndex((item) => item.id === tab));
   const topic = featured[position];
@@ -119,7 +116,9 @@ export default function Strategy({ data, period, open, registers, board }: Proto
                     <div className="hero-grid">
                       <Hit
                         label="查看年度数字员工建设台账"
-                        go={() => detail("annual", "年度数字员工建设台账")}
+                        go={() => open("strategy:annual", "年度数字员工建设台账", period === currentBoardMonth()
+                          ? { kind: "year" }
+                          : { kind: "dates", start: data.year + "-01-01", end: data.cutoff })}
                       >
                         <div className="goal-label">已建成数字员工</div>
                         <div>

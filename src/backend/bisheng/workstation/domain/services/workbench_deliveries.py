@@ -42,7 +42,8 @@ def _uploaded_links(result: object) -> list[str]:
     return [url for url in urls if isinstance(url, str)] if isinstance(urls, list) else []
 
 
-def receipt_time(milliseconds) -> datetime | None:
+def _tool_finished_at(event: dict) -> datetime | None:
+    milliseconds = event.get("ended_at")
     if type(milliseconds) is not int or milliseconds <= 0:
         return None
     try:
@@ -79,7 +80,7 @@ def daily_chat_deliveries(
             or event.get("error")
         ):
             continue
-        finished_at = receipt_time(event.get("ended_at"))
+        finished_at = _tool_finished_at(event)
         for url in _uploaded_links(event.get("results")):
             path = _storage_path(url, hosts)
             if path and path.startswith(prefix) and _GENERATED_KEY.fullmatch(path[len(prefix) :]):

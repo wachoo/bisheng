@@ -68,6 +68,8 @@ def employee_sources(tenant_id):
                 Flow.tenant_id == tenant_id,
                 Flow.status == FlowStatus.ONLINE.value,
                 Flow.flow_type == FlowType.WORKFLOW.value,
+                Flow.is_delete == 0,
+                Flow.creation_state == "READY",
             ),
         ),
         (
@@ -106,12 +108,7 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
             "skill",
             select(
                 LinsightSkill.id,
-                case(
-                    (
-                        LinsightSkill.owner_user_id == 0,
-                        func.coalesce(func.nullif(LinsightSkill.display_name, ""), LinsightSkill.name),
-                    )
-                ),
+                func.coalesce(func.nullif(LinsightSkill.display_name, ""), LinsightSkill.name),
                 case((LinsightSkill.owner_user_id == 0, LinsightSkill.description)),
                 LinsightSkill.create_time,
                 case((LinsightSkill.owner_user_id != 0, LinsightSkill.owner_user_id), else_=LinsightSkill.created_by),
@@ -155,8 +152,6 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
                 "created_at": created_at,
                 "department_id": None,
             }
-            if prefix == "app" and extra[0] == "remote_dify":
-                asset["execution_observation"] = EXTERNAL_EXECUTION_OBSERVATION
             if prefix == "tool":
                 asset["context_key"] = f"toolset:{extra[0]}"
                 asset["builtin_tool"] = extra[2] == ToolPresetType.PRESET.value
@@ -166,7 +161,7 @@ async def catalog_rows(session, tenant_id: int, *, employees_only=False) -> tupl
             if prefix == "knowledge":
                 asset["knowledge_type"] = extra[0]
             if prefix == "skill" and extra[0]:
-                asset["name"] = personal_skill_name(ident)
+                asset["name"] = name or personal_skill_name(ident)
                 asset["personal_skill"] = True
             if owner:
                 owners.setdefault(owner, []).append(asset)

@@ -38,6 +38,7 @@ export function useKnowledgeCandidates(kind: 'space' | 'qa', enabled = true) {
         loaded: query.data !== undefined,
         hasMore: query.hasNextPage,
         retry: () => { if (scope) void query.refetch(); },
+        keyword,
         search: setKeyword,
         refresh: () => { setKeyword(''); if (scope) void query.refetch(); },
         loadMore: () => { if (query.hasNextPage && !query.isFetching) void query.fetchNextPage(); },

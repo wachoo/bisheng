@@ -469,6 +469,16 @@ class F048PermissionRuntime:
             for item in catalog.models
         )
 
+    def use_only_model(self, catalog):
+        candidates = {}
+        for resource_type in ("tool", "linsight_skill"):
+            for model in self._models_for_target(catalog, resource_type):
+                if model.active and is_visibility_only_model(model, resource_type):
+                    candidates[model.model_key] = model
+        if not candidates:
+            raise PermissionPublishNotReadyError(msg="A visibility-only permission model is required")
+        return min(candidates.values(), key=lambda item: (item.derived_level or 0, item.model_key))
+
     def tenant_use_grant(self, target, catalog):
         """Build a revocable grant for the current tenant's members."""
         candidates = [

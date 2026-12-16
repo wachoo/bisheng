@@ -8,6 +8,12 @@ from bisheng.company_board.domain.schemas.drilldown_range import EARLIEST_REPORT
 BEIJING = ZoneInfo("Asia/Shanghai")
 
 
+def annual_report_window(year: int, end: datetime) -> DrilldownWindow:
+    start = datetime(year, 1, 1, tzinfo=BEIJING)
+    end_of_year = datetime(year + 1, 1, 1, tzinfo=BEIJING)
+    return DrilldownWindow("year", start, min(end, end_of_year), "month")
+
+
 def resolve_drilldown_window(value: str, now: datetime | None = None) -> DrilldownWindow:
     now = now or datetime.now(BEIJING)
     if now.utcoffset() is None:
@@ -16,7 +22,7 @@ def resolve_drilldown_window(value: str, now: datetime | None = None) -> Drilldo
     if value == "all":
         return DrilldownWindow(value, None, now, "auto")
     if value == "year":
-        return DrilldownWindow(value, datetime(now.year, 1, 1, tzinfo=BEIJING), now, "month")
+        return annual_report_window(now.year, now)
     if re.fullmatch(r"month:[0-9]{4}-[0-9]{2}", value):
         first = date.fromisoformat(value[6:] + "-01")
         last = first.replace(day=calendar.monthrange(first.year, first.month)[1])

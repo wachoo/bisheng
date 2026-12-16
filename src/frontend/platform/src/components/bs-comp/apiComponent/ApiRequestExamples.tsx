@@ -46,6 +46,7 @@ export function ApiRequestExamples({ kind, applicationId }: ApiRequestExamplesPr
                 label: t(`api.openApiGuide.${mode}_title`),
                 children: <p>{t(`api.openApiGuide.example_${mode}`)}</p>,
             }))} />
+            {kind === 'assistant' && identity !== 'delegate' && <p>{t('api.openApiGuide.assistant_grants')}</p>}
             <Tabs defaultActiveKey="curl" items={Object.entries(examples).map(([key, code]) => ({
                 key,
                 label: key === 'python' ? 'Python API' : key === 'curl' && kind === 'assistant' ? 'cURL' : t(`api.openApiGuide.example_${key}_tab`),

@@ -99,8 +99,8 @@ from bisheng.tenant.api.router import router as tenant_router
 from bisheng.user.api.endpoints.platform_auth import router as platform_auth_router
 from bisheng.user.application.activity_policy import declare_platform_activity
 from bisheng.user_group.api.router import router as user_group_router
-from bisheng.workstation.api.endpoints.apps import workbench_apps_router
 from bisheng.workstation.api.endpoints.conversation_export import router as conversation_export_router
+from bisheng.workstation.api.endpoints.apps import workbench_apps_router
 from bisheng.workstation.api.endpoints.remote_dify import router as remote_dify_workbench_router
 
 # Mixed routers declare semantic exceptions once, by their actual endpoints.

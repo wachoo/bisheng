@@ -10,11 +10,32 @@ from langchain_core.tools import StructuredTool
 from bisheng.common.board_observation import current_observation
 from bisheng.linsight.domain.services.skill_store import SkillStore
 from bisheng.linsight.domain.services.user_skills import UserSkillsService
+from bisheng.permission.application.identity import get_current_permission_actor
 
 
 async def selected_skills(skill_ids, user_id):
     if not skill_ids:
         return []
+    actor = get_current_permission_actor()
+    if actor is not None and actor.subject_type == "service_account":
+        from bisheng.linsight.domain.models.linsight_skill import LinsightSkillDao
+        from bisheng.permission.application.business_authorization import batch_check_business_actions
+
+        # The API resource owner is a persistence identity, not the account's personal skill directory.
+        requested = set(skill_ids)
+        candidates = {
+            row.id: row
+            for row in await LinsightSkillDao.list_enabled()
+            if row.id in requested
+            and row.tenant_id == actor.current_tenant_id
+            and not row.owner_user_id
+            and row.source != "personal"
+            and row.enabled
+        }
+        actions = await batch_check_business_actions(
+            None, actor=actor, resource_type="linsight_skill", resource_ids=candidates, actions=("visible",)
+        )
+        return [candidates[i] for i in skill_ids if i in candidates and "visible" in actions.get(str(i), ())]
     allowed = {row.id: row for row, _ in await UserSkillsService(user_id).records()}
     return [allowed[i] for i in skill_ids if i in allowed]
 

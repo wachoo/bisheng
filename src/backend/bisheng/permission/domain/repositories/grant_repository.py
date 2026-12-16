@@ -272,6 +272,7 @@ class ResourcePermissionModeRepository(
         tenant_id: int,
         resource_type: str | None = None,
         limit: int = 500,
+        after_resource_id: str | None = None,
     ) -> list[ResourcePermissionMode]:
         async with self._session() as session:
             statement = select(ResourcePermissionMode).where(
@@ -279,6 +280,8 @@ class ResourcePermissionModeRepository(
             )
             if resource_type is not None:
                 statement = statement.where(ResourcePermissionMode.resource_type == resource_type)
+                if after_resource_id is not None:
+                    statement = statement.where(ResourcePermissionMode.resource_id > after_resource_id)
             statement = statement.order_by(
                 ResourcePermissionMode.resource_type,
                 ResourcePermissionMode.resource_id,

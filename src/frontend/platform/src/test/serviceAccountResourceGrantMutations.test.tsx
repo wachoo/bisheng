@@ -150,6 +150,75 @@ describe("service-account grant mutations over HTTP", () => {
     expect(notification.open).toHaveBeenCalledWith(expect.objectContaining({ type: "success" }))
   })
 
+  it.each(["tool", "linsight_skill"])("grants %s using its scoped use-only model", async (resource_type) => {
+    const user = userEvent.setup()
+    const onGranted = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(listServiceAccountGrantableResourcesApi).mockImplementation(async (_, filter) =>
+      filter.resource_type !== resource_type ? [] : [{
+        resource_type, resource_id: "32", resource_name: "Enterprise resource",
+        all_members_model_key: "use_only", catalog_release_id: 81, resource_version: 42,
+        mode: "CUSTOM", tool_names: resource_type === "tool" ? ["Lookup", "Calculate"] : [],
+      }],
+    )
+    render(<ResourceGrantDialog
+      serviceAccountId={7} serviceAccountName="Test account" existingGrants={[]}
+      editingGrant={null} open onOpenChange={vi.fn()} onGranted={onGranted}
+    />)
+    await user.click(screen.getByLabelText("openApiManagement.grants.resourceType"))
+    await user.click(await screen.findByRole("option", { name: "openApiManagement.resourceTypes." + resource_type }))
+    await user.click(await screen.findByRole("checkbox"))
+    if (resource_type === "tool") expect(screen.getByText("Lookup, Calculate")).toBeVisible()
+    expect(screen.queryByLabelText("openApiManagement.grants.model")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "openApiManagement.grants.confirmGrant" }))
+    await waitFor(() => expect(onGranted).toHaveBeenCalledOnce())
+    expect(getGrantablePermissionModelsApi).not.toHaveBeenCalled()
+    expect(getResourcePermissionContextApi).not.toHaveBeenCalled()
+    expect(mutateServiceAccountResourceGrantsApi).toHaveBeenCalledWith(
+      7, resource_type, "32", expect.objectContaining({
+        expected_resource_version: 42, expected_catalog_release_id: 81,
+        changes: [{ op: "ADD", model_key: "use_only", subject: { type: "service_account", id: "7" } }],
+      }), testServiceAccountScope,
+    )
+  })
+
+  it("refuses a skill grant without a use-only model", async () => {
+    vi.mocked(listServiceAccountGrantableResourcesApi).mockResolvedValue([{
+      ...directGrant, resource_type: "linsight_skill", mode: "CUSTOM", catalog_release_id: 6, resource_version: 38,
+    }])
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    render(<ResourceGrantDialog
+      serviceAccountId={7} serviceAccountName="Test account" existingGrants={[]}
+      editingGrant={null} open onOpenChange={onOpenChange} onGranted={vi.fn()}
+    />)
+    await user.click(screen.getByLabelText("openApiManagement.grants.resourceType"))
+    await user.click(await screen.findByRole("option", { name: "openApiManagement.resourceTypes.linsight_skill" }))
+    await user.click(await screen.findByRole("checkbox"))
+    await user.click(screen.getByRole("button", { name: "openApiManagement.grants.confirmGrant" }))
+    expect(mutateServiceAccountResourceGrantsApi).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it.each(["tool", "linsight_skill"])("can revoke %s but cannot elevate its permissions", async (resource_type) => {
+    vi.mocked(listServiceAccountResourceGrantsApi).mockResolvedValue([
+      { ...directGrant, resource_type, catalog_release_id: 6, resource_version: 38 },
+    ])
+    const user = userEvent.setup()
+    render(<ResourceGrantsTab serviceAccountId={7} serviceAccountName="Test account" />)
+    expect(await screen.findByText("openApiManagement.grants.granted")).toBeVisible()
+    expect(screen.getByText("openApiManagement.grants.noInvokeKey")).toBeVisible()
+    expect(screen.queryByLabelText("openApiManagement.grants.changeTierFor")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "openApiManagement.grants.revokeResource" }))
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "openApiManagement.actions.revoke" }))
+    await waitFor(() => expect(mutateServiceAccountResourceGrantsApi).toHaveBeenCalledWith(
+      7, resource_type, "13", expect.objectContaining({
+        expected_resource_version: 38, expected_catalog_release_id: 6,
+        changes: [{ op: "REMOVE", assignee_id: "grant-13", expected_assignee_version: 3 }],
+      }), testServiceAccountScope,
+    ))
+    expect(getResourcePermissionContextApi).not.toHaveBeenCalled()
+  })
+
   it("updates a grant from the dialog without randomUUID", async () => {
     const { user, onOpenChange } = await openGrantDialog(directGrant)
     await user.click(screen.getByRole("button", { name: "confirmButton" }))

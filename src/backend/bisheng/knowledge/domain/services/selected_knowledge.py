@@ -37,17 +37,17 @@ async def selected_knowledge(user, libraries, spaces, *, actor=None):
         or any(r.tenant_id != actor.current_tenant_id for r in rows)
     ):
         raise SpacePermissionDeniedError()
-    for resource, requested, types, action in (
-        ("knowledge_space", spaces, {KnowledgeTypeEnum.SPACE.value}, "visible"),
-        ("knowledge_library", libraries, {KnowledgeTypeEnum.NORMAL.value, KnowledgeTypeEnum.QA.value}, "use"),
+    for resource, requested, types in (
+        ("knowledge_space", spaces, {KnowledgeTypeEnum.SPACE.value}),
+        ("knowledge_library", libraries, {KnowledgeTypeEnum.NORMAL.value, KnowledgeTypeEnum.QA.value}),
     ):
         if not requested:
             continue
         if any(r.type not in types for r in rows if r.id in requested):
             raise SpacePermissionDeniedError()
         grants = await batch_check_business_actions(
-            user, resource_type=resource, resource_ids=requested, actions=(action,), actor=actor
+            user, resource_type=resource, resource_ids=requested, actions=("visible",), actor=actor
         )
-        if any(action not in grants.get(str(ident), ()) for ident in requested):
+        if any("visible" not in grants.get(str(ident), ()) for ident in requested):
             raise SpacePermissionDeniedError()
     return rows

@@ -20,12 +20,7 @@ from bisheng.common.errcode.knowledge_space import SpacePermissionDeniedError
 from bisheng.common.errcode.permission import InvalidCatalogActionError
 from bisheng.core.config.settings import KnowledgeQAFilterConf
 from bisheng.core.database import get_async_db_session
-from bisheng.knowledge.domain.models.knowledge import (
-    KnowledgeDao,
-    KnowledgeState,
-    KnowledgeTypeEnum,
-    requires_space_content_grant,
-)
+from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, KnowledgeState, KnowledgeTypeEnum
 from bisheng.knowledge.domain.repositories.retrieval_file_repository import KnowledgeRetrievalFileRepository
 from bisheng.knowledge.domain.services.knowledge_processing_guard import require_space_processing_idle
 from bisheng.permission.application.access import get_f048_resource_adapter
@@ -244,6 +239,7 @@ class KnowledgeFileVisibilityService:
         if not normalized_ids:
             return set()
 
+        from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, requires_space_content_grant
         from bisheng.knowledge.domain.models.knowledge_file import FileType, KnowledgeFileDao
 
         actor = await resolve_permission_actor(self.login_user)

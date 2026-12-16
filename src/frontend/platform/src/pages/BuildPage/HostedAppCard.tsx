@@ -208,7 +208,7 @@ export function HostedAppCard({
         }).catch(showApiError)
       }}
       onCheckedChange={handleCheckedChange}
-      onEditDetails={actions.edit && (item.allowed_actions?.includes("edit") ?? true) ? onEditDetails : undefined}
+      onEditDetails={actions.edit ? onEditDetails : undefined}
       onAddTemp={undefined}
       showCopy={false}
       onPermission={actions.managePermission ? onPermission : undefined}

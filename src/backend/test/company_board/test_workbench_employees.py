@@ -156,7 +156,22 @@ async def test_task_clock_excludes_parking_and_stale_cross_tenant_sessions(emplo
         assert [(r.run_id, r.terminal_message_id, r.active_seconds) for r in terminals] == [(key, 303, 12)]
 
 
-async def test_active_task_stream_passes_outputs_through_and_saves_its_measurement(employee_db, monkeypatch):
+async def test_open_api_task_is_excluded_even_with_personal_conversation(monkeypatch):
+    from bisheng.linsight.domain.services.unattended_run import OPEN_API_CHANNEL
+
+    monkeypatch.setattr(observation.MessageSessionDao, "async_get_one", AsyncMock(return_value=conversation(11)))
+    version = SimpleNamespace(
+        tenant_id=1,
+        session_id="personal",
+        user_id=11,
+        api_meta={"channel": OPEN_API_CHANNEL, "run_id": "r", "thread_id": "t"},
+    )
+    with tenant_execution_scope(1):
+        assert await observation.task_subject(version) is None
+
+
+@pytest.mark.parametrize("meta", [None, {"run_id": "r"}, {"run_id": "r", "thread_id": "t"}])
+async def test_active_task_stream_passes_outputs_through_and_saves_its_measurement(employee_db, monkeypatch, meta):
     monkeypatch.setattr(observation.MessageSessionDao, "async_get_one", AsyncMock(return_value=conversation(11)))
     ticks = iter([10, 12, 23, 28])
     monkeypatch.setattr(
@@ -171,7 +186,7 @@ async def test_active_task_stream_passes_outputs_through_and_saves_its_measureme
             yield data
 
     version = SimpleNamespace(
-        tenant_id=1, id="live-sv", session_id="personal", user_id=11, status="completed", api_meta=None
+        tenant_id=1, id="live-sv", session_id="personal", user_id=11, status="completed", api_meta=meta
     )
     with tenant_execution_scope(1):
         assert [x async for x in observation.task_stream(Agent(), version, "saved answer", config={})] == [
@@ -186,6 +201,53 @@ async def test_active_task_stream_passes_outputs_through_and_saves_its_measureme
             "workbench-dept-2",
             307,
         )
+
+
+async def test_daily_personal_skill_usage_is_per_saved_turn_without_content(employee_db, monkeypatch, tmp_path):
+    from bisheng.common.board_observation import observe_workbench_skill_reads
+    from bisheng.company_board.domain.repositories import subjects
+    from bisheng.company_board.domain.services.drilldown_range import BEIJING, resolve_drilldown_window
+    from bisheng.linsight.domain.services.workspace_backend import WorkspaceBackend
+    from bisheng.workstation.domain.services import direct_run_turn
+    from bisheng.workstation.domain.services.run_projector_direct import DirectRunProjector
+
+    monkeypatch.setattr(subjects, "get_async_db_session", employee_db)
+    backend = WorkspaceBackend(svid="daily", minio=SimpleNamespace(bucket="bisheng"), file_dir=str(tmp_path))
+    backend.skill_snapshot = [{"name": "mine", "skill_id": 9, "owner_user_id": 11, "tenant_id": 1}]
+    monkeypatch.setattr(backend, "_skill_enabled", AsyncMock(return_value=True))
+    backend._cache_write("skills/mine/SKILL.md", b"Private instructions")
+    person = SessionSubject.natural_person(tenant_id=1, user_id=11)
+    chat = conversation(11)
+    chat.chat_id = "chat"
+    seen = []
+    for msg in (51, 52, 53):
+        run = f"run-{msg}"
+        projector = DirectRunProjector(
+            run_id=run, conversation_id=chat.chat_id, user_id=11, sender="model", subject=person,
+            conversation=chat, question_message_id=msg - 1,
+        )
+        turn = direct_run_turn.open_turn(chat.chat_id, run)
+        try:
+            turn.observation = BoardObservation("workbench", 11)
+            turn.observation.start()
+            with observe_workbench_skill_reads(1, turn.observation):
+                if msg != 51:  # Merely mounting a skill is not usage.
+                    for _ in range(2):
+                        assert (await backend.aread("/skills/mine/SKILL.md")).file_data
+                    seen.append(next(iter(turn.observation.facts.values()))[1])
+            await projector._record_board_turn(SimpleNamespace(id=msg, user_id=11), error=None, stopped=False)
+        finally:
+            direct_run_turn.close_turn(run, turn)
+    window = resolve_drilldown_window("all", datetime.now(BEIJING) + timedelta(seconds=1))
+    for tenant, details, expected in [(1, False, 2), (1, True, 2), (2, True, 0)]:
+        usage = await subjects.asset_activity(
+            tenant, "skill:9", None, window.utc_end, "", details, "", "", 1, window
+        )
+        assert sum(row["entered"] or 0 for row in usage["series"]) == expected
+        assert usage["last"] == (seen[-1] if expected else None)
+        assert usage["known"] == bool(expected)
+        assert not usage["rows"] and usage["latest"] is None
+        assert "Private instructions" not in str(usage)
 
 
 async def test_repeated_task_segments_project_each_skill_once_for_the_board(employee_db, monkeypatch, tmp_path):
@@ -212,7 +274,9 @@ async def test_repeated_task_segments_project_each_skill_once_for_the_board(empl
             assert backend.read("/skills/personal-report/SKILL.md").file_data
             yield "done"
 
-    version = SimpleNamespace(tenant_id=1, id="skill-task", session_id="personal", user_id=11, api_meta=None)
+    version = SimpleNamespace(
+        tenant_id=1, id="skill-task", session_id="personal", user_id=11, api_meta={"run_id": "r", "thread_id": "t"}
+    )
     with tenant_execution_scope(1):
         for _ in range(2):
             assert [x async for x in observation.task_stream(Agent(), version, config={})] == ["done"]

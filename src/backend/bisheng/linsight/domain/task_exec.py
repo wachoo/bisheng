@@ -2632,6 +2632,7 @@ class LinsightWorkflowTask:
         in lockstep.
         """
         from bisheng.knowledge.domain.services.selected_knowledge import selected_knowledge, task_user_actor
+        from bisheng.linsight.domain.services.unattended_run import is_unattended_run
         from bisheng.permission.domain.services.permission_action_service import PermissionActor
 
         org_ids = session_model.organization_knowledge_ids or []
@@ -2639,8 +2640,7 @@ class LinsightWorkflowTask:
         if not (org_ids or space_ids):
             return []
         tenant = session_model.tenant_id
-        meta = getattr(session_model, "api_meta", None) or {}
-        if meta:
+        if is_unattended_run(session_model):
             # Recover the submitting principal of the API task from its credential
             # and stored identity mode. A service account's resource owner is not its actor.
             from datetime import datetime
@@ -2648,6 +2648,7 @@ class LinsightWorkflowTask:
             from bisheng.open_api.domain.repositories.credential_repository import CredentialRepository
             from bisheng.open_api.domain.services.tenant_setting_service import TenantSettingService
 
+            meta = session_model.api_meta
             credential_id = meta.get("credential_id")
             credential = await CredentialRepository.get(credential_id) if credential_id else None
             if (

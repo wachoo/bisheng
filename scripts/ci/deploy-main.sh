@@ -8,8 +8,7 @@
 #   3) cd src/frontend && docker build -t bisheng-frontend:<tag> .
 #   4) cd docker       && docker compose --env-file .env -f docker-compose.yml \
 #                          up -d backend frontend backend_worker
-#   5) cd docker       && docker compose --env-file .env -f docker-compose.yml \
-#                          exec frontend nginx -s reload
+#   5) 检查并重载内外两层 Nginx，通过外层代理验证工作台和版本接口。
 #
 # 与手工流程的差异（为了让发布可重复、可无人值守）：
 #   * 用 fetch + checkout -f -B 取代 pull：部署目录是远端分支的镜像，本地改动一律丢弃。
@@ -29,7 +28,7 @@
 #   SKIP_GIT_SYNC=1 bash scripts/ci/deploy-main.sh     # 用当前目录代码（本地调试）
 #
 # 环境变量：
-#   APP_DIR         部署目录（git clone 位置）   默认 /Data1/app/digitalemployeeplatform
+#   APP_DIR         部署目录（git clone 位置）   默认 /Data1/app/g-work
 #   DEPLOY_BRANCH   发布分支                     默认 main
 #   DEPLOY_REMOTE   远端名                       默认 origin
 #   DEPLOY_FETCH_URL 拉取代码的仓库地址（含凭据） 默认 CI 下取 CI_REPOSITORY_URL
@@ -39,7 +38,7 @@
 # =============================================================================
 set -Eeuo pipefail
 
-APP_DIR="${APP_DIR:-/Data1/app/digitalemployeeplatform}"
+APP_DIR="${APP_DIR:-/Data1/app/g-work}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
 DEPLOY_REMOTE="${DEPLOY_REMOTE:-origin}"
 SKIP_GIT_SYNC="${SKIP_GIT_SYNC:-0}"
@@ -66,6 +65,7 @@ require() { command -v "$1" >/dev/null 2>&1 || die "缺少命令：$1"; }
 require docker
 require git
 require awk
+require curl
 
 docker compose version >/dev/null 2>&1 \
   || die "需要 docker compose v2（'docker compose' 子命令）；docker-compose v1 不支持 --env-file 写法"
@@ -239,19 +239,48 @@ else
   compose up -d backend frontend backend_worker
 fi
 
-# ─── 5. 重载 nginx ───────────────────────────────────────────────────────────
-nginx_reloaded=0
-for attempt in 1 2 3; do
-  if compose exec -T frontend nginx -s reload; then
-    nginx_reloaded=1
+# ─── 5. 重载两层 nginx ──────────────────────────────────────────────────────
+# 外层代理属于独立的 Compose 项目。前端重建后必须让它重新解析 frontend:3001。
+reload_nginx() {
+  local container="$1" attempt
+  for attempt in 1 2 3; do
+    if docker exec "$container" nginx -t && docker exec "$container" nginx -s reload; then
+      info "已向 $container 发送 nginx 重载信号"
+      return 0
+    fi
+    if (( attempt < 3 )); then
+      warn "$container 检查或重载失败，5s 后重试"
+      sleep 5
+    fi
+  done
+  die "$container nginx 检查或重载失败"
+}
+
+reload_nginx "$FRONTEND_CONTAINER"
+reload_nginx bisheng-tls-proxy
+
+# 信号发送成功时，新进程可能还未接管请求，后端也可能仍在启动。
+# 经 80 端口和正式 Host 验证两层转发，不能只检查前端直连端口 3001。
+check_entry() {
+  local path="$1" status
+  status="$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' \
+    -H 'Host: gylai.cggc.cn' "http://127.0.0.1:80$path")" || return 1
+  if [[ "$status" != 200 ]]; then
+    warn "外层代理 $path 返回 HTTP $status"
+    return 1
+  fi
+}
+
+for attempt in {1..30}; do
+  if check_entry /workspace/ && check_entry /api/v1/version; then
+    info "外层代理工作台和版本接口均返回 HTTP 200"
     break
   fi
-  if (( attempt < 3 )); then
-    warn "nginx reload 第 ${attempt} 次失败，5s 后重试"
-    sleep 5
+  if (( attempt == 30 )); then
+    die "重载后工作台或版本接口仍不可用，请检查两层 nginx 和后端日志"
   fi
+  sleep 5
 done
-[[ "$nginx_reloaded" == "1" ]] || die "docker compose exec frontend nginx -s reload 失败"
 
 # ─── 6. 汇总 ─────────────────────────────────────────────────────────────────
 compose ps backend frontend backend_worker

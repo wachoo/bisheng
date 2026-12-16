@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.company_board.domain.models.feedback import BoardRating
 from bisheng.company_board.domain.models.ledger import BoardLedger
 from bisheng.company_board.domain.models.runtime_event import BoardRuntimeEvent
@@ -19,6 +20,7 @@ from bisheng.company_board.domain.models.supplement import BoardSupplement
 from bisheng.company_board.domain.repositories import ledger
 from bisheng.company_board.domain.repositories import publication as pub
 from bisheng.company_board.domain.repositories.catalog import load_catalog
+from bisheng.company_board.domain.services import boards, planning
 from bisheng.company_board.domain.services.drilldown_range import resolve_drilldown_window
 from bisheng.company_board.domain.services.publication_report import employee_construction, publication_report
 from bisheng.database.models.app import App, AppDao
@@ -509,6 +511,137 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
             ):
                 self.assertIn((await client.get(url)).status_code, (401, 403))
 
+    def use_employee_report_sessions(self):
+        for module in ("catalog", "employee_construction", "asset_context", "planning"):
+            self.enterContext(
+                patch(f"bisheng.company_board.domain.repositories.{module}.get_async_db_session", self.session)
+            )
+        services = "bisheng.company_board.domain.services"
+        self.enterContext(patch(f"{services}.asset_context.get_async_db_session", self.session))
+        self.enterContext(patch.object(planning, "knowledge_progress", AsyncMock(return_value=[])))
+        self.enterContext(patch(f"{services}.knowledge_progress.knowledge_progress", AsyncMock(return_value=[])))
+        self.enterContext(patch(f"{services}.runtime.read_runtime", AsyncMock(return_value={"usage": []})))
+        self.enterContext(patch(f"{services}.boards.satisfaction", AsyncMock(return_value={})))
+        self.enterContext(patch(f"{services}.scene_usage.read_scene_report", AsyncMock(return_value=([], [], []))))
+        self.enterContext(
+            patch(
+                "bisheng.company_board.domain.repositories.scene_links.managed_scene_assets", AsyncMock(return_value=[])
+            )
+        )
+
+    async def test_annual_employee_count_excludes_seven_historical_releases_before_paging(self):
+        self.use_employee_report_sessions()
+        async with self.session() as db:
+            for i in range(31):
+                key = f"agent-{i}"
+                month = 11 if i < 12 else 12
+                day = date(2025, month, 10)
+                db.add(
+                    Assistant(
+                        id=key,
+                        name=key,
+                        tenant_id=1,
+                        user_id=7,
+                        status=AssistantStatus.OFFLINE.value if i < 3 else AssistantStatus.ONLINE.value,
+                        create_time=datetime(2025, month, 1),
+                        is_delete=int(12 <= i < 16),
+                    )
+                )
+                db.add(
+                    BoardLedger(
+                        id=key,
+                        tenant_id=1,
+                        revision=1,
+                        year=2025,
+                        name=key,
+                        asset_key=f"assistant:{key}",
+                        kind="release",
+                        effective_date=day,
+                        operator_id=7,
+                    )
+                )
+            await db.commit()
+        user = UserPayload(user_id=7, user_role=[], tenant_id=1, is_global_super=True)
+        for month, end, expected in [(11, "11-30", 9), (12, "12-31", 24)]:
+            report = await boards.overview(user, "lead", 2025, month)
+            strategy = report["strategy"]
+            window = resolve_drilldown_window(f"dates:2025-01-01..2025-{end}")
+            first = await employee_construction(1, window, None, "", 1, 20)
+            second = await employee_construction(1, window, None, "", 2, 20)
+            self.assertEqual(first["total"], expected)
+            self.assertEqual(strategy["employee_built"], first["total"])
+            self.assertEqual(len(first["data"]) + len(second["data"]), expected)
+            self.assertEqual(sum(strategy["employee_built_months"].values()), expected)
+        self.assertEqual(strategy["employee_built_months"], {"2025-11": 9, "2025-12": 15})
+        self.assertEqual(len([row for row in report["ledger"] if row["kind"] == "release"]), 31)
+
+    async def test_shared_annual_employee_count_matches_online_construction_detail(self):
+        year = 2025
+        online, offline = AssistantStatus.ONLINE.value, AssistantStatus.OFFLINE.value
+        self.use_employee_report_sessions()
+        async with self.session() as db:
+            db.add_all(
+                [
+                    Assistant(
+                        id=key,
+                        name=key,
+                        tenant_id=1,
+                        user_id=7,
+                        status=status,
+                        create_time=created,
+                        is_delete=deleted,
+                    )
+                    for key, status, created, deleted in (
+                        ("published", online, datetime(2024, 12, 1), 0),
+                        ("fallback", online, datetime(year, 6, 1), 0),
+                        ("prior", online, datetime(2024, 11, 1), 0),
+                        ("offline", offline, datetime(year, 3, 1), 0),
+                        ("deleted", online, datetime(year, 3, 1), 1),
+                    )
+                ]
+            )
+            db.add_all(
+                [
+                    BoardLedger(
+                        id=key,
+                        tenant_id=1,
+                        revision=1,
+                        year=year,
+                        name=key,
+                        asset_key=f"assistant:{key}",
+                        kind="release",
+                        effective_date=date(year, month, 10),
+                        operator_id=7,
+                    )
+                    for key, month in (("published", 2), ("offline", 3), ("deleted", 3))
+                ]
+            )
+            await db.commit()
+
+        user = UserPayload(user_id=7, user_role=[], tenant_id=1, is_global_super=True)
+        window = resolve_drilldown_window("dates:2025-01-01..2025-12-31")
+        detail = await employee_construction(1, window, None, "", 1, 10)
+        plan = await planning.plan_for(user, year)
+        overview = await boards.overview(user, "lead", year, None)
+
+        built = detail["total"]
+        strategy = overview["strategy"]
+        stock = sum(asset["kind"] == "employee" for asset in overview["assets"])
+        self.assertEqual(built, 2)
+        self.assertEqual((plan["built"], strategy["employee_built"]), (built, built))
+        self.assertEqual(strategy["employee_built_months"], {"2025-02": 1, "2025-06": 1})
+        self.assertEqual(stock, 3)
+        self.assertLessEqual(built, stock)
+
+        async def stock_before_latest_release(*args, **kwargs):
+            departments, assets, rows, years = await publication_report(*args, **kwargs)
+            return departments, [asset for asset in assets if asset["id"] != "assistant:fallback"], rows, years
+
+        with patch.object(boards, "publication_report", new=stock_before_latest_release):
+            earlier_stock = await boards.overview(user, "lead", year, None)
+        self.assertEqual(earlier_stock["strategy"]["employee_built"], 1)
+        self.assertEqual(earlier_stock["strategy"]["employee_built_months"], {"2025-02": 1})
+
     async def test_employee_page_counts_online_matches_and_retains_first_release_history(self):
         now = datetime(2026, 12, 8, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
         self.enterContext(
@@ -884,7 +1017,7 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
                 {
                     "id": "skill:5",
                     "kind": "skill",
-                    "name": "个人 Skill #5",
+                    "name": "机密标题",
                     "description": None,
                     "created_at": skills["skill:5"]["created_at"],
                     "department_id": 9,
@@ -892,6 +1025,12 @@ class PublicationTest(unittest.IsolatedAsyncioTestCase):
                     "personal_skill": True,
                 },
             )
+            with patch("bisheng.company_board.domain.services.publication_report.attach_asset_topics", AsyncMock()):
+                _, _, report, _ = await publication_report(1, self.day.year, self.day, window=None)
+            personal = next(row for row in report if row.get("asset_key") == "skill:5")
+            self.assertEqual(personal["name"], "机密标题")
+            self.assertNotIn("机密说明", str(personal))
+            self.assertNotIn("private/b", str(personal))
             await LinsightSkillDao.set_owner_enabled(5, owner_user_id=9, enabled=False)
             _, assets = await load_catalog(1)
             self.assertNotIn("skill:5", {asset["id"] for asset in assets})

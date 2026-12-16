@@ -585,8 +585,6 @@ class ChatClient:
             res = await self.add_message("bot", reasoning_content, "reasoning_answer")
             res = await self.add_message("bot", answer, "answer", assistant_timeline=timeline)
             terminal_message_id = res.id if res else None
-            if res:
-                await self.record_saved_deliveries(turn, answer, res, observation)
             with self._conversation_scope():
                 await self.record_saved_deliveries(turn, answer, res, observation)
                 if res:

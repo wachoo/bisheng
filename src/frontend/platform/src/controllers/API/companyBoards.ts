@@ -52,7 +52,7 @@ export type BoardOverview = {
   scene_usage?: SceneUsage[];
   year: number; month: number | null; cutoff: string; catalog_as_of: string; assets: BoardAsset[]; departments: BoardDepartment[];
   ledger: LedgerRow[]; runtime: RuntimeMetrics;
-  strategy: { employee_built: number; scene_launched: number; knowledge_verified: number; employee_target: number | null; scene_target: number | null; knowledge_planned: number; plans?: { year: number; employee_target:number|null; scene_target:number|null; knowledge_planned:number; employee_built:number; scene_launched:number; knowledge_verified:number }[]; knowledge_categories: {year?:number; id:string; name:string; planned_date:string | null; target:number; completed:number}[] };
+  strategy: { employee_built: number; employee_built_months?: Record<string, number>; scene_launched: number; knowledge_verified: number; employee_target: number | null; scene_target: number | null; knowledge_planned: number; plans?: { year: number; employee_target:number|null; scene_target:number|null; knowledge_planned:number; employee_built:number; scene_launched:number; knowledge_verified:number }[]; knowledge_categories: {year?:number; id:string; name:string; planned_date:string | null; target:number; completed:number}[] };
   satisfaction: { successful: number; linked: number; negative: number; positive_rate: number | null };
 };
 const base = "/api/v1/company-boards";

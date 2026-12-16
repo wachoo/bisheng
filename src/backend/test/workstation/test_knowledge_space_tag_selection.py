@@ -65,22 +65,32 @@ async def test_invalid_or_empty_tag_never_widens_scope(monkeypatch):
 async def test_both_indexes_receive_scope_before_retrieval(monkeypatch, tagged):
     from langchain_core.documents import Document
 
-    from bisheng.knowledge.domain.services.knowledge_file_visibility_service import IndexFilter
+    from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
+    from bisheng.knowledge.domain.repositories.retrieval_file_repository import KnowledgeRetrievalFileRepository
+    from bisheng.knowledge.domain.services import space_flow_retrieval
+    from bisheng.knowledge.domain.services.knowledge_file_visibility_service import (
+        IndexFilter,
+        KnowledgeFileVisibilityService,
+    )
     from bisheng.knowledge.domain.services.knowledge_space_tag_filter_service import KnowledgeSpaceTagFilterService
     from bisheng.workstation.domain.services import workstation_service as module
 
-    calls = []
-
-    def retriever(**kwargs):
-        calls.append(kwargs["search_kwargs"][0])
-        return MagicMock()
-
-    monkeypatch.setattr(module, "MultiRetriever", retriever)
+    monkeypatch.setattr(module, "get_async_db_session", MagicMock())
+    monkeypatch.setattr(KnowledgeRetrievalFileRepository, "aload_actual_types", AsyncMock(return_value={7: 3}))
+    monkeypatch.setattr(KnowledgeDao, "aquery_by_id", AsyncMock(return_value=SimpleNamespace(id=7)))
+    vector = MagicMock()
+    monkeypatch.setattr(module.KnowledgeRag, "init_knowledge_milvus_vectorstore", AsyncMock(return_value=vector))
+    monkeypatch.setattr(module.KnowledgeRag, "init_knowledge_es_vectorstore", AsyncMock(return_value=vector))
     monkeypatch.setattr(
-        module,
+        space_flow_retrieval,
         "KnowledgeRetrieverTool",
         lambda **kwargs: SimpleNamespace(
-            ainvoke=AsyncMock(return_value=[Document(page_content="tagged hit", metadata={"document_id": 40})])
+            ainvoke=AsyncMock(
+                return_value=[
+                    Document(page_content="tagged hit", metadata={"document_id": 40}),
+                    Document(page_content="revoked", metadata={"document_id": 41}),
+                ]
+            )
         ),
     )
     monkeypatch.setattr(
@@ -88,15 +98,14 @@ async def test_both_indexes_receive_scope_before_retrieval(monkeypatch, tagged):
         "_filter_visible_space_kb_ids",
         AsyncMock(return_value={"space_kb_ids": [7], "org_kb_ids": []}),
     )
-    monkeypatch.setattr(
-        module.KnowledgeRag,
-        "get_multi_knowledge_vectorstore",
-        AsyncMock(
-            return_value={7: {"milvus": MagicMock(), "es": MagicMock(), "knowledge": SimpleNamespace(name="space")}}
-        ),
+    # Space retrieval applies tag restrictions in addition to current file visibility.
+    visibility = IndexFilter(
+        strategy="in", milvus_expr="document_id in [40,41]", es_filter=[{"terms": {"metadata.document_id": [40, 41]}}]
     )
-    post_filter = AsyncMock(side_effect=lambda **kwargs: kwargs["docs"])
-    monkeypatch.setattr(module.WorkStationService, "_post_filter_kb_docs_by_view_file", post_filter)
+    monkeypatch.setattr(KnowledgeFileVisibilityService, "build_index_prefilter", AsyncMock(return_value=visibility))
+    monkeypatch.setattr(KnowledgeFileVisibilityService, "_config", MagicMock())
+    post_filter = AsyncMock(return_value={40})
+    monkeypatch.setattr(KnowledgeFileVisibilityService, "post_filter_retrievable_files", post_filter)
     scope = IndexFilter(
         strategy="in", milvus_expr="document_id in [40]", es_filter=[{"terms": {"metadata.document_id": [40]}}]
     )
@@ -112,20 +121,22 @@ async def test_both_indexes_receive_scope_before_retrieval(monkeypatch, tagged):
         1000,
         MagicMock(),
     )
+    calls = [call.kwargs["search_kwargs"] for call in vector.as_retriever.call_args_list]
     if tagged in ("empty", "error"):
         assert docs == []
         assert len(failures) == (1 if tagged == "error" else 0)
         assert calls == []
         post_filter.assert_not_awaited()
         return
-    assert len(docs) == 1 and failures == []
-    post_filter.assert_awaited_once()
+    assert [doc.page_content for doc in docs] == ["tagged hit"] and failures == []
+    post_filter.assert_awaited_once_with(7, {40, 41})
     if tagged:
-        assert calls[0]["expr"] == scope.milvus_expr
-        assert calls[1]["filter"] == scope.es_filter
+        assert calls[0]["expr"] == f"({visibility.milvus_expr}) and ({scope.milvus_expr})"
+        assert calls[1]["filter"] == visibility.es_filter + scope.es_filter
         prefilter.assert_awaited_once()
     else:
-        assert "expr" not in calls[0] and "filter" not in calls[1]
+        assert calls[0]["expr"] == f"({visibility.milvus_expr})"
+        assert calls[1]["filter"] == visibility.es_filter
         prefilter.assert_not_awaited()
 
 
@@ -215,7 +226,8 @@ async def test_daily_selection_preserves_fixed_tag_metadata(monkeypatch):
     result = await module._resolve_user_kb_selection(
         SimpleNamespace(
             use_knowledge_base=UseKnowledgeBaseParam(knowledge_space_ids=[7], knowledge_space_tag_filters={7: 11})
-        ), SimpleNamespace(user_id=1, tenant_id=1),
+        ),
+        SimpleNamespace(user_id=1, tenant_id=1),
     )
     assert result[0]["selected_tag_id"] == 11 and result[0]["source"] == "space"
     validate.assert_awaited_once_with({7: 11})

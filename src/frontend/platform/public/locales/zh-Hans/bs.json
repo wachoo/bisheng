@@ -4454,6 +4454,8 @@
       "delete": "删除",
       "edit": "编辑",
       "editTitle": "编辑安装包",
+      "changelog": "变更日志",
+      "changelogPlaceholder": "填写本次版本的更新内容，支持多段落和换行",
       "edited": "安装包信息已更新",
       "save": "保存",
       "deleteConfirm": "确定删除「{{name}}」？删除后公开页将不再提供该安装包。",
@@ -4473,6 +4475,7 @@
       "empty": "暂无可下载版本，请稍后再来。",
       "latestVersion": "最新版本 {{version}}",
       "version": "版本 {{version}}",
+      "changelog": "更新内容",
       "download": "下载",
       "footer": "安装包由平台管理员发布；如遇下载问题，请联系管理员。"
     },

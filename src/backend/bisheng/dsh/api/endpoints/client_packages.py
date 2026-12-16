@@ -26,6 +26,7 @@ class ClientPackageUpdate(BaseModel):
     platform: str | None = None
     arch: str | None = None
     version: str | None = None
+    changelog: str | None = None
 
 
 def _view(row: DshClientPackage, *, admin: bool, has_published_conflict: bool = False) -> dict:
@@ -37,6 +38,7 @@ def _view(row: DshClientPackage, *, admin: bool, has_published_conflict: bool = 
         "file_name": row.file_name,
         "size": row.size,
         "sha256": row.sha256,
+        "changelog": row.changelog,
         "published_at": row.published_at.isoformat() if row.published_at else None,
         "download_url": f"/api/v1/client-packages/{row.id}/download" if row.published else None,
     }
@@ -180,7 +182,8 @@ async def admin_update_client_package(
     user=Depends(UserPayload.get_admin_user),
     service: DshClientPackageService = Depends(client_package_service),
 ):
-    has_meta = body.platform is not None or body.arch is not None or body.version is not None
+    has_changelog = "changelog" in body.model_fields_set
+    has_meta = body.platform is not None or body.arch is not None or body.version is not None or has_changelog
     if not has_meta and body.published is None:
         raise DshClientPackageInvalidError()
     row = None
@@ -190,6 +193,8 @@ async def admin_update_client_package(
             platform=body.platform,
             arch=body.arch,
             version=body.version,
+            changelog=body.changelog,
+            changelog_provided=has_changelog,
         )
     if body.published is not None:
         row = await service.set_published(package_id, body.published)

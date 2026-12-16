@@ -1,4 +1,4 @@
-import { Button, Input, Select, Switch, toast } from "@bisheng/ui";
+import { Button, Input, Select, Switch, Textarea, toast } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
 import { type DragEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -78,6 +78,7 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
     const [editPlatform, setEditPlatform] = useState<ClientPackagePlatform>("windows");
     const [editArch, setEditArch] = useState<ClientPackageArch>("x64");
     const [editVersion, setEditVersion] = useState("");
+    const [editChangelog, setEditChangelog] = useState("");
     const [savingEdit, setSavingEdit] = useState(false);
     const fileInput = useRef<HTMLInputElement>(null);
     const uploadRevision = useClientPackageUploads((state) => state.revision);
@@ -152,6 +153,7 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
         setEditPlatform(row.platform);
         setEditArch(row.arch);
         setEditVersion(row.version);
+        setEditChangelog(row.changelog ?? "");
     };
 
     const handleEdit = async () => {
@@ -162,6 +164,7 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
                 platform: editPlatform,
                 arch: editArch,
                 version: editVersion.trim(),
+                changelog: editChangelog,
             });
             setEditingRow(null);
             toast.show({ type: "success", message: t("dsh.clientDownloadForm.edited") });
@@ -408,7 +411,7 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
                     if (!open && !savingEdit) setEditingRow(null);
                 }}
             >
-                <DialogContent className="sm:max-w-[480px]">
+                <DialogContent className="sm:max-w-[560px]">
                     <DialogHeader>
                         <DialogTitle>{t("dsh.clientDownloadForm.editTitle")}</DialogTitle>
                         <DialogDescription>{editingRow?.file_name}</DialogDescription>
@@ -455,6 +458,19 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
                                 value={editVersion}
                                 placeholder="3.1.0"
                                 onChange={(event) => setEditVersion(event.target.value)}
+                            />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                            <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.changelog")}</span>
+                            <Textarea
+                                aria-label={t("dsh.clientDownloadForm.changelog")}
+                                className="w-full"
+                                rows={6}
+                                maxLength={20000}
+                                showCount
+                                value={editChangelog}
+                                placeholder={t("dsh.clientDownloadForm.changelogPlaceholder")}
+                                onChange={(event) => setEditChangelog(event.target.value)}
                             />
                         </label>
                     </div>

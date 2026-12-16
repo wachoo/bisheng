@@ -693,8 +693,9 @@
   "26174": "The check record receiving service is temporarily unavailable. Try again later.",
   "26175": "The check record exceeds the size or item limit and cannot be accepted.",
   "26177": "The installer is not valid. Check the platform, version, file type and size.",
-  "26178": "This version already exists for the platform. Change the version or delete the old record first.",
+  "26178": "A published installer already exists for this platform version. Take the old record offline or delete it first.",
   "26179": "The installer does not exist or has not been published.",
+  "26180": "This installer file already exists. Do not upload it again.",
 
   "28010": "The task mode code executor configuration is invalid. Contact your administrator to check the local, container, or e2b configuration, then try again.",
   "appStartNoApprovedVersion": "This app has no approved version. Submit a release with bisheng deploy and complete approval first.",

@@ -162,15 +162,6 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
         <div className="h-full min-h-0 overflow-y-auto px-6 py-5">
             <div className="mx-auto grid max-w-[1480px] grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_520px]">
                 <div className="flex min-w-0 flex-col gap-6">
-                    {previewDownloadUrl && (
-                        <div className="flex justify-end">
-                            <Button asChild variant="outlined">
-                                <a href={previewDownloadUrl} target="_blank" rel="noopener noreferrer">
-                                    {t("dsh.clientDownloadPreview.open")}
-                                </a>
-                            </Button>
-                        </div>
-                    )}
             {canEdit && (
                 <section className="flex flex-col gap-3">
                     <div className="flex flex-wrap items-end gap-3">

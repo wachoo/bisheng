@@ -33,9 +33,9 @@ async def selected_skills(skill_ids, user_id):
             and row.enabled
         }
         actions = await batch_check_business_actions(
-            None, actor=actor, resource_type="linsight_skill", resource_ids=candidates, actions=("use",)
+            None, actor=actor, resource_type="linsight_skill", resource_ids=candidates, actions=("visible",)
         )
-        return [candidates[i] for i in skill_ids if i in candidates and "use" in actions.get(str(i), ())]
+        return [candidates[i] for i in skill_ids if i in candidates and "visible" in actions.get(str(i), ())]
     allowed = {row.id: row for row, _ in await UserSkillsService(user_id).records()}
     return [allowed[i] for i in skill_ids if i in allowed]
 

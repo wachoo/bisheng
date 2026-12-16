@@ -92,6 +92,11 @@ async def deps(repair_env, monkeypatch):
     return env
 
 
+class _ResourceNormalizer:
+    async def anormalize_permission_resource(self, resource_type: str, resource_id: str) -> str:
+        return resource_type
+
+
 async def _change(env, kind, key, change, *, version=1):
     return await accounts.mutate_service_account_resource_grants(
         8,
@@ -105,6 +110,7 @@ async def _change(env, kind, key, change, *, version=1):
         resource_id=key,
         admin=env.admin,
         api=env.api,
+        resources=_ResourceNormalizer(),
     )
 
 

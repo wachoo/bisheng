@@ -28,6 +28,7 @@ const installer: ClientPackageAdmin = {
     file_name: 'G-WORK-Desktop-3.1.0.exe',
     size: 120 * 1024 * 1024,
     sha256: 'a'.repeat(64),
+    changelog: null,
     published: false,
     created_at: '2026-12-10T02:00:00',
     published_at: null,
@@ -127,6 +128,9 @@ describe('ClientDownloadAdmin', () => {
         fireEvent.change(screen.getByRole('textbox', { name: 'dsh.clientDownloadForm.version' }), {
             target: { value: '3.2.0' },
         })
+        fireEvent.change(screen.getByRole('textbox', { name: 'dsh.clientDownloadForm.changelog' }), {
+            target: { value: 'New features\n\nBug fixes\n- Faster startup' },
+        })
         fireEvent.click(screen.getByRole('button', { name: 'dsh.clientDownloadForm.save' }))
 
         await waitFor(() =>
@@ -134,6 +138,7 @@ describe('ClientDownloadAdmin', () => {
                 platform: 'windows',
                 arch: 'x64',
                 version: '3.2.0',
+                changelog: 'New features\n\nBug fixes\n- Faster startup',
             }),
         )
     })

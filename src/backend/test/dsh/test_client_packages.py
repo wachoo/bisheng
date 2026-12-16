@@ -272,6 +272,33 @@ async def test_download_requires_publication(packages):
     assert stream.read() == b"x" * 1024
 
 
+async def test_update_metadata_edits_fields_and_validates_platform_extension(packages):
+    mac = await packages.upload(
+        **upload_kwargs(content=b"mac", platform="macos", version="1.0.0", file_name="G-WORK-1.0.0.dmg")
+    )
+
+    updated = await packages.update_metadata(mac.id, platform="macos", arch="arm64", version="1.0.1")
+
+    assert (updated.platform, updated.arch, updated.version) == ("macos", "arm64", "1.0.1")
+    assert updated.sha256 == mac.sha256
+    assert updated.object_key == mac.object_key
+    with pytest.raises(DshClientPackageInvalidError):
+        await packages.update_metadata(mac.id, platform="windows")
+
+
+async def test_update_metadata_blocks_new_published_conflict(packages):
+    first = await packages.upload(**upload_kwargs(content=b"a" * 1024, version="3.1.0"))
+    second = await packages.upload(**upload_kwargs(content=b"b" * 1024, version="3.2.0", file_name="newer.exe"))
+    await packages.set_published(first.id, True)
+    await packages.set_published(second.id, True)
+
+    with pytest.raises(DshClientPackageConflictError):
+        await packages.update_metadata(first.id, version="3.2.0")
+
+    updated = await packages.update_metadata(first.id, version="3.3.0")
+    assert updated.version == "3.3.0"
+
+
 def test_validate_upload_normalizes_values():
     platform, arch, version, name = validate_upload(" Windows ", "", " 3.1.0 ", " G-WORK-Desktop-3.1.0.EXE ", 1)
     assert (platform, arch, version, name) == ("windows", "x64", "3.1.0", "G-WORK-Desktop-3.1.0.EXE")

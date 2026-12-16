@@ -169,7 +169,7 @@ scope_overrides(
     "save_document_parse_config",
     "test_document_parse_config",
 )
-scope_overrides(brand_router, S.PUBLIC, "get_brand_runtime_config")
+scope_overrides(brand_router, S.PUBLIC, "get_brand_runtime_config", "get_brand_favicon")
 scope_overrides(share_link_router, S.CREDENTIAL, "get_share_link_info")
 # Document-server callbacks authenticate their signed body and bound edit ticket;
 # requiring a browser session here rejects legitimate server-to-server saves.

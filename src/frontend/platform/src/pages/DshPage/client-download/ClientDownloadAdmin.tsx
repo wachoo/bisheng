@@ -4,6 +4,7 @@ import { type DragEvent, useCallback, useContext, useEffect, useRef, useState } 
 import { useTranslation } from "react-i18next";
 import { useSelectLabels } from "@/components/bs-comp/formFields/useSelectLabels";
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/bs-ui/dialog";
 import { userContext } from "@/contexts/userContext";
 import {
     type ClientPackageAdmin,
@@ -12,6 +13,7 @@ import {
     deleteClientPackage,
     getAdminClientPackages,
     setClientPackagePublished,
+    updateClientPackage,
 } from "@/controllers/API/clientPackages";
 import { showApiError } from "@/controllers/request";
 import { useClientPackageUploads } from "@/store/clientPackageUploads";
@@ -72,6 +74,11 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
     const [file, setFile] = useState<File | null>(null);
     const [dragActive, setDragActive] = useState(false);
     const [publishingId, setPublishingId] = useState<string | null>(null);
+    const [editingRow, setEditingRow] = useState<ClientPackageAdmin | null>(null);
+    const [editPlatform, setEditPlatform] = useState<ClientPackagePlatform>("windows");
+    const [editArch, setEditArch] = useState<ClientPackageArch>("x64");
+    const [editVersion, setEditVersion] = useState("");
+    const [savingEdit, setSavingEdit] = useState(false);
     const fileInput = useRef<HTMLInputElement>(null);
     const uploadRevision = useClientPackageUploads((state) => state.revision);
     const previewDownloadUrl = downloadUrl?.trim() || null;
@@ -140,6 +147,32 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
         }
     };
 
+    const openEdit = (row: ClientPackageAdmin) => {
+        setEditingRow(row);
+        setEditPlatform(row.platform);
+        setEditArch(row.arch);
+        setEditVersion(row.version);
+    };
+
+    const handleEdit = async () => {
+        if (!editingRow || !editVersion.trim() || savingEdit) return;
+        setSavingEdit(true);
+        try {
+            await updateClientPackage(editingRow.id, {
+                platform: editPlatform,
+                arch: editArch,
+                version: editVersion.trim(),
+            });
+            setEditingRow(null);
+            toast.show({ type: "success", message: t("dsh.clientDownloadForm.edited") });
+            await load();
+        } catch (cause) {
+            showApiError(cause);
+        } finally {
+            setSavingEdit(false);
+        }
+    };
+
     const handleDelete = (row: ClientPackageAdmin) => {
         bsConfirm({
             title: t("dsh.clientDownloadForm.delete"),
@@ -162,15 +195,6 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
         <div className="h-full min-h-0 overflow-y-auto px-6 py-5">
             <div className="mx-auto grid max-w-[1480px] grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_520px]">
                 <div className="flex min-w-0 flex-col gap-6">
-                    {previewDownloadUrl && (
-                        <div className="flex justify-end">
-                            <Button asChild variant="outlined">
-                                <a href={previewDownloadUrl} target="_blank" rel="noopener noreferrer">
-                                    {t("dsh.clientDownloadPreview.open")}
-                                </a>
-                            </Button>
-                        </div>
-                    )}
             {canEdit && (
                 <section className="flex flex-col gap-3">
                     <div className="flex flex-wrap items-end gap-3">
@@ -341,10 +365,32 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
                                     </td>
                                     {canEdit && (
                                         <td className="py-2">
-                                            <Button variant="text" onClick={() => handleDelete(row)}>
-                                                <Outlined.Delete className="mr-1 size-4" />
-                                                {t("dsh.clientDownloadForm.delete")}
-                                            </Button>
+                                            <div className="flex items-center gap-1">
+                                                <Button
+                                                    type="button"
+                                                    variant="text"
+                                                    size="small"
+                                                    color="default"
+                                                    iconOnly
+                                                    aria-label={t("dsh.clientDownloadForm.edit")}
+                                                    title={t("dsh.clientDownloadForm.edit")}
+                                                    onClick={() => openEdit(row)}
+                                                >
+                                                    <Outlined.Edit className="size-4" aria-hidden="true" />
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    variant="text"
+                                                    size="small"
+                                                    color="default"
+                                                    iconOnly
+                                                    aria-label={t("dsh.clientDownloadForm.delete")}
+                                                    title={t("dsh.clientDownloadForm.delete")}
+                                                    onClick={() => handleDelete(row)}
+                                                >
+                                                    <Outlined.Delete className="size-4" aria-hidden="true" />
+                                                </Button>
+                                            </div>
                                         </td>
                                     )}
                                 </tr>
@@ -356,6 +402,83 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
                 </div>
                 <ClientDownloadPreviewPanel downloadUrl={previewDownloadUrl} />
             </div>
+            <Dialog
+                open={editingRow !== null}
+                onOpenChange={(open) => {
+                    if (!open && !savingEdit) setEditingRow(null);
+                }}
+            >
+                <DialogContent className="sm:max-w-[480px]">
+                    <DialogHeader>
+                        <DialogTitle>{t("dsh.clientDownloadForm.editTitle")}</DialogTitle>
+                        <DialogDescription>{editingRow?.file_name}</DialogDescription>
+                    </DialogHeader>
+                    <div className="flex flex-col gap-4">
+                        <label className="flex flex-col gap-1">
+                            <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.platform")}</span>
+                            <Select
+                                {...selectLabels}
+                                aria-label={t("dsh.clientDownloadForm.platform")}
+                                className="w-full"
+                                value={editPlatform}
+                                options={PLATFORM_OPTIONS}
+                                onChange={(value) => {
+                                    if (value === "windows" || value === "macos") {
+                                        setEditPlatform(value);
+                                        if (!ARCH_OPTIONS[value].some((option) => option.value === editArch)) {
+                                            setEditArch("x64");
+                                        }
+                                    }
+                                }}
+                            />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                            <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.arch")}</span>
+                            <Select
+                                {...selectLabels}
+                                aria-label={t("dsh.clientDownloadForm.arch")}
+                                className="w-full"
+                                value={editArch}
+                                options={ARCH_OPTIONS[editPlatform].map((option) => ({
+                                    value: option.value,
+                                    label: t(option.label),
+                                }))}
+                                onChange={(value) => {
+                                    if (value === "x64" || value === "arm64") setEditArch(value);
+                                }}
+                            />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                            <span className="text-caption text-text-3">{t("dsh.clientDownloadForm.version")}</span>
+                            <Input
+                                aria-label={t("dsh.clientDownloadForm.version")}
+                                value={editVersion}
+                                placeholder="3.1.0"
+                                onChange={(event) => setEditVersion(event.target.value)}
+                            />
+                        </label>
+                    </div>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outlined"
+                            color="default"
+                            disabled={savingEdit}
+                            onClick={() => setEditingRow(null)}
+                        >
+                            {t("dsh.clientDownloadForm.cancel")}
+                        </Button>
+                        <Button
+                            type="button"
+                            loading={savingEdit}
+                            disabled={!editVersion.trim()}
+                            onClick={() => void handleEdit()}
+                        >
+                            {t("dsh.clientDownloadForm.save")}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

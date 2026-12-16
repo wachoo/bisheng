@@ -377,6 +377,8 @@ class CreateUserReq(BaseModel):
 
 
 class OpenAIChatCompletionReq(BaseModel):
+    include_steps: bool = Field(default=False, description="Return a summary of server-side tool calls")
+    include_files: bool = Field(default=False, description="Return this turn's generated file links")
     messages: list[dict] = Field(
         ..., description="Chat message list, only supporteduser、assistant。systemUse data from within the database"
     )

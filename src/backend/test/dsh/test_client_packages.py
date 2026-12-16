@@ -1,5 +1,6 @@
 """F029: installer validation, publication and download gate."""
 
+import hashlib
 import io
 from contextlib import asynccontextmanager
 
@@ -10,6 +11,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from bisheng.common.errcode.dsh import (
     DshClientPackageConflictError,
+    DshClientPackageDuplicateError,
     DshClientPackageInvalidError,
     DshClientPackageNotFoundError,
 )
@@ -27,8 +29,9 @@ class FakeStorage:
         self.objects = {}
 
     def put(self, object_key, file, size):
-        assert size == len(file.getvalue())
-        self.objects[object_key] = file.getvalue()
+        data = file.read()
+        assert size == len(data)
+        self.objects[object_key] = data
 
     def open_stream(self, object_key):
         return io.BytesIO(self.objects[object_key])
@@ -57,14 +60,14 @@ async def packages(tmp_path, monkeypatch):
     await engine.dispose()
 
 
-def upload_kwargs(**overrides):
+def upload_kwargs(content: bytes = b"x" * 1024, **overrides):
     values = {
         "platform": "windows",
         "arch": "x64",
         "version": "3.1.0",
         "file_name": "G-WORK-Desktop-3.1.0.exe",
-        "size": 1024,
-        "file": io.BytesIO(b"x" * 1024),
+        "size": len(content),
+        "file": io.BytesIO(content),
     }
     values.update(overrides)
     return values
@@ -88,30 +91,158 @@ async def test_upload_rejects_invalid_input(packages, overrides):
         await packages.upload(**upload_kwargs(**overrides))
 
 
-async def test_upload_starts_unpublished_and_duplicate_conflicts(packages):
+async def test_upload_starts_unpublished_and_duplicate_hash_conflicts(packages):
     row = await packages.upload(**upload_kwargs())
     assert row.published is False
+    assert row.sha256 == hashlib.sha256(b"x" * 1024).hexdigest()
     assert packages.storage.objects[row.object_key] == b"x" * 1024
 
-    with pytest.raises(DshClientPackageConflictError):
+    with pytest.raises(DshClientPackageDuplicateError):
         await packages.upload(**upload_kwargs())
     assert len(packages.storage.objects) == 1
 
 
 async def test_macos_intel_and_apple_silicon_are_distinct_builds(packages):
-    intel = await packages.upload(**upload_kwargs(platform="macos", file_name="G-WORK-Desktop-3.1.0-x64.dmg"))
+    intel = await packages.upload(
+        **upload_kwargs(content=b"intel", platform="macos", file_name="G-WORK-Desktop-3.1.0-x64.dmg")
+    )
     silicon = await packages.upload(
-        **upload_kwargs(platform="macos", arch="arm64", file_name="G-WORK-Desktop-3.1.0-arm64.dmg")
+        **upload_kwargs(content=b"silicon", platform="macos", arch="arm64", file_name="G-WORK-Desktop-3.1.0-arm64.dmg")
     )
     assert (intel.arch, silicon.arch) == ("x64", "arm64")
 
+    rebuilt = await packages.upload(
+        **upload_kwargs(content=b"rebuilt-silicon", platform="macos", arch="arm64", file_name="again.dmg")
+    )
+    assert (rebuilt.arch, rebuilt.version, rebuilt.published) == ("arm64", "3.1.0", False)
+    assert rebuilt.sha256 != silicon.sha256
+
+
+async def test_same_version_different_hash_upload_allowed_but_publish_blocked(packages):
+    old = await packages.upload(**upload_kwargs())
+    await packages.set_published(old.id, True)
+
+    new = await packages.upload(**upload_kwargs(content=b"y" * 1024, file_name="rebuilt.exe"))
+    assert new.published is False
+    assert new.sha256 != old.sha256
+    assert await packages.has_published_conflict(new) is True
     with pytest.raises(DshClientPackageConflictError):
-        await packages.upload(**upload_kwargs(platform="macos", arch="arm64", file_name="again.dmg"))
+        await packages.set_published(new.id, True)
+
+    await packages.set_published(old.id, False)
+    assert await packages.has_published_conflict(new) is False
+    published = await packages.set_published(new.id, True)
+    assert published.published is True
+
+
+async def test_deleting_old_version_resolves_conflict(packages):
+    old = await packages.upload(**upload_kwargs())
+    await packages.set_published(old.id, True)
+    new = await packages.upload(**upload_kwargs(content=b"y" * 1024, file_name="rebuilt.exe"))
+
+    await packages.delete(old.id)
+    assert await packages.has_published_conflict(new) is False
+    assert (await packages.set_published(new.id, True)).published is True
+
+
+async def test_upload_rejects_duplicate_content_hash(packages):
+    await packages.upload(**upload_kwargs())
+    with pytest.raises(DshClientPackageDuplicateError):
+        await packages.upload(**upload_kwargs(version="3.1.1", file_name="renamed.exe"))
+    assert len(packages.storage.objects) == 1
+
+
+async def test_update_check_uses_stored_sha256(packages):
+    older = await packages.upload(**upload_kwargs())
+    newer = await packages.upload(**upload_kwargs(content=b"y" * 1024, version="3.1.1", file_name="newer.exe"))
+
+    assert await packages.check_update(platform="windows", arch="x64", current_sha256=older.sha256) == (None, False)
+
+    await packages.set_published(older.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_sha256=older.sha256)
+    assert (row.id, has_update) == (older.id, False)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_sha256=newer.sha256)
+    assert (row.id, has_update) == (older.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64")
+    assert (row.id, has_update) == (older.id, True)
+
+    await packages.set_published(newer.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_sha256=older.sha256)
+    assert (row.id, has_update) == (newer.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_sha256=newer.sha256)
+    assert (row.id, has_update) == (newer.id, False)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_sha256=newer.sha256.upper())
+    assert (row.id, has_update) == (newer.id, False)
+
+
+async def test_update_check_rejects_invalid_sha256(packages):
+    with pytest.raises(DshClientPackageInvalidError):
+        await packages.check_update(platform="windows", arch="x64", current_sha256="not-a-digest")
+
+
+async def test_update_check_uses_version_and_hash(packages):
+    old = await packages.upload(
+        **upload_kwargs(content=b"3.9.0", version="3.9.0", file_name="G-WORK-Desktop-3.9.0.exe")
+    )
+    new = await packages.upload(
+        **upload_kwargs(content=b"3.10.0", version="3.10.0", file_name="G-WORK-Desktop-3.10.0.exe")
+    )
+    await packages.set_published(old.id, True)
+
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.8.0")
+    assert (row.id, has_update) == (old.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.9.0")
+    assert (row.id, has_update) == (old.id, False)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.10.0")
+    assert (row.id, has_update) == (old.id, False)
+    row, has_update = await packages.check_update(
+        platform="windows", arch="x64", current_version="3.9.0", current_sha256=old.sha256
+    )
+    assert (row.id, has_update) == (old.id, False)
+    row, has_update = await packages.check_update(
+        platform="windows", arch="x64", current_version="3.9.0", current_sha256=new.sha256
+    )
+    assert (row.id, has_update) == (old.id, True)
+
+    await packages.set_published(new.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.9.0")
+    assert (row.id, has_update) == (new.id, True)
+    row, has_update = await packages.check_update(
+        platform="windows", arch="x64", current_version="3.10.0", current_sha256=new.sha256
+    )
+    assert (row.id, has_update) == (new.id, False)
+    row, has_update = await packages.check_update(
+        platform="windows", arch="x64", current_version="3.10.0", current_sha256=old.sha256
+    )
+    assert (row.id, has_update) == (new.id, True)
+    row, has_update = await packages.check_update(
+        platform="windows", arch="x64", current_version="3.11.0", current_sha256=old.sha256
+    )
+    assert (row.id, has_update) == (new.id, False)
+
+
+async def test_update_check_compares_prerelease_versions(packages):
+    release_candidate = await packages.upload(
+        **upload_kwargs(content=b"rc", version="3.10.0-rc.1", file_name="G-WORK-Desktop-3.10.0-rc.1.exe")
+    )
+    await packages.set_published(release_candidate.id, True)
+
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.9.0")
+    assert (row.id, has_update) == (release_candidate.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.10.0")
+    assert (row.id, has_update) == (release_candidate.id, False)
+
+
+async def test_update_check_rejects_invalid_version(packages):
+    with pytest.raises(DshClientPackageInvalidError):
+        await packages.check_update(platform="windows", arch="x64", current_version="bad version")
 
 
 async def test_public_list_only_published_supported_platforms_and_delete(packages):
     windows = await packages.upload(**upload_kwargs())
-    macos = await packages.upload(**upload_kwargs(platform="macos", file_name="G-WORK-Desktop-3.1.0.dmg"))
+    macos = await packages.upload(
+        **upload_kwargs(content=b"m" * 1024, platform="macos", file_name="G-WORK-Desktop-3.1.0.dmg")
+    )
     assert await packages.list_public() == []
 
     await packages.set_published(windows.id, True)
@@ -146,3 +277,25 @@ def test_validate_upload_normalizes_values():
     assert (platform, arch, version, name) == ("windows", "x64", "3.1.0", "G-WORK-Desktop-3.1.0.EXE")
 
     assert validate_upload(" macOS ", " ARM64 ", "3.1.0", "a.dmg", 1)[1] == "arm64"
+
+
+def test_client_package_view_exposes_sha256_to_public_and_admin():
+    from bisheng.dsh.api.endpoints.client_packages import _view
+
+    row = DshClientPackage(
+        id="pkg-1",
+        platform="windows",
+        arch="x64",
+        version="3.1.0",
+        file_name="G-WORK-Desktop-3.1.0.exe",
+        object_key="client-packages/pkg-1/G-WORK-Desktop-3.1.0.exe",
+        size=1024,
+        sha256="a" * 64,
+    )
+
+    public = _view(row, admin=False)
+    assert public["sha256"] == "a" * 64
+    assert "created_at" not in public
+    admin = _view(row, admin=True, has_published_conflict=True)
+    assert admin["sha256"] == "a" * 64
+    assert admin["has_published_conflict"] is True

@@ -336,6 +336,9 @@ class TenantPermissionSubjectDirectory:
             **{("service_account", str(row.id)): row.name for row in service_accounts if row.id is not None},
         }
 
+    async def service_account_dependencies(self, tenant_id, resources, *, candidates):
+        return await self._summary_queries.service_account_dependencies(tenant_id, resources, candidates=candidates)
+
     async def resource_display_names(
         self,
         resources: tuple[tuple[str, str], ...],

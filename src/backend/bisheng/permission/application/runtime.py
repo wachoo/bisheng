@@ -346,8 +346,7 @@ class F048PermissionRuntime:
     ) -> dict[tuple[int, str, str], PermissionResourceSnapshot]:
         return await self._state.permission_snapshots(resources)
 
-    def tenant_use_grant(self, target, catalog):
-        """Build a revocable grant for the current tenant's members."""
+    def use_only_model(self, catalog):
         candidates = [
             row.snapshot
             for row in catalog.models
@@ -358,7 +357,11 @@ class F048PermissionRuntime:
         ]
         if not candidates:
             raise PermissionPublishNotReadyError(msg="A use-only permission model is required")
-        model = min(candidates, key=lambda item: (item.derived_level or 0, item.model_key))
+        return min(candidates, key=lambda item: (item.derived_level or 0, item.model_key))
+
+    def tenant_use_grant(self, target, catalog):
+        """Build a revocable grant for the current tenant's members."""
+        model = self.use_only_model(catalog)
         grant = self._empty_grant(target=target, model=model)
         source = self._sources.canonicalize_source(
             source_id=1,

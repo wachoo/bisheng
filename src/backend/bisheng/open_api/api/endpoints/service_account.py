@@ -1,6 +1,9 @@
+from dataclasses import replace
+
 from fastapi import APIRouter, Depends, Query
 
 from bisheng.common.dependencies.user_deps import UserPayload
+from bisheng.common.errcode.open_api import ServiceAccountOperationForbiddenError
 from bisheng.common.schemas.api import UnifiedResponseModel, resp_200
 from bisheng.open_api.api.dependencies import get_service_account_manager
 from bisheng.open_api.domain.schemas.service_account import (
@@ -9,12 +12,26 @@ from bisheng.open_api.domain.schemas.service_account import (
     ServiceAccountPage,
     ServiceAccountUpdate,
 )
+from bisheng.open_api.domain.services.service_account_scope_service import ServiceAccountScopeService
 from bisheng.open_api.domain.services.service_account_service import ServiceAccountService
-from bisheng.permission.api.actors import permission_actor
-from bisheng.permission.api.dependencies import ResourcePermissionApiPort, get_resource_permission_api
+from bisheng.permission.application.identity import resolve_permission_actor as permission_actor
+from bisheng.permission.application.resource_dependencies import (
+    ResourcePermissionApiPort,
+    get_resource_permission_api,
+)
 from bisheng.permission.domain.schemas import GrantMutationRequest
 
 router = APIRouter(prefix="/service-accounts", tags=["ServiceAccount"])
+
+
+async def _grant_actor(admin, tenant_id):
+    actor = await permission_actor(admin)
+    if actor.current_tenant_id == tenant_id:
+        return actor
+    if not actor.super_admin or ServiceAccountScopeService.admitted_tenant() != tenant_id:
+        raise ServiceAccountOperationForbiddenError()
+    # get_row already pinned the account to the admitted management tenant.
+    return replace(actor, tenant_id=tenant_id)
 
 
 @router.get("", response_model=UnifiedResponseModel[ServiceAccountPage])
@@ -79,7 +96,7 @@ async def delete_service_account(
     api: ResourcePermissionApiPort = Depends(get_resource_permission_api),
 ):
     account = await ServiceAccountService.get_row(service_account_id)
-    actor = await permission_actor(admin)
+    actor = await _grant_actor(admin, account.tenant_id)
     grants = await api.revoke_service_account_grants(
         tenant_id=account.tenant_id,
         service_account_id=service_account_id,
@@ -135,26 +152,21 @@ async def mutate_service_account_resource_grants(
 ):
     """Mutate grants while fixing every addressed subject to this account."""
 
-    from bisheng.common.errcode.open_api import ServiceAccountOperationForbiddenError
-
-    await ServiceAccountService.get_row(service_account_id)
-    actor = await permission_actor(admin)
-    existing = await api.list_grants(
-        resource_type=resource_type,
-        resource_id=resource_id,
-        actor=actor,
-        cursor=None,
-        page_size=200,
-    )
+    account = await ServiceAccountService.get_row(service_account_id)
+    actor = await _grant_actor(admin, account.tenant_id)
     subject_id = str(service_account_id)
-    editable_ids = {
-        item["assignee_id"]
-        for item in existing["data"]
-        if item["subject"]["type"] == "service_account"
-        and item["subject"]["id"] == subject_id
-        and item["editable"]
-        and not item["protected"]
-    }
+    # Use the account's reverse index. The resource roster can exceed a single page.
+    editable_ids = set()
+    if any(change.assignee_id is not None for change in body.changes):
+        existing = await api.list_service_account_grants(tenant_id=account.tenant_id, service_account_id=account.id)
+        editable_ids = {
+            item["assignee_id"]
+            for item in existing
+            if item["resource_type"] == resource_type
+            and item["resource_id"] == resource_id
+            and item["editable"]
+            and not item["protected"]
+        }
     for change in body.changes:
         if change.subject is not None:
             if change.subject.type != "service_account" or change.subject.id != subject_id:
@@ -167,5 +179,6 @@ async def mutate_service_account_resource_grants(
             resource_id=resource_id,
             actor=actor,
             request=body,
+            service_account_tenant_id=account.tenant_id,
         )
     )

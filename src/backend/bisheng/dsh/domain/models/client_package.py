@@ -18,9 +18,7 @@ class DshClientPackage(SQLModelSerializable, table=True):
     distributed for the whole deployment, not per tenant."""
 
     __tablename__ = "dsh_client_package"
-    __table_args__ = (
-        UniqueConstraint("platform", "arch", "version", name="uq_dsh_client_package_platform_arch_version"),
-    )
+    __table_args__ = (UniqueConstraint("sha256", name="uq_dsh_client_package_sha256"),)
 
     id: str = Field(default_factory=lambda: uuid4().hex, primary_key=True, max_length=32)
     platform: str = Field(max_length=16, index=True)
@@ -31,6 +29,9 @@ class DshClientPackage(SQLModelSerializable, table=True):
     file_name: str = Field(max_length=255)
     object_key: str = Field(max_length=512)
     size: int
+    # Lowercase SHA-256 of the stored installer bytes; null only for rows uploaded
+    # before hashing was introduced.
+    sha256: str | None = Field(default=None, max_length=64)
     published: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
     created_at: datetime = Field(default_factory=now)
     published_at: datetime | None = Field(default=None)

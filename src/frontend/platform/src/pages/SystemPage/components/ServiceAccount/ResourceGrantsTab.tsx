@@ -38,6 +38,7 @@ import {
 createResourceGrantIdempotencyKey,
 formatServiceAccountGrantTime,
 getRequiredScope,
+isAssistantDependency,
 isServiceAccountGrantEffective,
 isServiceAccountPermissionTier,
 RESOURCE_GRANT_FILTER_ALL,
@@ -128,11 +129,12 @@ export function ResourceGrantsTab({
       for (const group of Object.values(groups)) {
         if (!group?.length) continue
         const resource = group[0]
-        const context = await getResourcePermissionContextApi(
+        const context = isAssistantDependency(resource.resource_type) ? resource : await getResourcePermissionContextApi(
             resource.resource_type as never,
             resource.resource_id,
           )
-        if (!context) {
+        if (context?.resource_version == null || context.catalog_release_id == null) {
+          toast.show({ type: "error", message: t("openApiManagement.grants.refreshGrant") })
           completed = false
           break
         }
@@ -287,6 +289,7 @@ export function ResourceGrantsTab({
           </TableHeader>
           <TableBody>
             {filteredGrants.map((grant) => {
+              const dependency = isAssistantDependency(grant.resource_type)
               const effective = isServiceAccountGrantEffective(grant, keys)
               const requiredScope = getRequiredScope(grant)
               const canChangeTier =
@@ -309,7 +312,7 @@ export function ResourceGrantsTab({
                               <Outlined.Copy  className="size-4" />
                             </Button></SharedTooltip>
                       </div>
-                      {!effective && requiredScope && hasOwnKeys ? (
+                      {!dependency && !effective && requiredScope && hasOwnKeys ? (
                         <p className="mt-1 flex items-center gap-1 text-xs text-orange-500">
                           <Outlined.Info className="size-3.5 shrink-0" />
                           {t("openApiManagement.grants.missingScope", {
@@ -327,7 +330,7 @@ export function ResourceGrantsTab({
                     )}
                   </TableCell>
                   <TableCell>
-                    {isServiceAccountPermissionTier(grant.model_key) ? (
+                    {!dependency && isServiceAccountPermissionTier(grant.model_key) ? (
                       <Select
                         {...selectLabels}
                         className="w-28"
@@ -365,23 +368,34 @@ export function ResourceGrantsTab({
                     </span>
                   </TableCell>
                   <TableCell>
-                    <span
-                      className={
-                        effective
-                          ? "inline-flex items-center gap-2 text-success-foreground"
-                          : "inline-flex items-center gap-2 text-orange-500"
-                      }
-                    >
+                    {dependency ? (
+                      <>
+                        {t("openApiManagement.grants.granted")}
+                        <p className="text-xs text-muted-foreground">
+                          {t(effective
+                            ? "openApiManagement.grants.hasInvokeKey"
+                            : "openApiManagement.grants.noInvokeKey")}
+                        </p>
+                      </>
+                    ) : (
                       <span
-                        aria-hidden="true"
-                        className={`size-2 rounded-full ${effective ? "bg-success-foreground" : "bg-orange-500"}`}
-                      />
-                      {t(
-                        effective
-                          ? "openApiManagement.grants.effectiveActive"
-                          : "openApiManagement.grants.ineffective",
-                      )}
-                    </span>
+                        className={
+                          effective
+                            ? "inline-flex items-center gap-2 text-success-foreground"
+                            : "inline-flex items-center gap-2 text-orange-500"
+                        }
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`size-2 rounded-full ${effective ? "bg-success-foreground" : "bg-orange-500"}`}
+                        />
+                        {t(
+                          effective
+                            ? "openApiManagement.grants.effectiveActive"
+                            : "openApiManagement.grants.ineffective",
+                        )}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell>
                     {formatServiceAccountGrantTime(grant.granted_at)}

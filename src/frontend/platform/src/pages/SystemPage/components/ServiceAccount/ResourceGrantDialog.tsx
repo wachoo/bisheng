@@ -1,6 +1,6 @@
 import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
 import { useServiceAccountRequestScope } from "./useServiceAccountManagementScope";
-import { Button, SearchInput, Select, notification } from '@bisheng/ui';
+import { Alert, Button, SearchInput, Select, notification, toast } from '@bisheng/ui';
 
 import { Checkbox } from "@bisheng/ui";
 
@@ -34,6 +34,7 @@ import { useEffect,useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 createResourceGrantIdempotencyKey,
+isAssistantDependency,
 SERVICE_ACCOUNT_PERMISSION_TIERS,
 SERVICE_ACCOUNT_RESOURCE_TYPES,
 } from "./resourceGrantUtils";
@@ -70,6 +71,7 @@ export function ResourceGrantDialog({
   const [resourceType, setResourceType] = useState<string>(
     SERVICE_ACCOUNT_RESOURCE_TYPES[0],
   )
+  const dependency = isAssistantDependency(resourceType)
   const [keyword, setKeyword] = useState("")
   const [resources, setResources] = useState<ServiceAccountGrantableResource[]>(
     [],
@@ -146,7 +148,7 @@ export function ResourceGrantDialog({
     )
 
   const handleSelect = async (resource: ServiceAccountGrantableResource) => {
-    if (isGranted(resource)) return
+    if (resource.resource_type !== resourceType || isGranted(resource)) return
     const alreadySelected = selectedResources.some(
       (item) => item.resource_id === resource.resource_id,
     )
@@ -162,7 +164,7 @@ export function ResourceGrantDialog({
       return
     }
     setSelectedResources((current) => [...current, resource])
-    if (!selectedResources.length) {
+    if (!selectedResources.length && !dependency) {
       setModelKey("")
       setModels([])
       setLoadingModels(true)
@@ -181,17 +183,20 @@ export function ResourceGrantDialog({
   }
 
   const handleGrant = async () => {
-    if (!selectedResources.length || !modelKey) return
+    if (!selectedResources.length || (!dependency && !modelKey)) return
     setLoading(true)
     let completedCount = 0
     try {
       let completed = true
       for (const selected of selectedResources) {
-        const context = await getResourcePermissionContextApi(
+        // Read dependency versions from the scoped candidate list.
+        const context = dependency ? selected : await getResourcePermissionContextApi(
             selected.resource_type as never,
             selected.resource_id,
           )
-        if (!context) {
+        const targetModel = dependency ? selected.all_members_model_key : modelKey
+        if (!targetModel || context?.catalog_release_id == null || context.resource_version == null) {
+          toast.show({ type: "error", message: t("openApiManagement.grants.refreshGrant") })
           completed = false
           break
         }
@@ -209,13 +214,13 @@ export function ResourceGrantDialog({
                       op: "MOVE",
                       assignee_id: editingGrant.assignee_id,
                       expected_assignee_version: editingGrant.assignee_version,
-                      target_model_key: modelKey,
+                      target_model_key: targetModel,
                     },
                   ]
                 : [
                     {
                       op: "ADD",
-                      model_key: modelKey,
+                      model_key: targetModel,
                       subject: {
                         type: "service_account",
                         id: String(serviceAccountId),
@@ -292,6 +297,7 @@ export function ResourceGrantDialog({
                 onChange={(value) => {
                   if (value == null) return
                   setResourceType(String(value))
+                  setKeyword("")
                   setSelectedResources([])
                   setModels([])
                   setModelKey("")
@@ -336,6 +342,11 @@ export function ResourceGrantDialog({
                     <span className="block text-xs text-muted-foreground">
                       {resource.resource_id}
                     </span>
+                    {resource.tool_names?.length ? (
+                      <span className="block break-words text-xs text-muted-foreground">
+                        {resource.tool_names.join(", ")}
+                      </span>
+                    ) : null}
                   </span>
                   {granted ? (
                     <span className="text-xs text-muted-foreground">
@@ -365,23 +376,29 @@ export function ResourceGrantDialog({
             </p>
           </div>
         )}
-        <label className="space-y-1 text-sm">
-          <span>{t("openApiManagement.grants.model")}</span>
-          <Select
-            {...selectLabels}
-            options={models
-              .filter((model) => model.key != null && model.key !== "")
-              .map((model) => ({
-                value: model.key,
-                label: t(`openApiManagement.permissionTiers.${model.key}`),
-              }))}
-            value={modelKey || null}
-            disabled={!selectedResources.length || loadingModels}
-            onChange={(value) => setModelKey(value == null ? "" : String(value))}
-            placeholder={t("openApiManagement.grants.modelPlaceholder")}
-            aria-label={t("openApiManagement.grants.model")}
-          />
-        </label>
+        {dependency ? (
+          <Alert description={t(resourceType === "tool"
+            ? "openApiManagement.grants.toolHint"
+            : "openApiManagement.grants.skillHint")} />
+        ) : (
+          <label className="space-y-1 text-sm">
+            <span>{t("openApiManagement.grants.model")}</span>
+            <Select
+              {...selectLabels}
+              options={models
+                .filter((model) => model.key != null && model.key !== "")
+                .map((model) => ({
+                  value: model.key,
+                  label: t(`openApiManagement.permissionTiers.${model.key}`),
+                }))}
+              value={modelKey || null}
+              disabled={!selectedResources.length || loadingModels}
+              onChange={(value) => setModelKey(value == null ? "" : String(value))}
+              placeholder={t("openApiManagement.grants.modelPlaceholder")}
+              aria-label={t("openApiManagement.grants.model")}
+            />
+          </label>
+        )}
         <DialogFooter>
           <Button variant="outlined" disabled={loading} onClick={() => onOpenChange(false)} color="default">
             {t("cancel")}
@@ -389,7 +406,7 @@ export function ResourceGrantDialog({
           <Button disabled={
               loading ||
               !selectedResources.length ||
-              !modelKey ||
+              (!dependency && !modelKey) ||
               modelKey === editingGrant?.model_key
             } onClick={handleGrant} loading={loading}>
 

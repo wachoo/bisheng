@@ -100,11 +100,16 @@ describe("published API documentation", () => {
       expect(container.textContent).not.toContain("{{workflowId}}")
       expect(container.textContent).toContain(component === ApiAccess ? "assistant:invoke" : "workflow:invoke")
 
+      for (const field of ["include_steps", "include_files"]) {
+        expect(container.textContent?.includes(field)).toBe(component === ApiAccess)
+      }
       const operations = component === ApiAccess
         ? ["cURL", "Python API"]
         : [guide.example_curl_tab, guide.example_continue_tab, guide.example_stop_tab, "Python API"]
       for (const identity of ["service", "delegate", "external"]) {
         fireEvent.mouseDown(screen.getByRole("tab", { name: guide[`${identity}_title`] }), { button: 0, ctrlKey: false })
+        expect(container.textContent?.includes(guide.assistant_grants))
+          .toBe(component === ApiAccess && identity !== "delegate")
         for (const operation of operations) {
           fireEvent.mouseDown(screen.getByRole("tab", { name: operation }), { button: 0, ctrlKey: false })
           const copyButton = screen.getByRole("button", { name: guide.copy_example })

@@ -50,6 +50,23 @@ function renderAdmin(downloadUrl: string | null = null) {
     )
 }
 
+function renderAdmin(downloadUrl: string | null = null) {
+    return render(
+        <userContext.Provider
+            value={{
+                user: { user_id: 1, user_name: 'admin', role: 'admin', tenant_id: 1 },
+                setUser: vi.fn(),
+                savedComponents: [],
+                addSavedComponent: vi.fn(),
+                checkComponentsName: vi.fn(),
+                delComponent: vi.fn(),
+            }}
+        >
+            <ClientDownloadAdmin downloadUrl={downloadUrl} />
+        </userContext.Provider>,
+    )
+}
+
 describe('ClientDownloadAdmin', () => {
     beforeEach(() => {
         vi.clearAllMocks()
@@ -149,5 +166,38 @@ describe('ClientDownloadAdmin', () => {
         expect(task()).toMatchObject({ progress: 100, status: 'processing' })
         act(() => resolveUpload(installer))
         await waitFor(() => expect(task()).toMatchObject({ progress: 100, status: 'success' }))
+    })
+
+    it('shows a preview window with refresh and a download address link', async () => {
+        vi.mocked(getAdminClientPackages).mockResolvedValue([])
+        const downloadUrl = 'https://downloads.test/enterprise/'
+
+        renderAdmin(downloadUrl)
+
+        expect(
+            await screen.findByRole('heading', { name: 'dsh.clientDownloadPreview.title' }),
+        ).toBeInTheDocument()
+        const frame = screen.getByTitle('dsh.clientDownloadPreview.title')
+        expect(frame.tagName).toBe('IFRAME')
+        expect(frame).toHaveAttribute('src', downloadUrl)
+        const links = screen.getAllByRole('link')
+        expect(links).toHaveLength(1)
+        expect(links[0]).toHaveAccessibleName('dsh.downloadAddress')
+        expect(links[0]).toHaveAttribute('href', downloadUrl)
+        expect(links[0]).toHaveAttribute('target', '_blank')
+
+        fireEvent.click(screen.getByRole('button', { name: 'dsh.clientDownloadPreview.title' }))
+        const refreshedFrame = screen.getByTitle('dsh.clientDownloadPreview.title')
+        expect(refreshedFrame).not.toBe(frame)
+        expect(refreshedFrame).toHaveAttribute('src', downloadUrl)
+    })
+
+    it('shows the preview empty state when no download address is configured', async () => {
+        vi.mocked(getAdminClientPackages).mockResolvedValue([])
+
+        renderAdmin(null)
+
+        expect(await screen.findByText('dsh.clientDownloadPreview.empty')).toBeInTheDocument()
+        expect(screen.queryByRole('link')).toBeNull()
     })
 })

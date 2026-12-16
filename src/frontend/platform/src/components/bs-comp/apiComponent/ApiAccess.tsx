@@ -71,6 +71,8 @@ export function ApiAccess() {
                                     </JsonItem>
                                     <JsonItem name="temperature" type="number" desc={t('api.temperature')} ></JsonItem>
                                     <JsonItem name="stream" type="boolean" desc={t('api.stream')} ></JsonItem>
+                                    <JsonItem name="include_steps" type="boolean" desc={t('api.openApiGuide.include_steps')} />
+                                    <JsonItem name="include_files" type="boolean" desc={t('api.openApiGuide.include_files')} />
                                 </TableCell>
                                 <TableCell className='align-top'>
                                     <SyntaxHighlighter
@@ -123,6 +125,9 @@ export function ApiAccess() {
                                         </JsonItem>
                                         <JsonItem name="finish_reason" type="string" desc='' line></JsonItem>
                                     </JsonItem>
+                                    <JsonItem name="steps" type="array" desc={t('api.openApiGuide.steps')} />
+                                    <JsonItem name="files" type="array" desc={t('api.openApiGuide.files')} />
+                                    <p className="mb-4 pl-6 text-muted-foreground">{t('api.openApiGuide.extra_results')}</p>
                                     <JsonItem name="usage" type="object " desc='' required>
                                         <JsonItem name="prompt_tokens" type="integer" desc='' required line></JsonItem>
                                         <JsonItem name="completion_tokens" type="integer" desc='' required line></JsonItem>

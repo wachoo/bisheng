@@ -81,6 +81,49 @@ def normalize_sha256(value: str | None) -> str | None:
     return digest
 
 
+def compare_versions(left: str, right: str) -> int:
+    """Compare dotted versions, keeping a release above its prerelease."""
+
+    def parse(value: str) -> tuple[tuple[int, ...], str]:
+        text = value.strip()
+        if text[:1] in ("v", "V"):
+            text = text[1:]
+        core, _, prerelease = text.split("+", 1)[0].partition("-")
+        numbers = []
+        for part in core.split("."):
+            match = re.match(r"^(\d+)", part)
+            numbers.append(int(match.group(1)) if match else 0)
+        while len(numbers) < 3:
+            numbers.append(0)
+        return tuple(numbers), prerelease
+
+    left_nums, left_pre = parse(left)
+    right_nums, right_pre = parse(right)
+    if left_nums != right_nums:
+        return 1 if left_nums > right_nums else -1
+    if left_pre == right_pre:
+        return 0
+    if not left_pre:
+        return 1
+    if not right_pre:
+        return -1
+    left_ids = left_pre.split(".")
+    right_ids = right_pre.split(".")
+    for left_id, right_id in zip(left_ids, right_ids, strict=False):
+        if left_id == right_id:
+            continue
+        left_numeric = left_id.isdigit()
+        right_numeric = right_id.isdigit()
+        if left_numeric and right_numeric:
+            return 1 if int(left_id) > int(right_id) else -1
+        if left_numeric != right_numeric:
+            return -1 if left_numeric else 1
+        return 1 if left_id > right_id else -1
+    if len(left_ids) == len(right_ids):
+        return 0
+    return 1 if len(left_ids) > len(right_ids) else -1
+
+
 def normalize_file_name(value: str) -> str:
     name = (value or "").strip()
     if (
@@ -147,15 +190,28 @@ class DshClientPackageService:
         return await self.repository.list(published_only=False)
 
     async def check_update(
-        self, *, platform: str, arch: str, current_sha256: str | None = None
+        self,
+        *,
+        platform: str,
+        arch: str,
+        current_sha256: str | None = None,
+        current_version: str | None = None,
     ) -> tuple[DshClientPackage | None, bool]:
         platform = normalize_platform(platform)
         arch = normalize_arch(platform, arch)
         current = normalize_sha256(current_sha256)
+        installed_version = normalize_version(current_version) if current_version and current_version.strip() else None
         row = await self.repository.latest_published(platform=platform, arch=arch)
         if row is None:
             return None, False
-        # The stored digest is the update identity; the version label is metadata only.
+        if installed_version is not None:
+            comparison = compare_versions(row.version, installed_version)
+            if comparison < 0:
+                return row, False
+            if comparison == 0:
+                return row, current is not None and (row.sha256 is None or row.sha256 != current)
+            return row, True
+        # Backward-compatible hash-only behavior when the client sends no version.
         return row, current is None or row.sha256 != current
 
     async def upload(

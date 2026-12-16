@@ -74,10 +74,16 @@ async def public_client_package_latest(
     platform: str = Query(...),
     arch: str = Query(DEFAULT_ARCH),
     current_sha256: str | None = Query(default=None),
+    current_version: str | None = Query(default=None),
     service: DshClientPackageService = Depends(client_package_service),
 ):
     response.headers["Cache-Control"] = "no-store"
-    row, has_update = await service.check_update(platform=platform, arch=arch, current_sha256=current_sha256)
+    row, has_update = await service.check_update(
+        platform=platform,
+        arch=arch,
+        current_sha256=current_sha256,
+        current_version=current_version,
+    )
     return resp_200(
         {
             "has_update": has_update,

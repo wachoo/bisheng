@@ -114,6 +114,8 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
                 stream=req_data.stream,
                 temperature=req_data.temperature,
                 operator=operator,
+                include_steps=req_data.include_steps,
+                include_files=req_data.include_files,
             )
         except BaseException:
             # The streaming generator never runs when ``complete`` fails, so the

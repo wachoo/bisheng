@@ -1,9 +1,10 @@
 """Admin management and public download of G-WORK Desktop installers."""
 
 import re
+from collections import Counter
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -23,7 +24,7 @@ class ClientPackagePublish(BaseModel):
     published: bool
 
 
-def _view(row: DshClientPackage, *, admin: bool) -> dict:
+def _view(row: DshClientPackage, *, admin: bool, has_published_conflict: bool = False) -> dict:
     data = {
         "id": row.id,
         "platform": row.platform,
@@ -31,12 +32,14 @@ def _view(row: DshClientPackage, *, admin: bool) -> dict:
         "version": row.version,
         "file_name": row.file_name,
         "size": row.size,
+        "sha256": row.sha256,
         "published_at": row.published_at.isoformat() if row.published_at else None,
         "download_url": f"/api/v1/client-packages/{row.id}/download" if row.published else None,
     }
     if admin:
         data["published"] = row.published
         data["created_at"] = row.created_at.isoformat()
+        data["has_published_conflict"] = has_published_conflict
     return data
 
 
@@ -65,6 +68,30 @@ async def public_client_packages(
     return resp_200([_view(row, admin=False) for row in rows])
 
 
+@router.get("/client-packages/latest")
+async def public_client_package_latest(
+    response: Response,
+    platform: str = Query(...),
+    arch: str = Query(DEFAULT_ARCH),
+    current_sha256: str | None = Query(default=None),
+    current_version: str | None = Query(default=None),
+    service: DshClientPackageService = Depends(client_package_service),
+):
+    response.headers["Cache-Control"] = "no-store"
+    row, has_update = await service.check_update(
+        platform=platform,
+        arch=arch,
+        current_sha256=current_sha256,
+        current_version=current_version,
+    )
+    return resp_200(
+        {
+            "has_update": has_update,
+            "package": _view(row, admin=False) if row is not None else None,
+        }
+    )
+
+
 @router.get("/client-packages/{package_id}/download")
 async def public_client_package_download(
     package_id: str,
@@ -79,15 +106,18 @@ async def public_client_package_download(
             stream.close()
             stream.release_conn()
 
+    headers = {
+        "Content-Disposition": _attachment_header(row.file_name),
+        "Content-Length": str(row.size),
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if row.sha256:
+        headers["X-Checksum-Sha256"] = row.sha256
     return StreamingResponse(
         chunks(),
         media_type="application/octet-stream",
-        headers={
-            "Content-Disposition": _attachment_header(row.file_name),
-            "Content-Length": str(row.size),
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
+        headers=headers,
     )
 
 
@@ -99,7 +129,20 @@ async def admin_client_packages(
 ):
     response.headers["Cache-Control"] = "no-store"
     rows = await service.list_admin()
-    return resp_200([_view(row, admin=True) for row in rows])
+    published_versions = Counter((row.platform, row.arch, row.version) for row in rows if row.published)
+    return resp_200(
+        [
+            _view(
+                row,
+                admin=True,
+                has_published_conflict=(
+                    published_versions[(row.platform, row.arch, row.version)] - (1 if row.published else 0)
+                )
+                > 0,
+            )
+            for row in rows
+        ]
+    )
 
 
 @router.post("/dsh/admin/client-packages")
@@ -121,7 +164,7 @@ async def admin_upload_client_package(
             size=size,
             file=file.file,
         )
-        return resp_200(_view(row, admin=True))
+        return resp_200(_view(row, admin=True, has_published_conflict=await service.has_published_conflict(row)))
     finally:
         await file.close()
 
@@ -134,7 +177,7 @@ async def admin_set_client_package_published(
     service: DshClientPackageService = Depends(client_package_service),
 ):
     row = await service.set_published(package_id, body.published)
-    return resp_200(_view(row, admin=True))
+    return resp_200(_view(row, admin=True, has_published_conflict=await service.has_published_conflict(row)))
 
 
 @router.delete("/dsh/admin/client-packages/{package_id}")

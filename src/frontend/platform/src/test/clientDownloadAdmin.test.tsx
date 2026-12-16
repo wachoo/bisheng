@@ -86,15 +86,19 @@ describe('ClientDownloadAdmin', () => {
         expect(
             await screen.findByRole('heading', { name: 'dsh.clientDownloadPreview.title' }),
         ).toBeInTheDocument()
-        expect(screen.getByText('dsh.downloadAddress')).toBeInTheDocument()
         const frame = screen.getByTitle('dsh.clientDownloadPreview.title')
         expect(frame.tagName).toBe('IFRAME')
         expect(frame).toHaveAttribute('src', downloadUrl)
         const links = screen.getAllByRole('link')
         expect(links).toHaveLength(1)
-        expect(links[0]).toHaveAccessibleName('dsh.clientDownloadPreview.open')
+        expect(links[0]).toHaveAccessibleName('dsh.downloadAddress')
         expect(links[0]).toHaveAttribute('href', downloadUrl)
         expect(links[0]).toHaveAttribute('target', '_blank')
+
+        fireEvent.click(screen.getByRole('button', { name: 'dsh.clientDownloadPreview.title' }))
+        const refreshedFrame = screen.getByTitle('dsh.clientDownloadPreview.title')
+        expect(refreshedFrame).not.toBe(frame)
+        expect(refreshedFrame).toHaveAttribute('src', downloadUrl)
     })
 
     it('shows the preview empty state when no download address is configured', async () => {

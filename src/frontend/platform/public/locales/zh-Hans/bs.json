@@ -4463,7 +4463,7 @@
     "clientDownloadPreview": {
       "title": "预览",
       "empty": "尚未配置客户端下载地址",
-      "open": "前往客户端下载地址"
+      "refresh": "刷新预览"
     },
     "enterprisePlugins": "企业插件",
     "businessOn": "已打开",

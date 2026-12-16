@@ -180,6 +180,64 @@ async def test_update_check_rejects_invalid_sha256(packages):
         await packages.check_update(platform="windows", arch="x64", current_sha256="not-a-digest")
 
 
+async def test_update_check_uses_version_and_hash(packages):
+    old = await packages.upload(
+        **upload_kwargs(content=b"3.9.0", version="3.9.0", file_name="G-WORK-Desktop-3.9.0.exe")
+    )
+    new = await packages.upload(
+        **upload_kwargs(content=b"3.10.0", version="3.10.0", file_name="G-WORK-Desktop-3.10.0.exe")
+    )
+    await packages.set_published(old.id, True)
+
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.8.0")
+    assert (row.id, has_update) == (old.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.9.0")
+    assert (row.id, has_update) == (old.id, False)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.10.0")
+    assert (row.id, has_update) == (old.id, False)
+    row, has_update = await packages.check_update(
+        platform="windows", arch="x64", current_version="3.9.0", current_sha256=old.sha256
+    )
+    assert (row.id, has_update) == (old.id, False)
+    row, has_update = await packages.check_update(
+        platform="windows", arch="x64", current_version="3.9.0", current_sha256=new.sha256
+    )
+    assert (row.id, has_update) == (old.id, True)
+
+    await packages.set_published(new.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.9.0")
+    assert (row.id, has_update) == (new.id, True)
+    row, has_update = await packages.check_update(
+        platform="windows", arch="x64", current_version="3.10.0", current_sha256=new.sha256
+    )
+    assert (row.id, has_update) == (new.id, False)
+    row, has_update = await packages.check_update(
+        platform="windows", arch="x64", current_version="3.10.0", current_sha256=old.sha256
+    )
+    assert (row.id, has_update) == (new.id, True)
+    row, has_update = await packages.check_update(
+        platform="windows", arch="x64", current_version="3.11.0", current_sha256=old.sha256
+    )
+    assert (row.id, has_update) == (new.id, False)
+
+
+async def test_update_check_compares_prerelease_versions(packages):
+    release_candidate = await packages.upload(
+        **upload_kwargs(content=b"rc", version="3.10.0-rc.1", file_name="G-WORK-Desktop-3.10.0-rc.1.exe")
+    )
+    await packages.set_published(release_candidate.id, True)
+
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.9.0")
+    assert (row.id, has_update) == (release_candidate.id, True)
+    row, has_update = await packages.check_update(platform="windows", arch="x64", current_version="3.10.0")
+    assert (row.id, has_update) == (release_candidate.id, False)
+
+
+async def test_update_check_rejects_invalid_version(packages):
+    with pytest.raises(DshClientPackageInvalidError):
+        await packages.check_update(platform="windows", arch="x64", current_version="bad version")
+
+
 async def test_public_list_only_published_supported_platforms_and_delete(packages):
     windows = await packages.upload(**upload_kwargs())
     macos = await packages.upload(

@@ -4518,7 +4518,7 @@
     "clientDownloadPreview": {
       "title": "Preview",
       "empty": "No client download URL is configured",
-      "open": "Open client download URL"
+      "refresh": "Refresh preview"
     },
     "enterprisePlugins": "Enterprise plugins",
     "businessOn": "Enabled",

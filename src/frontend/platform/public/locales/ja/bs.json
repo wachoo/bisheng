@@ -4463,7 +4463,7 @@
     "clientDownloadPreview": {
       "title": "プレビュー",
       "empty": "クライアント ダウンロード URL が設定されていません",
-      "open": "クライアント ダウンロード URL を開く"
+      "refresh": "プレビューを更新"
     },
     "enterprisePlugins": "企業プラグイン",
     "businessOn": "有効",

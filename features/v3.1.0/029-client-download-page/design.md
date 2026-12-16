@@ -85,16 +85,16 @@
 - **原因**：相同安装包改版本号/文件名重复上传会产生垃圾对象与重复记录，必须按内容 identity 拦截；但同版本号重打包（hash 不同）是合理重建场景，不能在上传阶段丢弃，否则管理员必须先删旧包才可以上传新包。允许先保留新包，列表/上传结果返回 `has_published_conflict`，管理员自行下线或删除旧已发布记录后再启用新包。
 - **并发与约束**：`sha256` 唯一约束保证并发同内容上传只有一条成功，仓储层 `IntegrityError` 按 hash 命中返回 26180；`(platform, arch, version)` 不再唯一，故并发同版本不同内容均可入库，但发布前的服务检查（`has_published_version_conflict`）和开关禁用保证不会同时发布两条同版本记录。`sha256` 可空以兼容历史记录，MySQL/DM8 唯一约束允许多个 NULL。
 
-### 决策 8：客户端获新升级接口以 SHA-256 判断，而不是版本字符串
+### 决策 8：客户端获新升级接口按版本号 + SHA-256 判断
 
-- **接口**：`GET /api/v1/client-packages/latest?platform=<windows|macos>&arch=<x64|arm64>&current_sha256=<64-hex>`（PUBLIC，`no-store`）。
+- **接口**：`GET /api/v1/client-packages/latest?platform=<windows|macos>&arch=<x64|arm64>&current_version=<version>&current_sha256=<64-hex>`（PUBLIC，`no-store`）。
 - **响应**：
   ```json
   { "has_update": true, "package": { "...公开安装包视图..." } }
   ```
-  无已发布包时 `package=null, has_update=false`；有包且 `current_sha256` 与最新包 `sha256` 相同时 `has_update=false`；不同或未传 `current_sha256` 时 `has_update=true`。
-- **原因**：版本号是管理员手填元数据，可能误填；安装包内容身份由 SHA-256 唯一确定，升级判断和下载校验使用同一摘要，避免“版本号变了但文件没变/文件变了但版本号没变”的错判。最新包排序沿用公开列表的 `created_at DESC, id DESC`，保证与公开页“最新版本”一致。
-- **参数校验**：platform/arch 复用上传归一化规则；`current_sha256` 支持大小写十六进制但必须为 64 位，否则返回 26177。
+  无已发布包时 `package=null, has_update=false`；提供 `current_version` 时，最新版本更旧则不降级（`false`），更新则 `true`，版本相同则按 `current_sha256` 是否不同判定（未传摘要为 `false`）；仅传 `current_sha256` 时摘要相同 `false`、不同或未传 `true`；两者都未传时有已发布包即 `true`。
+- **原因**：桌面客户端需要按自身版本号确认是否有更新，同时同一版本重打包时必须凭 SHA-256 识别内容变化；版本比较采用语义化比较（数字段逐段比较，正式版高于预发布版），不向更高版本客户端回退旧包。最新包排序沿用公开列表的 `created_at DESC, id DESC`，保证与公开页“最新版本”一致。
+- **参数校验**：platform/arch 复用上传归一化规则；`current_version` 复用版本号规则；`current_sha256` 支持大小写十六进制但必须为 64 位；非法参数返回 26177。
 
 ## 4. 系统现状
 
@@ -106,7 +106,7 @@
 
 **公开下载**：`域名/zh/enterprise/` → `GET /api/v1/client-packages` → 只返回 `published=true` 且平台在 `windows/macos` 的记录（含 `sha256`）→ 点击下载 → `GET /api/v1/client-packages/{id}/download` → 校验已发布 → 流式读取 MinIO → 附件响应（摘要可用时带 `X-Checksum-Sha256`）。
 
-**客户端获新升级判断**：`GET /api/v1/client-packages/latest?platform=...&arch=...&current_sha256=...` → Repository 取该平台/处理器最新已发布记录 → `sha256` 对比得出 `has_update` → 返回最新包公开视图。
+**客户端获新升级判断**：`GET /api/v1/client-packages/latest?platform=...&arch=...&current_version=...&current_sha256=...` → Repository 取该平台/处理器最新已发布记录 → 按版本号与 `sha256` 对比得出 `has_update` → 返回最新包公开视图。
 
 ### 4.2 关键数据结构
 
@@ -188,7 +188,7 @@
 ### 6.1 提供给别人的
 
 - `GET /api/v1/client-packages`（PUBLIC）— 已发布安装包列表，`Cache-Control: no-store`；每条记录包含 `sha256`（历史记录可为 `null`）。
-- `GET /api/v1/client-packages/latest`（PUBLIC）— 按 `platform`/`arch` 查询最新已发布安装包，可选 `current_sha256` 返回 `has_update` 与 `package`，`Cache-Control: no-store`。
+- `GET /api/v1/client-packages/latest`（PUBLIC）— 按 `platform`/`arch` 查询最新已发布安装包，可选 `current_version` / `current_sha256` 返回 `has_update` 与 `package`，`Cache-Control: no-store`。
 - `GET /api/v1/client-packages/{id}/download`（PUBLIC）— 附件流；未发布/不存在返回 404（错误码 26179）；摘要存在时带 `X-Checksum-Sha256` 响应头。
 - `GET/POST /api/v1/dsh/admin/client-packages`、`PATCH/DELETE .../{id}`（PLATFORM，全局管理员）— 管理端使用；上传成功后返回含 `sha256`、`created_at` 的管理视图。
 - `GET /api/v1/brand/favicon`（PUBLIC）— 当前系统品牌 favicon 图片（外观设置上传/更新后即生效），公开下载页 `<link rel="icon">` 与分享图使用；未上传时 302 到内置默认图标；`Cache-Control: no-store`。

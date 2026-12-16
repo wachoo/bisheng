@@ -224,6 +224,30 @@
   **覆盖 AC**: AC-21
   **依赖**: T022
 
+## 迭代任务（2026-12-15 第七批）
+
+- [x] **T024**: 预览支持点击刷新，下载地址改为「客户端下载地址」链接
+  **文件**: `src/frontend/platform/src/pages/DshPage/client-download/ClientDownloadPreviewPanel.tsx`、`ClientDownloadAdmin.tsx`、`public/locales/{zh-Hans,en-US,ja}/bs.json`、`test/clientDownloadAdmin.test.tsx`
+  **逻辑**: 预览标题改为可点击刷新按钮（同时显示刷新图标，点击通过重新挂载 iframe 重新加载预览）；移除主区域独立「前往客户端下载地址」按钮；预览头部「客户端下载地址」徽标在已配置地址时作为唯一跳转超链接在新窗口打开该地址，未配置时保持普通徽标且无链接。
+  **覆盖 AC**: AC-20
+  **依赖**: T021
+
+## 迭代任务（2026-12-16 第八批）
+
+- [x] **T025**: 获新升级接口支持按版本号 + SHA-256 检测最新版本
+  **文件**: `src/backend/bisheng/dsh/domain/services/client_package.py`、`src/backend/bisheng/dsh/api/endpoints/client_packages.py`、`src/backend/test/dsh/test_client_packages.py`
+  **逻辑**: `GET /api/v1/client-packages/latest` 新增可选参数 `current_version`，与 `current_sha256` 共同判断 `has_update`：提供版本号时按语义化版本比较、不降级，同版本按 hash 是否变化判定重建更新；仅 hash 时沿用旧逻辑；返回最新已发布安装包 `package`（含 `version`、`sha256`、`download_url`）。
+  **覆盖 AC**: AC-18
+  **依赖**: T017
+
+## 验证记录（2026-12-16 第八批）
+
+- 后端：`test/dsh/test_client_packages.py`（含版本号比较、同版本 hash 重建、不降级、预发布版本）通过；Ruff 通过。
+
+## 验证记录（2026-12-15 第七批）
+
+- 前端：`clientDownloadAdmin.test.tsx` 与 `clientDownloadPage.test.tsx` 9 passed；`pnpm --filter bisheng typecheck` 通过；改动文件 ESLint 通过。
+
 ## 验证记录（2026-12-15 第六批）
 
 - 后端：`test/brand/test_brand_service.py` 7 passed（上传 favicon 字节/类型读取、默认回退 302、响应头）；`test/admin/test_request_scope_registry.py` 等 scope 元数据校验通过；Ruff 通过；`export_request_scopes.py` 已重新生成 `requestScopeRoutes.json`（新增 `GET /api/v1/brand/favicon`，scope `public`）。

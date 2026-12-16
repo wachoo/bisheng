@@ -1,4 +1,6 @@
 import { Outlined } from "bisheng-icons";
+import { RefreshCw } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 interface ClientDownloadPreviewPanelProps {
@@ -8,6 +10,7 @@ interface ClientDownloadPreviewPanelProps {
 /** Mirrors the appearance-settings preview aside, rendering the full configured download page. */
 export function ClientDownloadPreviewPanel({ downloadUrl }: ClientDownloadPreviewPanelProps) {
     const { t } = useTranslation();
+    const [reloadKey, setReloadKey] = useState(0);
     const url = downloadUrl?.trim() || null;
 
     return (
@@ -16,10 +19,33 @@ export function ClientDownloadPreviewPanel({ downloadUrl }: ClientDownloadPrevie
             className="h-fit space-y-4 rounded-md border border-border-base bg-background p-4 xl:sticky xl:top-5"
         >
             <div className="flex min-h-6 items-center justify-between gap-3">
-                <h3 className="text-base font-medium text-text-1">{t("dsh.clientDownloadPreview.title")}</h3>
-                <span className="truncate rounded bg-primary/10 px-2 py-1 text-xs text-primary">
-                    {t("dsh.downloadAddress")}
-                </span>
+                <h3 className="text-base font-medium text-text-1">
+                    <button
+                        type="button"
+                        onClick={() => setReloadKey((value) => value + 1)}
+                        disabled={!url}
+                        title={url ? t("dsh.clientDownloadPreview.refresh") : undefined}
+                        className="flex items-center gap-1.5 rounded transition-colors hover:text-primary disabled:cursor-default disabled:text-text-1"
+                    >
+                        {t("dsh.clientDownloadPreview.title")}
+                        {url && <RefreshCw className="size-3.5" aria-hidden="true" />}
+                    </button>
+                </h3>
+                {url ? (
+                    <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={url}
+                        className="truncate rounded bg-primary/10 px-2 py-1 text-xs text-primary hover:underline"
+                    >
+                        {t("dsh.downloadAddress")}
+                    </a>
+                ) : (
+                    <span className="truncate rounded bg-primary/10 px-2 py-1 text-xs text-primary">
+                        {t("dsh.downloadAddress")}
+                    </span>
+                )}
             </div>
             {url ? (
                 <div className="overflow-hidden rounded-md border border-border-base bg-background shadow-sm">
@@ -35,6 +61,7 @@ export function ClientDownloadPreviewPanel({ downloadUrl }: ClientDownloadPrevie
                         </span>
                     </div>
                     <iframe
+                        key={`${url}-${reloadKey}`}
                         title={t("dsh.clientDownloadPreview.title")}
                         src={url}
                         className="block h-[520px] w-full border-0 bg-background"

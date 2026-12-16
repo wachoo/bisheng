@@ -70,7 +70,7 @@ class DshClientPackageRepository:
             return row
 
     async def update_metadata(
-        self, package_id: str, *, platform: str, arch: str, version: str
+        self, package_id: str, *, platform: str, arch: str, version: str, changelog: str | None
     ) -> DshClientPackage | None:
         async with get_async_db_session() as session:
             statement = select(DshClientPackage).where(DshClientPackage.id == package_id)
@@ -80,6 +80,7 @@ class DshClientPackageRepository:
             row.platform = platform
             row.arch = arch
             row.version = version
+            row.changelog = changelog
             session.add(row)
             await session.commit()
             await session.refresh(row)

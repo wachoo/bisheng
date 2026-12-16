@@ -12,6 +12,7 @@ from loguru import logger
 
 from bisheng.api.services.assistant import AssistantService
 from bisheng.api.services.assistant_agent import AssistantAgent
+from bisheng.assistant.domain.services.assistant_api_results import AssistantApiResults
 from bisheng.chat_session.domain.chat import ChatSessionService
 from bisheng.chat_session.domain.session_subject import SessionSubject
 from bisheng.common.dependencies.user_deps import UserPayload
@@ -49,6 +50,9 @@ class PublishedAssistantService:
 
     @staticmethod
     def _supports_streaming(agent: AssistantAgent) -> bool:
+        # ReAct emits a complete AIMessage, even when the model supports token streaming.
+        if getattr(agent, "current_agent_executor", None) == "ReAct":
+            return False
         try:
             if getattr(agent, "llm", None):
                 if hasattr(agent.llm, "streaming"):
@@ -70,6 +74,8 @@ class PublishedAssistantService:
         stream: bool,
         temperature: float,
         operator: UserPayload,
+        include_steps: bool = False,
+        include_files: bool = False,
     ) -> tuple[AssistantCompletion, object]:
         assistant_info = await cls.get_info(assistant_id, operator)
 
@@ -94,14 +100,19 @@ class PublishedAssistantService:
         await agent.init_assistant()
         supports_streaming = cls._supports_streaming(agent)
         response_id = generate_uuid()
+        results = AssistantApiResults(
+            getattr(agent, "tools", ()), include_steps=include_steps, include_files=include_files
+        )
+        options = {"callback": [results]} if results.tools else {}
 
         if not stream or not supports_streaming:
-            answer_messages = await agent.run(question, history)
+            answer_messages = await agent.run(question, history, **options)
             answer = answer_messages[-1].content
             if not stream:
                 return (
                     AssistantCompletion(
                         payload={
+                            **results.fields(),
                             "id": response_id,
                             "object": "chat.completion",
                             "created": int(time.time()),
@@ -124,6 +135,7 @@ class PublishedAssistantService:
 
             async def pseudo_stream() -> AsyncIterator[str]:
                 chunk = {
+                    **results.fields(),
                     "id": response_id,
                     "object": "chat.completion.chunk",
                     "created": int(time.time()),
@@ -154,7 +166,7 @@ class PublishedAssistantService:
         async def streaming_events() -> AsyncIterator[str]:
             # Errors propagate to the transport adapter, which owns the error
             # event format. Never write an error into the answer content.
-            async for message_chunk in agent.astream(question, history):
+            async for message_chunk in agent.astream(question, history, **options):
                 if not message_chunk:
                     continue
                 latest = message_chunk[-1] if isinstance(message_chunk, list) else message_chunk
@@ -178,6 +190,7 @@ class PublishedAssistantService:
                 }
                 yield f"data: {json.dumps(chunk, ensure_ascii=False, separators=(',', ':'))}\n\n"
             end_chunk = {
+                **results.fields(),
                 "id": response_id,
                 "object": "chat.completion.chunk",
                 "created": int(time.time()),

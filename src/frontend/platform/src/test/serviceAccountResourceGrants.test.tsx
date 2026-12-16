@@ -513,6 +513,20 @@ describe("service-account resource grants", () => {
     ).toBeVisible()
   })
 
+  it.each(["tool", "linsight_skill"])("distinguishes %s grants from delegated and own invocation keys", async (resource_type) => {
+    const dependency = { ...directGrant, resource_type, model_key: "use_only" }
+    expect(isServiceAccountGrantEffective(dependency, [apiKey(["assistant:invoke", "delegate"])])).toBe(false)
+    vi.mocked(listServiceAccountResourceGrantsApi).mockResolvedValue([workflowGrant, dependency])
+    vi.mocked(listServiceAccountKeysApi).mockResolvedValue([apiKey(["assistant:invoke"])])
+    const user = userEvent.setup()
+    render(<ResourceGrantsTab serviceAccountId={7} serviceAccountName="Test" />)
+    expect(await screen.findByText("openApiManagement.grants.hasInvokeKey")).toBeVisible()
+    await user.click(screen.getByLabelText("openApiManagement.grants.typeFilter"))
+    await user.click(await screen.findByRole("option", { name: "openApiManagement.resourceTypes." + resource_type }))
+    expect(screen.queryByText(workflowGrant.resource_name)).toBeNull()
+    expect(screen.getByText(dependency.resource_name)).toBeVisible()
+  })
+
   it("requires an active key with the matching non-delegate scope", () => {
     expect(formatServiceAccountGrantTime("2026-09-01T10:22:00")).toBe(
       "2026-09-01 10:22",

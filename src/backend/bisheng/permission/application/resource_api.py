@@ -81,6 +81,13 @@ class PermissionSubjectDirectoryPort(Protocol):
         resources: tuple[tuple[str, str], ...],
     ) -> dict[tuple[str, str], str]: ...
 
+    async def service_account_dependencies(
+        self, tenant_id: int, resources: tuple[tuple[str, str], ...], *, candidates: bool
+    ) -> dict[tuple[str, str], dict]: ...
+
+
+_ASSISTANT_DEPENDENCIES = frozenset({"tool", "linsight_skill"})
+
 
 def _split_resource_key(resource_key: str) -> tuple[str, str]:
     """Split "knowledge_space:3377" into its type and id."""
@@ -212,6 +219,17 @@ class F048ResourcePermissionApi:
             for model in models
         ]
 
+    async def _service_account_resources(self, tenant_id, resources, *, candidates):
+        dependencies = tuple(key for key in resources if key[0] in _ASSISTANT_DEPENDENCIES)
+        other = tuple(key for key in resources if key[0] not in _ASSISTANT_DEPENDENCIES)
+        names = await self._subjects.resource_display_names(other) if other else {}
+        details = {key: {"resource_name": name} for key, name in names.items()}
+        if dependencies:
+            details.update(
+                await self._subjects.service_account_dependencies(tenant_id, dependencies, candidates=candidates)
+            )
+        return details
+
     async def list_service_account_grants(
         self,
         *,
@@ -233,19 +251,26 @@ class F048ResourcePermissionApi:
             subject_id=str(service_account_id),
         )
         resources = tuple(dict.fromkeys((grant.resource_type, grant.resource_id) for _assignee, grant in rows))
-        names = await self._subjects.resource_display_names(resources) if resources else {}
+        details = await self._service_account_resources(tenant_id, resources, candidates=False)
         if not include_absent_resources:
-            absent = await self._absent_resources(resource for resource in resources if resource not in names)
+            absent = await self._absent_resources(resource for resource in resources if resource not in details)
             rows = [
                 (assignee, grant) for assignee, grant in rows if (grant.resource_type, grant.resource_id) not in absent
             ]
         catalog = await self._runtime.current_catalog()
         model_names = {item.snapshot.model_key: item.name for item in catalog.models}
+        # The service-account tenant may differ from the admin's home tenant.
+        # Keep mutation versions in this scoped response, including for disabled skills.
+        dependencies = [(tenant_id, kind, key) for kind, key in details if kind in _ASSISTANT_DEPENDENCIES]
+        for offset in range(0, len(dependencies), 500):
+            snapshots = await self._runtime.get_permission_snapshots(tuple(dependencies[offset : offset + 500]))
+            for (_, kind, key), snapshot in snapshots.items():
+                details[kind, key].update(resource_version=snapshot.version, catalog_release_id=catalog.release_id)
         return [
             {
                 "resource_type": grant.resource_type,
                 "resource_id": grant.resource_id,
-                "resource_name": names.get((grant.resource_type, grant.resource_id), grant.resource_id),
+                **details.get((grant.resource_type, grant.resource_id), {"resource_name": grant.resource_id}),
                 "model_key": grant.model_key,
                 "model_name": model_names.get(grant.model_key, grant.model_key),
                 "assignee_id": str(assignee.id),
@@ -354,31 +379,51 @@ class F048ResourcePermissionApi:
         resource_type: str | None,
         keyword: str | None,
     ) -> list[dict]:
-        rows = await ResourcePermissionModeRepository().alist_current_resources(
-            tenant_id=tenant_id,
-            resource_type=resource_type,
-        )
-        rows = [row for row in rows if row.resource_type not in {"folder", "knowledge_file"}]
-        resources = tuple((row.resource_type, row.resource_id) for row in rows)
-        names = await self._subjects.resource_display_names(resources) if resources else {}
+        repository = ResourcePermissionModeRepository()
         normalized = (keyword or "").strip().casefold()
         result = []
-        for row in rows:
-            name = names.get((row.resource_type, row.resource_id))
-            if name is None:
-                continue
-            if normalized and normalized not in name.casefold() and normalized not in row.resource_id.casefold():
-                continue
-            result.append(
-                {
-                    "resource_type": row.resource_type,
-                    "resource_id": row.resource_id,
-                    "resource_name": name,
-                    "mode": row.mode,
-                    "resource_version": row.version,
-                }
+        rows = await repository.alist_current_resources(tenant_id=tenant_id, resource_type=resource_type)
+        while rows:
+            resources = tuple(
+                (row.resource_type, row.resource_id)
+                for row in rows
+                if row.resource_type not in {"folder", "knowledge_file"}
             )
-        return result[:200]
+            details = await self._service_account_resources(tenant_id, resources, candidates=True)
+            for row in rows:
+                detail = details.get((row.resource_type, row.resource_id))
+                if not detail:
+                    continue
+                terms = [detail["resource_name"], row.resource_id, *detail.get("tool_names", ())]
+                if normalized and not any(normalized in term.casefold() for term in terms):
+                    continue
+                result.append(
+                    {
+                        "resource_type": row.resource_type,
+                        "resource_id": row.resource_id,
+                        **detail,
+                        "mode": row.mode,
+                        "resource_version": row.version,
+                    }
+                )
+                if len(result) == 200:
+                    break
+            # Personal and disabled skills can fill an entire page of permission rows.
+            if resource_type not in _ASSISTANT_DEPENDENCIES or len(result) == 200 or len(rows) < 500:
+                break
+            rows = await repository.alist_current_resources(
+                tenant_id=tenant_id, resource_type=resource_type, after_resource_id=rows[-1].resource_id
+            )
+        kinds = {item["resource_type"] for item in result} & _ASSISTANT_DEPENDENCIES
+        if kinds:
+            catalog = await self._runtime.current_catalog()
+            model_key = self._runtime.use_only_model(catalog).model_key
+            for detail in result:
+                if detail["resource_type"] in kinds:
+                    detail.update(
+                        catalog_release_id=catalog.release_id, all_members_model_key=model_key
+                    )
+        return result
 
     async def get_context(
         self,
@@ -635,6 +680,7 @@ class F048ResourcePermissionApi:
         resource_id: str,
         actor: PermissionActor,
         request: GrantMutationRequest,
+        service_account_tenant_id: int | None = None,
     ) -> dict:
         """Apply grant changes."""
         target = await self._target(
@@ -643,6 +689,17 @@ class F048ResourcePermissionApi:
             actor,
             "manage_permission",
         )
+        if service_account_tenant_id is not None:
+            if target.tenant_id != service_account_tenant_id:
+                raise PermissionInvalidResourceError()
+            if target.resource_type in _ASSISTANT_DEPENDENCIES and any(
+                change.op != GrantMutationOperation.REMOVE for change in request.changes
+            ):
+                key = (target.resource_type, target.resource_id)
+                if key not in await self._subjects.service_account_dependencies(
+                    target.tenant_id, (key,), candidates=True
+                ):
+                    raise PermissionInvalidResourceError()
         listener = self._grant_listeners.get(resource_type)
         roster_before, roster_complete = await self._roster_snapshot(
             actor=actor,

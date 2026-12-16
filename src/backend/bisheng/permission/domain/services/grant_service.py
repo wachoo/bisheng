@@ -303,17 +303,15 @@ class GrantService:
                 source = next(
                     (s for g in grants.values() for s in g.sources if s.source_id == change.assignee_id), None
                 )
-            if source is not None and source.subject_type == "tenant":
-                if context.target.resource_type not in {"tool", "linsight_skill"} or source.subject_id != str(
-                    context.target.tenant_id
-                ):
+            is_dependency = context.target.resource_type in {"tool", "linsight_skill"}
+            subject_type = source.subject_type if source else None
+            if subject_type == "tenant":
+                if not is_dependency or source.subject_id != str(context.target.tenant_id):
                     raise GrantLevelForbiddenError(msg="Tenant grant belongs to another resource scope")
-                if change.operation != "REMOVE":
-                    model = model_by_key.get(change.target_model_key or change.model_key)
-                    if model is None or not is_visibility_only_model(model, context.target.resource_type):
-                        raise GrantLevelForbiddenError(
-                            msg="All-member grants require a visibility-only permission model"
-                        )
+            if is_dependency and subject_type in {"tenant", "service_account"} and change.operation != "REMOVE":
+                model = model_by_key.get(change.target_model_key or change.model_key)
+                if model is None or not is_visibility_only_model(model, context.target.resource_type):
+                    raise GrantLevelForbiddenError(msg="This subject requires a visibility-only permission model")
             deltas = self._apply_change(context, grants, change)
             compiled.extend(deltas)
 

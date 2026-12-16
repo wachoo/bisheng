@@ -69,6 +69,7 @@ GET /api/v1/apps/_unavailable
 GET /api/v1/apps/{app_id}/storage/meta/{key:path}
 GET /api/v1/apps/{app_id}/storage/objects
 GET /api/v1/apps/{app_id}/storage/objects/{key:path}
+GET /api/v1/brand/favicon
 GET /api/v1/brand/runtime-config
 GET /api/v1/chat/info
 GET /api/v1/citations/{citation_id}

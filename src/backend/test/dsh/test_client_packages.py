@@ -18,6 +18,7 @@ from bisheng.common.errcode.dsh import (
 from bisheng.dsh.domain.models.client_package import DshClientPackage
 from bisheng.dsh.domain.repositories.client_package import DshClientPackageRepository
 from bisheng.dsh.domain.services.client_package import (
+    MAX_CHANGELOG_LENGTH,
     MAX_UPLOAD_BYTES,
     DshClientPackageService,
     validate_upload,
@@ -286,6 +287,35 @@ async def test_update_metadata_edits_fields_and_validates_platform_extension(pac
         await packages.update_metadata(mac.id, platform="windows")
 
 
+async def test_update_metadata_stores_multiline_changelog_and_can_clear_it(packages):
+    row = await packages.upload(**upload_kwargs())
+
+    updated = await packages.update_metadata(
+        row.id,
+        changelog="新增功能\r\n\r\n修复若干问题\r- 优化启动速度\r\n",
+        changelog_provided=True,
+    )
+    assert updated.changelog == "新增功能\n\n修复若干问题\n- 优化启动速度"
+    assert updated.sha256 == row.sha256
+
+    # Updating other metadata without supplying changelog preserves it.
+    renamed = await packages.update_metadata(row.id, version="3.1.1")
+    assert renamed.changelog == updated.changelog
+
+    cleared = await packages.update_metadata(row.id, changelog="  \n ", changelog_provided=True)
+    assert cleared.changelog is None
+
+
+async def test_update_metadata_rejects_oversized_changelog(packages):
+    row = await packages.upload(**upload_kwargs())
+    with pytest.raises(DshClientPackageInvalidError):
+        await packages.update_metadata(
+            row.id,
+            changelog="x" * (MAX_CHANGELOG_LENGTH + 1),
+            changelog_provided=True,
+        )
+
+
 async def test_update_metadata_blocks_new_published_conflict(packages):
     first = await packages.upload(**upload_kwargs(content=b"a" * 1024, version="3.1.0"))
     second = await packages.upload(**upload_kwargs(content=b"b" * 1024, version="3.2.0", file_name="newer.exe"))
@@ -297,6 +327,33 @@ async def test_update_metadata_blocks_new_published_conflict(packages):
 
     updated = await packages.update_metadata(first.id, version="3.3.0")
     assert updated.version == "3.3.0"
+
+
+async def test_latest_update_check_returns_package_changelog(packages):
+    from starlette.responses import Response
+
+    from bisheng.dsh.api.endpoints.client_packages import public_client_package_latest
+
+    row = await packages.upload(**upload_kwargs(version="3.2.0", file_name="G-WORK-Desktop-3.2.0.exe"))
+    await packages.update_metadata(
+        row.id,
+        changelog="新增功能\n\n修复若干问题",
+        changelog_provided=True,
+    )
+    await packages.set_published(row.id, True)
+
+    payload = await public_client_package_latest(
+        response=Response(),
+        platform="windows",
+        arch="x64",
+        current_sha256=None,
+        current_version="3.1.0",
+        service=packages,
+    )
+
+    assert payload.data["has_update"] is True
+    assert payload.data["package"]["version"] == "3.2.0"
+    assert payload.data["package"]["changelog"] == "新增功能\n\n修复若干问题"
 
 
 def test_validate_upload_normalizes_values():
@@ -318,11 +375,14 @@ def test_client_package_view_exposes_sha256_to_public_and_admin():
         object_key="client-packages/pkg-1/G-WORK-Desktop-3.1.0.exe",
         size=1024,
         sha256="a" * 64,
+        changelog="第一段\n\n第二段",
     )
 
     public = _view(row, admin=False)
     assert public["sha256"] == "a" * 64
+    assert public["changelog"] == "第一段\n\n第二段"
     assert "created_at" not in public
     admin = _view(row, admin=True, has_published_conflict=True)
     assert admin["sha256"] == "a" * 64
+    assert admin["changelog"] == "第一段\n\n第二段"
     assert admin["has_published_conflict"] is True

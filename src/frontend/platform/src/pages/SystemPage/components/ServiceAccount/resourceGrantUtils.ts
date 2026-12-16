@@ -11,7 +11,13 @@ export const SERVICE_ACCOUNT_RESOURCE_TYPES = [
   "knowledge_space",
   "assistant",
   "workflow",
+  "linsight_skill",
+  "tool",
 ] as const
+
+export function isAssistantDependency(type: string) {
+  return type === "tool" || type === "linsight_skill"
+}
 
 export const SERVICE_ACCOUNT_PERMISSION_TIERS = [
   "viewer",
@@ -38,6 +44,7 @@ export function isServiceAccountPermissionTier(
 }
 
 export function getRequiredScope(grant: ServiceAccountResourceGrant) {
+  if (isAssistantDependency(grant.resource_type)) return "assistant:invoke"
   if (!isServiceAccountPermissionTier(grant.model_key)) return null
   const readOnly = grant.model_key === "viewer"
   if (

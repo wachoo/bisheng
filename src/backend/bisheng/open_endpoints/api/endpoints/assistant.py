@@ -88,6 +88,8 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
             stream=req_data.stream,
             temperature=req_data.temperature,
             operator=operator,
+            include_steps=req_data.include_steps,
+            include_files=req_data.include_files,
         )
         if completion.stream is not None:
             return StreamingResponse(_stream_with_error_event(completion.stream), media_type="text/event-stream")

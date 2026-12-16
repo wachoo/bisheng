@@ -119,6 +119,10 @@ def wrapper_tool_sync(func):
 
 
 class ToolExecutor(BaseTool):
+    def result_failed(self, result) -> bool:
+        """Use the same soft-error semantics for API summaries and tool telemetry."""
+        return _result_status(self, result) == StatusEnum.FAILED
+
     # must provide fields for telemetry logging
     app_id: str = Field(..., description="Application Identifier")
     app_name: str = Field(..., description="Application Name")

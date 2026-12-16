@@ -325,7 +325,8 @@ class AssistantAgent(AssistantUtils):
                 flow_links.append(link)
         from bisheng.api.services.assistant_skills import bind_skill_tools, selected_skills
 
-        skills = await selected_skills(getattr(self.assistant, "skill_ids", None), self.invoke_user_id)
+        skill_ids = getattr(self.assistant, "skill_ids", None)
+        skills = await selected_skills(skill_ids, self.invoke_user_id)
         if any(row.name in {"bisheng-docx", "bisheng-xlsx", "bisheng-pptx", "html-report"} for row in skills):
             from bisheng.tool.domain.models.gpts_tools import GptsToolsDao
 
@@ -344,6 +345,20 @@ class AssistantAgent(AssistantUtils):
                 callbacks=callbacks,
             )
 
+        from bisheng.permission.application.identity import get_current_permission_actor
+
+        actor = get_current_permission_actor()
+        if actor is not None and actor.subject_type == "service_account":
+            logger.info(
+                "assistant_capabilities assistant={} subject=service_account skills_configured={} skills_loaded={} "
+                "tools_requested={} tools_loaded={} interpreter_loaded={}",
+                self.assistant.id,
+                len(skill_ids or []),
+                len(skills),
+                len(tool_ids),
+                len(tools),
+                any(tool.name == "bisheng_code_interpreter" for tool in tools),
+            )
         if skills:
             self._skill_workspace = await bind_skill_tools(skills, tools)
 
@@ -694,6 +709,9 @@ class AssistantAgent(AssistantUtils):
         """
         Run Agent Conversation - Streaming version
         """
+        from bisheng_langchain.gpts.tools.code_interpreter.factory import refresh_open_code_executors
+
+        refresh_open_code_executors(self.tools)
         await self.fake_callback(callback)
 
         if chat_history:

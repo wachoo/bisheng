@@ -1,5 +1,6 @@
 // @ts-strict-ignore
 import { assistantAttachments, ConversationMessages, SuggestedQuestions } from "@bisheng/chat";
+import { UserAvatar } from "@bisheng/ui";
 import {
   messagesForPresentation,
   asRecord,
@@ -10,8 +11,9 @@ import {
 import { ClientChatMarkdown } from "./components/ClientChatMarkdown";
 import appStore from "~/store";
 import { MessageCheckbox } from "~/components/Chat/MessageSelection";
-import { Avatar, AvatarImage, AvatarName } from "~/components/ui/Avatar";
 import { useAuthContext } from "~/hooks";
+import { ChatErrorCard } from "~/components/ChatErrorCard";
+import { resolveChatAuthor } from "~/utils/chatAuthor";
 import { ClientMessageFooter } from "./components/ClientMessageFooter";
 import { ClientMessageAttachments } from "./components/ClientMessageAttachments";
 import { ClientUserActions } from "./components/ClientUserActions";
@@ -25,6 +27,9 @@ import { useLocalize } from "~/hooks";
 import InputForm from "./components/InputForm";
 import InputFormSkill from "./components/InputFormSkill";
 import { bishengConfState, currentChatState, currentRunningState } from "./store/atoms";
+import { memoryStepLabel } from "~/components/Memory/memoryStep";
+import { MemorySearchHits } from "~/components/Memory/MemorySearchHits";
+import { isMemoryRun, maskMemoryRuns, memoryRunItemIds } from "./appMemory";
 import { useMessage } from "./useMessages";
 import { useAppChatCitations } from "./useAppChatCitations";
 
@@ -35,7 +40,6 @@ import { useAppChatCitations } from "./useAppChatCitations";
 const _SELECTABLE_CATEGORIES = new Set(["question", "answer", "agent_answer", "output_msg", "stream_msg"]);
 
 type ChatMessagesProps = {
-  useName?: string;
   readOnly: any;
   title: string;
   logo: React.ReactNode;
@@ -47,11 +51,11 @@ type ChatMessagesProps = {
   selectionActive?: boolean;
 };
 export default function ChatMessages({
-  useName,
   readOnly,
   title,
   logo,
   disabledSearch = false,
+  isGuestMode = false,
   onOpenCitationPanel,
   activeCitationMessageId = null,
   selectionActive = false,
@@ -64,6 +68,7 @@ export default function ChatMessages({
   const showThinking = useRecoilValue(appStore.showThinking);
   const localize = useLocalize();
   const { user } = useAuthContext();
+  const privateViewer = readOnly || isGuestMode ? undefined : user;
 
   // F028 selection messages — filtered to question + answer categories so
   // ``buildPairGroup`` (array-position adjacency) walks the right
@@ -82,11 +87,15 @@ export default function ChatMessages({
   const workstationAssistant = isAssistant && chatState?.flow?.runtime_driver === 'workstation';
 
   const remark = chatState?.flow?.guide_word;
-  const normalized = useMemo(() => messagesForPresentation(
-    remark ? [{ category: "guide_word", message: remark, chat_ui_key: `${chatId}:greeting` }, ...messages] : messages,
-    { mode: isAssistant ? "assistant" : "workflow", sessionKey: chatId ?? "" },
-  ), [messages, remark, chatId, isAssistant]);
+  const normalized = useMemo(() => maskMemoryRuns(
+    messagesForPresentation(
+      remark ? [{ category: "guide_word", message: remark, chat_ui_key: `${chatId}:greeting` }, ...messages] : messages,
+      { mode: isAssistant ? "assistant" : "workflow", sessionKey: chatId ?? "" },
+    ),
+    (step) => memoryStepLabel(step, localize),
+  ), [messages, remark, chatId, isAssistant, localize]);
   const transcript = useAppChatCitations(normalized, isAssistant);
+  const alignActionsRight = Number(chatState?.flow?.flow_type) === 5 && !readOnly && !isGuestMode;
 
   return (
     <div
@@ -133,23 +142,28 @@ export default function ChatMessages({
             });
           }}
           slots={{
-            runPresentation: (message) => describeRun(message, chatState?.flow, createRunLabels(localize)),
-            title: (message) =>
-              message.kind === "user" ? displayText(message.raw.user_name) || useName || "" : title,
-            avatar: (message) =>
-              message.kind === "user" ? (
-                <Avatar className="w-6 h-6 text-xs">
-                  {user?.avatar ? (
-                    <AvatarImage src={user.avatar} alt={user.username} />
-                  ) : (
-                    <AvatarName name={user?.username} />
-                  )}
-                </Avatar>
-              ) : (
-                logo
-              ),
+            runPresentation: (message) =>
+              isMemoryRun(message)
+                ? { title: message.text || localize("memory.tool_operation"), unavailable: false }
+                : describeRun(message, chatState?.flow, createRunLabels(localize)),
+            // F132: a memory search run opens to the items it returned (owner's own list).
+            runDetail: (message) => {
+              if (!isMemoryRun(message)) return undefined;
+              const ids = memoryRunItemIds(message);
+              return ids.length ? <MemorySearchHits itemIds={ids} /> : undefined;
+            },
+            title: (message) => message.kind === "user"
+              ? resolveChatAuthor(message.raw, privateViewer).name ?? ""
+              : title,
+            avatar: (message) => {
+              if (message.kind !== "user") return logo;
+              const author = resolveChatAuthor(message.raw, privateViewer);
+              return <UserAvatar className="size-6" fallbackClassName="text-caption" name={author.name} src={author.avatar} />;
+            },
             content: (text, message) =>
-              ["divider", "separator"].includes(message.category) ? (
+              message.category === "credit_exhausted" ? (
+                <ChatErrorCard errorType="credit_exhausted" errorCode={26121} />
+              ) : ["divider", "separator"].includes(message.category) ? (
                 localize(text)
               ) : (
                 <ClientChatMarkdown
@@ -174,21 +188,25 @@ export default function ChatMessages({
                 />
               ) : undefined,
             footer: (message, contentRef) =>
-              message.kind === "user" ? (
-                <ClientUserActions
-                  createTime={displayText(message.raw.create_time)}
-                  text={message.text}
-                  attachments={assistantAttachments(message.payload)}
-                  canResend={!readOnly && !error?.code && !inputDisabled && chatState?.flow.flow_type !== 10}
-                  searchUrl={!readOnly && !disabledSearch ? config?.dialog_quick_search : undefined}
-                />
+              message.category === "credit_exhausted" ? undefined : message.kind === "user" ? (
+                !readOnly && (
+                  <ClientUserActions
+                    createTime={displayText(message.raw.create_time)}
+                    text={message.text}
+                    attachments={assistantAttachments(message.payload)}
+                    canResend={!error?.code && !inputDisabled && chatState?.flow.flow_type !== 10}
+                    searchUrl={!disabledSearch ? config?.dialog_quick_search : undefined}
+                  />
+                )
               ) : (
                 <ClientMessageFooter
                   message={message}
                   contentRef={contentRef}
                   readOnly={Boolean(readOnly)}
+                  hideFeedback={isGuestMode}
                   onOpenCitationPanel={onOpenCitationPanel}
                   activeCitationMessageId={activeCitationMessageId}
+                  alignActionsRight={alignActionsRight}
                 />
               ),
           }}

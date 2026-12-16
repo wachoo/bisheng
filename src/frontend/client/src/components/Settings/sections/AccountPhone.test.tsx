@@ -10,8 +10,10 @@ jest.mock("~/hooks", () => ({
     useAuthContext: () => ({ user: { id: "example" } }),
 }));
 jest.mock("@bisheng/ui", () => ({
-    Button: ({ size, color, variant, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { size?: string; variant?: string }) =>
-        <button {...props} />,
+    Button: ({ size, color, variant, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { size?: string; color?: string; variant?: string }) => {
+        void size; void color; void variant;
+        return <button {...props} />;
+    },
     Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
 }));
 

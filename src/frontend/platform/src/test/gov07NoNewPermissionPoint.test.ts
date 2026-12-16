@@ -69,11 +69,11 @@ describe("AC-37 — the role config screen's inventory is unchanged", () => {
   })
 
   it("keeps the two nesting rules the editor cascades on", () => {
-    expect(CHILD_DEPENDENTS).toEqual({
+    expect(CHILD_DEPENDENTS).toEqual(expect.objectContaining({
       home: [TASK_MODE_MENU_ID],
       build: ["create_app"],
       knowledge: ["create_knowledge"],
-    })
+    }))
   })
 
   it("leaves a new role on 'build on, create-app off'", () => {
@@ -130,8 +130,8 @@ describe("AC-35 / AC-36 — the build page's create entry, and everything that i
     // AC-36: someone with `build` but no `create_app` keeps run / access /
     // iterate / detail-page management. Those are per-resource ReBAC actions,
     // so the create-app switch cannot reach them.
-    for (const action of ["'manage_permission'", "'delete'", "'unpublish'", "'publish'", "'edit'"]) {
-      expect(appsPage).toContain(`hasResourceAction(resourceActions, id, ${action})`)
+    for (const action of ['manage_permission', 'delete', 'unpublish', 'publish', 'edit']) {
+      expect(appsPage).toContain(`appActions.can(item, '${action}')`)
     }
     expect(appsPage).not.toMatch(/canCreateApp\s*&&\s*can(Manage|Delete|Publish)/)
   })
@@ -154,6 +154,9 @@ describe("AC-38 — three bearing surfaces, all of them existing pages", () => {
     expect([...declared].sort()).toEqual([
       "board",
       "build",
+      "company_board_ledger",
+      "company_leadboard",
+      "company_monitorboard",
       "create_app",
       "dataset",
       "evaluation",

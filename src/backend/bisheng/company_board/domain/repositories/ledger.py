@@ -9,6 +9,7 @@ from bisheng.common.errcode.company_board import BoardLedgerConflictError, Board
 from bisheng.common.errcode.http_error import NotFoundError
 from bisheng.company_board.domain.models.ledger import BoardLedger
 from bisheng.company_board.domain.models.supplement import BoardSupplement
+from bisheng.company_board.domain.repositories.asset_departments import department_overrides
 from bisheng.company_board.domain.repositories.catalog import catalog_rows
 from bisheng.company_board.domain.repositories.planning_departments import board_departments, validate_plan_departments
 from bisheng.company_board.domain.repositories.publication_evidence import first_registrations, publication_history
@@ -168,9 +169,12 @@ async def resolve_asset_first_publish(tenant_id: int, asset_keys=None, *, catalo
                 # Knowledge connections are credited on creation (including empty spaces).
                 day = created.date()
             if day is not None:
-                if department is None or asset.get("department_space"):
+                if department is None or asset.get("department_space") or asset["kind"] == "skill":
                     department = asset.get("department_id")
                 firsts[key] = department, day
+        for key, department in (await department_overrides(session, tenant_id)).items():
+            if key in firsts:
+                firsts[key] = department, firsts[key][1]
         selected = set(asset_keys) if asset_keys is not None else None
         return {
             key: (departments.resolve(dept), day)

@@ -23,6 +23,7 @@ module.exports = {
   //   },
   // },
   moduleNameMapper: {
+    '^@bisheng/knowledge$': '<rootDir>/../packages/knowledge/src/index.ts',
     '\\.(css)$': 'identity-obj-proxy',
     '\\.(jpg|jpeg|png|gif|eot|otf|webp|svg|ttf|woff|woff2|mp4|webm|wav|mp3|m4a|aac|oga)$':
       'jest-file-loader',
@@ -40,7 +41,7 @@ module.exports = {
   },
   // Transform all source-shipped workspace packages in Jest.
   transformIgnorePatterns: [
-    'node_modules/(?!(@bisheng/ui|@bisheng/file-viewers|@bisheng/chat|@bisheng/api-client|@zattoo/use-double-click)/)',
+    'node_modules/(?!(?:\\.pnpm/|sse\\.js/|(?:@bisheng/ui|@bisheng/file-viewers|@bisheng/chat|@bisheng/knowledge|@bisheng/api-client|@bisheng/identity|@zattoo/use-double-click)/))',
   ],
   preset: 'ts-jest',
   setupFilesAfterEnv: ['@testing-library/jest-dom/extend-expect', '<rootDir>/test/setupTests.js'],

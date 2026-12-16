@@ -15,7 +15,7 @@ import { DepartmentSearchResult,DepartmentTreeNode } from "@/types/api/departmen
 import { cn } from "@/utils";
 
 import type { ReactNode } from "react";
-import { useEffect,useState } from "react";
+import { useEffect,useRef,useState } from "react";
 import { useTranslation } from "react-i18next";
 import { departmentDisplayName } from "./departmentDisplayName";
 import { LazyDepartmentTree } from "./LazyDepartmentTree";
@@ -45,6 +45,8 @@ export interface TreeDepartmentSelectProps {
   modal?: boolean
   /** 物化路径前缀；隐藏该子树（移动部门时禁止选自身/后代作为新父级）。 */
   excludeSubtreePath?: string
+  'aria-label'?: string
+  treeVariant?: "navigation"
   /** Optional candidate source for pickers with additional eligibility rules. */
   dataSource?: Pick<UseLazyDepartmentTreeOptions, "cacheKey" | "fetchChildren" | "fetchSearch" | "fetchPathTree">
 }
@@ -122,10 +124,13 @@ export function TreeDepartmentSelect({
   searchPlaceholder,
   modal = true,
   excludeSubtreePath,
+  "aria-label": ariaLabel,
+  treeVariant,
   dataSource,
 }: TreeDepartmentSelectProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLDivElement>(null)
   const [labelTree, setLabelTree] = useState<DepartmentSearchResult | null>(null)
   const labelPath = pathLabelOf(labelTree, t("bs:department.defaultOrganization"))
   // Pickers never offer archived departments as new picks (the backend excludes
@@ -138,6 +143,7 @@ export function TreeDepartmentSelect({
   const noneText = noneLabel ?? t("system.scopeGlobalRole")
   const displayLabel = value == null ? (allowNone ? String(noneText) : ph) : labelPath || ph
   const selectedDeptId = value != null ? tree.getNode(value)?.dept_id ?? null : null
+  const fetchValuePath = dataSource?.fetchPathTree ?? getDepartmentPathTreeApi
 
   // Reveal (expand + highlight) the current value each time the popover opens.
   useEffect(() => {
@@ -154,13 +160,13 @@ export function TreeDepartmentSelect({
       return
     }
     let cancelled = false
-    getDepartmentPathTreeApi(value).then((res) => {
+    fetchValuePath(value).then((res) => {
       if (!cancelled) setLabelTree((res as DepartmentSearchResult | null) ?? null)
     }).catch(showApiError)
     return () => {
       cancelled = true
     }
-  }, [value])
+  }, [value, fetchValuePath])
 
   const handlePick = (node: DepartmentTreeNode) => {
     onChange(node.id, node)
@@ -174,13 +180,13 @@ export function TreeDepartmentSelect({
 
   return (
     <Popover open={open} onOpenChange={setOpen} modal={modal}>
-      <div className={cn("w-full", className)}>
+      <div ref={triggerRef} className={cn("w-full", className)}>
         <PopoverTrigger asChild>
           <Button type="button" variant="outlined" disabled={disabled} className={cn(
               "h-9 w-full justify-between px-3 font-normal text-foreground hover:bg-background",
               !value && !allowNone && "text-muted-foreground",
               triggerClassName
-            )} aria-expanded={open} aria-haspopup="listbox" color="default">
+            )} aria-label={ariaLabel} aria-expanded={open} aria-haspopup={treeVariant ? "dialog" : "listbox"} color="default">
             <span
               className="min-w-0 flex-1 truncate text-left"
               title={value != null ? displayLabel : undefined}
@@ -194,18 +200,30 @@ export function TreeDepartmentSelect({
       <PopoverContent
         align="start"
         sideOffset={4}
+        aria-label={ariaLabel}
+        portalContainer={treeVariant ? triggerRef.current?.closest<HTMLElement>('[role="dialog"]') : undefined}
         className={cn(
           "max-h-[min(70vh,420px)] w-[min(100vw-2rem,420px)] max-w-[min(100vw-2rem,420px)] p-2",
           contentClassName
         )}
-        onOpenAutoFocus={(e) => e.preventDefault()}
+        onOpenAutoFocus={event => {
+          event.preventDefault()
+          if (treeVariant && event.target instanceof HTMLElement) {
+            event.target.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
+          }
+        }}
+        onKeyDown={treeVariant ? event => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement)
+            event.preventDefault()
+        } : undefined}
       >
-        <div className="flex max-h-[min(70vh-1rem,400px)] flex-col gap-2" role="listbox">
+        <div className="flex max-h-[min(70vh-1rem,400px)] flex-col gap-2" role={treeVariant ? undefined : "listbox"}>
           {allowNone && (
             <button
               type="button"
-              role="option"
-              aria-selected={value == null}
+              role={treeVariant ? undefined : "option"}
+              aria-selected={treeVariant ? undefined : value == null}
+              aria-pressed={treeVariant ? value == null : undefined}
               className={cn(
                 "w-full shrink-0 rounded-md px-2 py-2 text-left text-sm hover:bg-accent",
                 value == null && "bg-accent font-medium"
@@ -217,6 +235,7 @@ export function TreeDepartmentSelect({
           )}
           <LazyDepartmentTree
             controller={tree}
+            variant={treeVariant}
             selectedDeptId={selectedDeptId}
             onSelect={handlePick}
             searchPlaceholder={searchPh}

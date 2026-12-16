@@ -51,43 +51,69 @@ def test_migration_preserves_existing_rows_and_old_writers():
 async def test_native_message_format_is_used_without_mutating_shared_model_configuration():
     configured = AssistantLLMItem(model_id=11, agent_executor_type="ReAct", default=True)
     settings = AssistantLLMConfig(llm_list=[configured])
-    with patch("bisheng.api.services.assistant_agent.LLMService.get_assistant_llm", AsyncMock(return_value=settings)):
+    user, session = Mock(), Mock()
+    with (
+        patch(
+            "bisheng.api.services.assistant_agent.LLMService.aget_assistant_llm_with_meta",
+            AsyncMock(return_value=(settings, False, False)),
+        ),
+        patch(
+            "bisheng.api.services.assistant_agent.LLMService.get_assistant_llm", AsyncMock(return_value=settings)
+        ) as admit,
+        patch("bisheng.api.services.assistant_agent.LLMService.get_bisheng_llm", AsyncMock()),
+    ):
         legacy = await AssistantAgent.configured_model("11")
         workstation = await AssistantAgent.configured_model("11", "workstation")
+        for driver, upload_model in (("legacy", legacy), ("workstation", workstation)):
+            agent = AssistantAgent(
+                Assistant(model_name="11", runtime_driver=driver), "", 4, login_user=user, reference_session=session
+            )
+            await agent.init_llm()
+            admit.assert_awaited_with(login_user=user, session=session, slots=("llm_list.11.model_id",))
+            assert agent.model_id == upload_model.model_id
+            assert agent.llm_agent_executor == upload_model.agent_executor_type
     assert legacy.agent_executor_type == "ReAct"
     assert workstation.agent_executor_type == "function call"
     assert workstation.model_id == legacy.model_id == 11
 
 
-@pytest.mark.parametrize(("driver", "refresh"), [("legacy", False), ("workstation", True)])
+@pytest.mark.parametrize("driver", ["legacy", "workstation"])
 @pytest.mark.parametrize("has_board", [False, True])
-async def test_next_published_turn_keeps_legacy_cache_and_refreshes_workstation_bindings(driver, refresh, has_board):
+async def test_cached_turn_rechecks_target_and_knowledge_before_reusing_tools(driver, has_board):
     from bisheng.common.chat.client import ChatClient
     from bisheng.database.models.assistant import AssistantStatus
 
     assistant = Assistant(runtime_driver=driver, status=AssistantStatus.ONLINE.value)
     with patch("bisheng.common.chat.client.settings", Mock(get_from_db=Mock(return_value={}))):
         client = ChatClient(
-            None, "connection", "assistant", "session", 71, None, None, None,
+            None,
+            "connection",
+            "assistant",
+            "session",
+            71,
+            None,
+            None,
+            None,
             board_sink=Mock() if has_board else None,
         )
-    client.init_chat_history = AsyncMock()
-    client.init_gpts_callback = AsyncMock()
     client.db_assistant = assistant
-    cached_agent = client.gpts_agent = Mock()
-    with (
-        patch("bisheng.common.chat.client.AssistantDao.get_one_assistant", return_value=assistant) as fetch,
-        patch("bisheng.common.chat.client.AssistantAgent") as factory,
-    ):
-        factory.return_value.init_assistant = AsyncMock()
+    cached_agent = client.gpts_agent = AssistantAgent(assistant, "session", 71, board_deliveries=has_board)
+    cached_agent.init_tools = AsyncMock()
+    cached_agent.init_agent = AsyncMock()
+    with patch.object(AssistantAgent, "authorize_chat_target", AsyncMock()) as authorize:
         await client.init_gpts_agent()
-    if refresh:
-        fetch.assert_called_once_with("assistant")
-        factory.assert_called_once_with(assistant, "session", invoke_user_id=71, board_deliveries=has_board)
-        factory.return_value.init_assistant.assert_awaited_once()
-    else:
-        fetch.assert_not_called()
+        authorize.assert_awaited_once_with(
+            client.login_user, "assistant", "session", client.session_subject, original_assistant_id="assistant"
+        )
         assert client.gpts_agent is cached_agent
+        cached_agent.init_tools.assert_awaited_once_with(client.gpts_async_callback)
+        cached_agent.init_agent.assert_awaited_once_with()
+
+        cached_agent.init_tools.side_effect = PermissionError("knowledge revoked")
+        with pytest.raises(PermissionError, match="knowledge revoked"):
+            await client.init_gpts_agent()
+        assert authorize.await_count == 2
+        cached_agent.init_agent.assert_awaited_once_with()
 
 
 @tool

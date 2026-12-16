@@ -1,5 +1,6 @@
 """Department-level analytics for saved, natural-person workstation turns."""
 
+from contextlib import aclosing
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -9,7 +10,7 @@ from loguru import logger
 from sqlalchemy.exc import SQLAlchemyError
 
 from bisheng.chat_session.domain.session_subject import SessionSubject
-from bisheng.common.board_observation import BoardObservation
+from bisheng.common.board_observation import BoardObservation, observe_workbench_skill_reads
 from bisheng.company_board.domain.models.runtime_event import BoardRuntimeEvent
 from bisheng.company_board.domain.repositories.runtime import insert_events
 from bisheng.company_board.domain.repositories.workbench_employees import (
@@ -23,6 +24,7 @@ from bisheng.company_board.domain.repositories.workbench_employees import (
 from bisheng.core.context.tenant import get_current_tenant_id, tenant_execution_scope
 from bisheng.database.models.flow import FlowType
 from bisheng.database.models.session import MessageSessionDao
+from bisheng.linsight.domain.services.unattended_run import is_unattended_run
 
 accepted_task_round = ContextVar("accepted_task_round", default=None)
 
@@ -70,6 +72,7 @@ async def daily_receipt(subject, conversation, message_id, question_id, status, 
             ]
             if clock:
                 events.extend(model_receipts(clock, key, tenant, user, department))
+                events.extend(skill_receipts(clock, key, tenant, user, department))
             await insert_events(events)
     except (SQLAlchemyError, ValueError):
         # The saved answer and its independent delivery projection also work when
@@ -97,6 +100,23 @@ def model_receipts(clock, run_id, tenant, user, department):
             )
 
 
+def skill_receipts(clock, run_id, tenant, user, department):
+    for (kind, asset_id, _), (status, at) in clock.facts.items():
+        if kind == "skill" and status == "entered":
+            yield BoardRuntimeEvent(
+                id=sha256(f"{run_id}:skill:{asset_id}".encode()).hexdigest(),
+                tenant_id=tenant,
+                run_id=run_id,
+                user_id=user,
+                department_id=department,
+                kind=kind,
+                asset_id=asset_id,
+                status=status,
+                occurred_at=at,
+                output_source="workbench",
+            )
+
+
 def direct_model_usage(clock, chunk):
     """Some streaming providers emit the usage receipt on a final empty chunk."""
     usage = getattr(chunk, "usage_metadata", None)
@@ -109,7 +129,7 @@ def direct_model_usage(clock, chunk):
 
 async def task_subject(version):
     tenant = get_current_tenant_id()
-    if not tenant or tenant != version.tenant_id or version.api_meta:
+    if not tenant or tenant != version.tenant_id or is_unattended_run(version):
         return None
     subject = SessionSubject.natural_person(tenant_id=tenant, user_id=version.user_id)
     conversation = await MessageSessionDao.async_get_one(version.session_id)
@@ -181,8 +201,10 @@ async def task_stream(agent, version, *args, config, **kwargs):
         clock.start()
         config = {**config, "callbacks": [*(config.get("callbacks") or []), clock]}
     try:
-        async for chunk in agent.astream(*args, config=config, **kwargs):
-            yield chunk
+        with observe_workbench_skill_reads(version.tenant_id, clock):
+            async with aclosing(agent.astream(*args, config=config, **kwargs)) as stream:
+                async for chunk in stream:
+                    yield chunk
     finally:
         if clock:
             seconds = clock.finish()
@@ -208,6 +230,7 @@ async def task_stream(agent, version, *args, config, **kwargs):
                                 active_seconds=seconds,
                             ),
                             *model_receipts(clock, key, tenant, user, department),
+                            *skill_receipts(clock, key, tenant, user, department),
                         ]
                     )
             except (SQLAlchemyError, ValueError):

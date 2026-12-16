@@ -29,7 +29,7 @@ async def test_rejects_knowledge_id_outside_whitelist(monkeypatch: pytest.Monkey
     search_kb = AsyncMock(return_value="should-not-be-called")
     monkeypatch.setattr(SearchKnowledgeBase, "search_knowledge", search_kb)
 
-    result = await tool._arun(query="机密", knowledge_id="999")
+    result, _ = await tool._arun(query="机密", knowledge_id="999")
 
     payload = json.loads(result)
     assert payload["状态"] in {"无权限", "无结果"}
@@ -43,7 +43,7 @@ async def test_allows_whitelisted_numeric_kb_id(monkeypatch: pytest.MonkeyPatch)
     search_kb = AsyncMock(return_value='{"状态": "成功"}')
     monkeypatch.setattr(SearchKnowledgeBase, "search_knowledge", search_kb)
 
-    result = await tool._arun(query="问题", knowledge_id="287", limit=3)
+    result, _ = await tool._arun(query="问题", knowledge_id="287", limit=3)
 
     search_kb.assert_awaited_once()
     assert search_kb.await_args.args[1] == 287  # knowledge_id coerced to int
@@ -60,7 +60,7 @@ async def test_file_search_branch_removed():
     assert not hasattr(SearchKnowledgeBase, "search_linsight_file")
 
     tool = SearchKnowledgeBase()  # ungated, so no whitelist short-circuit
-    result = await tool._arun(query="问题", knowledge_id="abcd1234")
+    result, _ = await tool._arun(query="问题", knowledge_id="abcd1234")
 
     payload = json.loads(result)
     assert payload["状态"] in {"无结果", "失败"}
@@ -133,10 +133,14 @@ async def test_resolve_kbs_uses_exact_ids_not_coarse_all(monkeypatch: pytest.Mon
     )
     sv.tenant_id = 1
     monkeypatch.setattr("bisheng.utils.http_middleware._check_is_global_super", AsyncMock(return_value=True))
-    by_ids = AsyncMock(return_value=[SimpleNamespace(id=2745, type=0, tenant_id=1), SimpleNamespace(id=3124, type=3, tenant_id=1)])
+    by_ids = AsyncMock(
+        return_value=[SimpleNamespace(id=2745, type=0, tenant_id=1), SimpleNamespace(id=3124, type=3, tenant_id=1)]
+    )
+
     async def grants(_, *, resource_ids, actions, actor, **kwargs):
         assert actor.super_admin and actor.current_tenant_id == sv.tenant_id
         return {str(ident): frozenset(actions) for ident in resource_ids}
+
     monkeypatch.setattr("bisheng.knowledge.domain.services.selected_knowledge.batch_check_business_actions", grants)
     all_kbs = AsyncMock(return_value=[SimpleNamespace(id=i) for i in range(20)])
     monkeypatch.setattr(KnowledgeDao, "aget_list_by_ids", by_ids)
@@ -148,6 +152,64 @@ async def test_resolve_kbs_uses_exact_ids_not_coarse_all(monkeypatch: pytest.Mon
     assert sorted(kb.id for kb in result) == [2745, 3124]
     by_ids.assert_awaited_once_with([2745, 3124])
     all_kbs.assert_not_awaited()
+
+
+@pytest.mark.parametrize("meta", [{"run_id": "r"}, {"run_id": "r", "thread_id": "t"}])
+async def test_planned_workbench_knowledge_follows_live_user_grants(monkeypatch, meta):
+    from types import SimpleNamespace
+
+    from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
+    from bisheng.linsight.domain.task_exec import LinsightWorkflowTask
+
+    sv = SimpleNamespace(
+        tenant_id=1, user_id=12, organization_knowledge_ids=[], knowledge_space_ids=[42], api_meta=meta
+    )
+    space = SimpleNamespace(id=42, type=3, tenant_id=1, name="Test space", description=None)
+    monkeypatch.setattr(KnowledgeDao, "aget_list_by_ids", AsyncMock(return_value=[space]))
+    monkeypatch.setattr("bisheng.utils.http_middleware._check_is_global_super", AsyncMock(return_value=False))
+    monkeypatch.setattr("bisheng.permission.application.relation_api.is_tenant_admin", AsyncMock(return_value=False))
+    grants = AsyncMock(return_value={"42": {"visible"}})
+    monkeypatch.setattr("bisheng.knowledge.domain.services.selected_knowledge.batch_check_business_actions", grants)
+
+    task = LinsightWorkflowTask.__new__(LinsightWorkflowTask)
+    assert await task._resolve_knowledge_block(sv) == "- Test space (knowledge_id: 42)"
+    assert await task._resolve_allowed_knowledge_ids(sv) == {"42"}
+    actor = grants.await_args.kwargs["actor"]
+    assert (actor.fga_subject, actor.tenant_id, actor.super_admin) == ("user:12", 1, False)
+
+    grants.return_value = {}
+    assert await task._resolve_knowledge_block(sv) is None
+    assert await task._resolve_allowed_knowledge_ids(sv) == set()
+
+
+async def test_open_api_knowledge_uses_credential_not_resource_owner(monkeypatch):
+    from types import SimpleNamespace
+
+    from bisheng.linsight.domain.services.unattended_run import OPEN_API_CHANNEL
+    from bisheng.linsight.domain.task_exec import LinsightWorkflowTask
+    from bisheng.open_api.domain.repositories.credential_repository import CredentialRepository
+
+    sv = SimpleNamespace(
+        tenant_id=1,
+        user_id=12,
+        organization_knowledge_ids=[],
+        knowledge_space_ids=[42],
+        api_meta={"channel": OPEN_API_CHANNEL, "run_id": "r", "thread_id": "t"},
+    )
+    user_actor = AsyncMock()
+    monkeypatch.setattr("bisheng.knowledge.domain.services.selected_knowledge.task_user_actor", user_actor)
+    select = AsyncMock(return_value=[SimpleNamespace(id=42)])
+    monkeypatch.setattr("bisheng.knowledge.domain.services.selected_knowledge.selected_knowledge", select)
+    task = LinsightWorkflowTask.__new__(LinsightWorkflowTask)
+    assert await task._resolve_user_knowledge_bases(sv) == []
+    select.assert_not_awaited()
+
+    sv.api_meta.update(credential_id=7, identity_mode="S")
+    credential = SimpleNamespace(tenant_id=1, subject_kind="service_account", subject_id=31, is_valid_at=lambda _: True)
+    monkeypatch.setattr(CredentialRepository, "get", AsyncMock(return_value=credential))
+    assert await task._resolve_allowed_knowledge_ids(sv) == {"42"}
+    assert select.await_args.kwargs["actor"].fga_subject == "service_account:31"
+    user_actor.assert_not_awaited()
 
 
 async def test_resolve_kbs_empty_selection_returns_none(monkeypatch: pytest.MonkeyPatch):

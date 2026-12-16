@@ -2,21 +2,18 @@
 
 from __future__ import annotations
 
-import inspect
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from deepagents.backends.filesystem import FilesystemBackend
 from langchain_core.messages import SystemMessage
 
-from bisheng.linsight.domain.services.agent_factory import (
+from bisheng.linsight.domain.services.agent_factory import SkillToolGuardMiddleware, task_tool_names
+from bisheng.linsight.domain.services.skills_prompt import (
     SKILL_SELECTED_NOTE,
     SKILL_TOOL_UNAVAILABLE_NOTE,
-    SkillSelectionMiddleware,
-    create_linsight_agent,
-    task_tool_names,
+    LinsightSkillsMiddleware,
 )
-from bisheng.linsight.domain.services.skills_prompt import LinsightSkillsMiddleware
 
 
 def _skill_md(name: str, description: str, allowed: str | None = None) -> str:
@@ -64,27 +61,22 @@ def _row(text: str, name: str) -> str:
     return next(line for line in text.splitlines() if line.startswith(f"- **{name}**:"))
 
 
-def _listed(root, state):
-    skills = LinsightSkillsMiddleware(
+def _listing(root, selected):
+    return LinsightSkillsMiddleware(
         backend=FilesystemBackend(root_dir=str(root), virtual_mode=True),
         sources=[("/skills/", "Skills")],
+        selected_names=selected,
+        tool_names=task_tool_names([], has_code_interpreter=False),
     )
-    listed = skills.modify_request(_Request(state, SystemMessage(content="base")))
-    return skills, listed
 
 
 class TestSelectionPrompt:
     def test_checked_directory_is_marked_and_the_file_is_unchanged(self, tmp_path):
         pdf, pdf_bytes = _write_skill(tmp_path, "pdf", "个人用途", allowed="Bash")
         contract, contract_bytes = _write_skill(tmp_path, "he-tong", "审阅合同")
-        skills, _ = _listed(tmp_path, {})
+        skills = _listing(tmp_path, ["pdf"])
         loaded = skills.before_agent({}, MagicMock(), {"configurable": {}})
-        # Provisioning already stored the personal directory when the checked id
-        # belonged to the covered tenant skill of the same name.
-        selection = SkillSelectionMiddleware(selected_names=["pdf"], tool_names={"read_file"})
-        request = _Request(loaded, SystemMessage(content="base"))
-        listed = skills.modify_request(request)
-        shown = selection.wrap_model_call(listed, lambda item: item)
+        shown = skills.modify_request(_Request(loaded, SystemMessage(content="base")))
         text = _prompt_text(shown.system_message)
 
         pdf_line = _row(text, "pdf")
@@ -101,15 +93,9 @@ class TestSelectionPrompt:
     def test_name_only_request_matches_the_directory(self, tmp_path):
         _write_skill(tmp_path, "pdf", "个人用途")
         _write_skill(tmp_path, "he-tong", "审阅合同")
-        skills, _ = _listed(tmp_path, {})
+        skills = _listing(tmp_path, ["he-tong"])
         loaded = skills.before_agent({}, MagicMock(), {"configurable": {}})
-        selection = SkillSelectionMiddleware(
-            selected_names=["he-tong"], tool_names=task_tool_names([], has_code_interpreter=False)
-        )
-        shown = selection.wrap_model_call(
-            skills.modify_request(_Request(loaded, SystemMessage(content="base"))),
-            lambda item: item,
-        )
+        shown = skills.modify_request(_Request(loaded, SystemMessage(content="base")))
         text = _prompt_text(shown.system_message)
         assert SKILL_SELECTED_NOTE not in _row(text, "pdf")
         assert SKILL_SELECTED_NOTE in _row(text, "he-tong")
@@ -117,7 +103,7 @@ class TestSelectionPrompt:
 
     def test_checkpoint_metadata_is_not_reread_from_disk(self, tmp_path):
         path, _ = _write_skill(tmp_path, "pdf", "原来的用途")
-        skills, _ = _listed(tmp_path, {})
+        skills = _listing(tmp_path, ["pdf"])
         loaded = skills.before_agent({}, MagicMock(), {"configurable": {}})
         path.write_text(_skill_md("pdf", "磁盘上被改掉的用途"), encoding="utf-8")
         assert (
@@ -125,12 +111,8 @@ class TestSelectionPrompt:
             is None
         )
 
-        selection = SkillSelectionMiddleware(selected_names=["pdf"], tool_names={"read_file"})
-        shown = selection.wrap_model_call(
-            skills.modify_request(
-                _Request({"skills_metadata": loaded["skills_metadata"]}, SystemMessage(content="base"))
-            ),
-            lambda item: item,
+        shown = skills.modify_request(
+            _Request({"skills_metadata": loaded["skills_metadata"]}, SystemMessage(content="base"))
         )
         text = _prompt_text(shown.system_message)
         assert "原来的用途" in text
@@ -138,7 +120,7 @@ class TestSelectionPrompt:
         assert SKILL_SELECTED_NOTE in _row(text, "pdf")
 
     def test_calling_a_missing_tool_returns_the_same_sentence(self):
-        selection = SkillSelectionMiddleware(selected_names=["pdf"], tool_names={"read_file"})
+        selection = SkillToolGuardMiddleware(tool_names={"read_file"})
         request = _Request(
             {"skills_metadata": [{"name": "pdf", "allowed_tools": ["Bash"]}]},
             tool_call={"name": "Bash", "id": "call-1", "args": {}},
@@ -153,7 +135,7 @@ class TestSelectionPrompt:
         assert "Traceback" not in message.content
 
     def test_an_undeclared_unknown_tool_still_reaches_the_executor(self):
-        selection = SkillSelectionMiddleware(selected_names=["pdf"], tool_names={"read_file"})
+        selection = SkillToolGuardMiddleware(tool_names={"read_file"})
         request = _Request(
             {"skills_metadata": [{"name": "pdf", "allowed_tools": ["Bash"]}]},
             tool_call={"name": "made-up", "id": "call-2", "args": {}},
@@ -167,7 +149,3 @@ class TestSelectionPrompt:
 
         assert selection.wrap_tool_call(request, handler).content == "default"
         assert seen["name"] == "made-up"
-
-    def test_factory_wraps_the_skills_middleware(self):
-        source = inspect.getsource(create_linsight_agent)
-        assert source.index("LinsightSkillsMiddleware(") < source.index("SkillSelectionMiddleware(")

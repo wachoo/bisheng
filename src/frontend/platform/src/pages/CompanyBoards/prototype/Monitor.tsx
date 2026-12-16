@@ -268,6 +268,7 @@ function MonthPicker({ props }: { props: PrototypeViewProps }) {
   );
 }
 export default function Monitor(props: PrototypeViewProps) {
+  const { t } = useTranslation("companyBoards");
   const { scope, change } = useMonitorFilters();
   const query = useMonitoring(props, scope);
   const snap = query.data;
@@ -292,6 +293,12 @@ export default function Monitor(props: PrototypeViewProps) {
             <Filters props={props} scope={scope} change={change} {...snap.filters} />
             <div className="om-tool-actions">
               <MonthPicker props={props} />
+              <button className="om-register-link" type="button"
+                onClick={() => props.open("strategy:assets:skill", t("assetDepartments.skillDirectory"), {
+                  kind: "month", month: props.period,
+                })}>
+                {t("assetDepartments.skillDirectory")} <Outlined.ArrowRightUp aria-hidden />
+              </button>
               <button
                 className="om-register-link"
                 data-op-drill="all"

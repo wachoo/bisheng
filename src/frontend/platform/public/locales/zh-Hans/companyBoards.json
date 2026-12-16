@@ -1,4 +1,22 @@
 {
+  "assetDepartments": {
+    "field": "所属部门",
+    "skillDirectory": "Skill 目录",
+    "personalSkill": "个人 Skill",
+    "skillName": "名称",
+    "personalUsageRule": "工作台实际读取技能说明时，同一轮对话中的同一项技能只计一次。看板不展示个人技能内容。",
+    "noSkillRecords": "所选范围内没有使用记录。仅在工作台勾选技能不会计入使用次数。",
+    "dailyUsage": "查看每日用量",
+    "skillContent": "Skill 内容",
+    "skillDescription": "说明",
+    "unassigned": "部门待归属",
+    "editAsset": "编辑 {{name}} 的所属部门",
+    "automatic": "按系统归属",
+    "automaticCurrent": "按系统归属（{{department}}）",
+    "save": "保存所属部门",
+    "saved": "所属部门已保存",
+    "search": "搜索"
+  },
   "range": {
     "launched": "已投产",
     "healthDefinition": "按统计范围内的执行成功率分级。",
@@ -366,17 +384,8 @@
   "loading": "正在读取看板数据…",
   "denied": "当前账号没有此看板的访问权限",
   "spaces": {
-    "departmentSpaces": "部门知识空间",
-    "all": "全部空间",
-    "manage": "管理部门空间",
-    "scope": "空间范围",
     "name": "名称",
     "department": "所属部门",
-    "status": "运行状态",
-    "access": "访问方式",
-    "display": "管理清单",
-    "hidden": "已隐藏",
-    "shown": "已显示",
     "empty": "暂无记录",
     "by": "按以下对象配置",
     "space": "知识空间",
@@ -386,18 +395,6 @@
     "category": "业务分类",
     "apply": "应用到所选 {{count}} 项",
     "inherit": "恢复继承",
-    "saved": "已更新 {{count}} 项",
-    "states": {
-      "0": "未发布",
-      "1": "可用",
-      "2": "复制中",
-      "3": "重建中",
-      "4": "失败"
-    },
-    "accessTypes": {
-      "public": "公开加入",
-      "private": "私有",
-      "approval": "审批加入"
-    }
+    "saved": "已更新 {{count}} 项"
   }
 }

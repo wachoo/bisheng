@@ -53,6 +53,7 @@ from bisheng.common.errcode.permission import (
     PermissionInvalidResourceError,
     PermissionServiceUnavailableError,
 )
+from bisheng.common.errcode.platform_auth import PlatformAuthError
 from bisheng.common.errcode.tenant_fga import PermissionBackendUnavailableError
 from bisheng.common.services.config_service import settings
 from bisheng.core.context.tenant import bypass_tenant_filter, set_current_tenant_id, tenant_execution_scope
@@ -79,11 +80,8 @@ DECISION_UNAVAILABLE = "unavailable"
 #: leaked OBO token cannot be replayed as a session (AC-34).
 OBO_AUDIENCE = "bisheng-app-obo"
 
-#: Visible-scope action. ``use`` rather than ``runtime.check_visible``: ``use``
-#: is what the permission dialog's viewer tier grants, so "who can open it"
-#: matches what an owner sees when they share it. ``check_visible`` is wider —
-#: it would admit a custom model that granted ``edit`` without ``use`` (D9).
-ENTRY_ACTION = "use"
+#: Visibility carries entry/use across every permission model (F118).
+ENTRY_ACTION = "visible"
 
 
 async def authorize_entry(
@@ -92,33 +90,43 @@ async def authorize_entry(
     access_token: str | None,
     request_id: str = "",
     client_ip: str | None = None,
+    desktop_actor=None,
 ) -> dict[str, Any]:
     """One verdict for one visit. Never raises for a business outcome."""
     if not settings.app_runtime.enabled:
         return {"decision": DECISION_NOT_ENABLED}
 
-    subject = _decode_jwt_subject(access_token) if access_token else None
-    if subject is None:
-        return {"decision": DECISION_LOGIN, "reason": "no_session"}
+    if desktop_actor is not None:
+        user_id, tenant_id = desktop_actor.user_id, desktop_actor.tenant_id
+        subject = {"user_id": user_id, "tenant_id": tenant_id}
+    else:
+        subject = _decode_jwt_subject(access_token) if access_token else None
+        if subject is None:
+            return {"decision": DECISION_LOGIN, "reason": "no_session"}
 
-    user_id = int(subject.get("user_id") or 0)
-    tenant_id = int(subject.get("tenant_id") or 0)
-    if not user_id:
-        return {"decision": DECISION_LOGIN, "reason": "no_session"}
+        user_id = int(subject.get("user_id") or 0)
+        tenant_id = int(subject.get("tenant_id") or 0)
+        if not user_id:
+            return {"decision": DECISION_LOGIN, "reason": "no_session"}
 
-    session_reason = await _session_invalid_reason(user_id, tenant_id, subject, access_token)
-    if session_reason:
-        # Answered as "sign in again" rather than "forbidden": the visitor has
-        # no usable session, and at this point we have not even looked the app
-        # up — saying "forbidden" would imply it exists.
-        return {"decision": DECISION_LOGIN, "reason": session_reason}
+        session_reason = await _session_invalid_reason(user_id, tenant_id, subject, access_token)
+        if session_reason:
+            # Answered as "sign in again" rather than "forbidden": the visitor has
+            # no usable session, and at this point we have not even looked the app
+            # up — saying "forbidden" would imply it exists.
+            return {
+                "decision": DECISION_UNAVAILABLE if session_reason == "auth_service_unavailable" else DECISION_LOGIN,
+                "reason": session_reason,
+            }
 
     app = await _load_app_by_slug(slug)
     if app is None or AppState(app.state) not in ENTRY_VISIBLE_STATES:
         return {"decision": DECISION_NOT_FOUND}
 
+    if desktop_actor is not None and int(app.tenant_id or 0) != int(tenant_id):
+        return {"decision": DECISION_FORBIDDEN}
     set_current_tenant_id(int(app.tenant_id or 0))
-    actor = await _build_actor(user_id, subject)
+    actor = desktop_actor or await _build_actor(user_id, subject)
     try:
         visible = await check_business_action(
             actor,
@@ -275,7 +283,10 @@ async def authorize_preview_entry(
 
     session_reason = await _session_invalid_reason(user_id, tenant_id, subject, access_token)
     if session_reason:
-        return {"decision": DECISION_LOGIN, "reason": session_reason}
+        return {
+            "decision": DECISION_UNAVAILABLE if session_reason == "auth_service_unavailable" else DECISION_LOGIN,
+            "reason": session_reason,
+        }
 
     row = await _resolve_preview_session(session)
     if row is None:
@@ -374,11 +385,17 @@ async def _load_app_by_id(app_id: str) -> App | None:
 async def _session_invalid_reason(user_id: int, tenant_id: int, subject: dict, access_token: str) -> str | None:
     """The session checks the HTTP middleware performs and a local JWT decode does not.
 
-    Same order and same helpers as ``CustomMiddleware``, so a session the platform
-    has already signed out cannot keep opening hosted apps — in particular the
-    single-login policy: with ``allow_multi_login`` off, a JWT that is no longer the
-    user's current session is refused here exactly as it is on ``/api/v1``.
+    Platform sessions use the authoritative session service, matching the API
+    middleware. Legacy tokens retain the old single-login and blacklist checks.
     """
+    if subject.get("platform_session"):
+        from bisheng.user.platform_auth_runtime import platform_auth_service
+
+        try:
+            await platform_auth_service().inspect(access_token)
+        except PlatformAuthError as exc:
+            return exc.reason
+        return None
     if not await _validate_token_version(user_id, int(subject.get("token_version", 0) or 0)):
         return "token_version_mismatch"
     if not await _validate_current_session_token(user_id, access_token):

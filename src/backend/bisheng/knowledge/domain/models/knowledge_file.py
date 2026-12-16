@@ -8,9 +8,11 @@ from pydantic import field_validator
 from sqlalchemy import Column, DateTime, Index, Integer, String, Text, or_, text
 from sqlmodel import Field, col, delete, func, select, update
 
+from bisheng.common.errcode.http_error import NotFoundError
 from bisheng.common.models.base import SQLModelSerializable
 from bisheng.core.database import get_async_db_session, get_sync_db_session
 from bisheng.core.database.dialect_helpers import UPDATE_TIME_SERVER_DEFAULT, JsonType
+from bisheng.core.database.tenant_filter import apply_strict_tenant_filter
 from bisheng.database.base import async_get_count, get_count
 
 KNOWLEDGE_FILE_NAME_MAX_LENGTH = 500
@@ -67,6 +69,7 @@ class ParseType(Enum):
     MINERU = "mineru"
     MINERU_V4 = "mineru_v4"
     PADDLE_OCR = "paddle_ocr"
+    MINICPM_OCR = "minicpm_ocr"
 
 
 class FileSource(Enum):
@@ -339,7 +342,7 @@ class KnowledgeFileDao(KnowledgeFileBase):
             rows = (await session.exec(statement)).all()
         found: set[int] = set()
         for row in rows:
-            value = row[0] if isinstance(row, (tuple, list)) else getattr(row, "knowledge_id", row)
+            value = row[0] if isinstance(row, tuple | list) else getattr(row, "knowledge_id", row)
             found.add(int(value))
         return found
 
@@ -376,14 +379,22 @@ class KnowledgeFileDao(KnowledgeFileBase):
     @classmethod
     def delete_batch(cls, file_ids: list[int]) -> bool:
         with get_sync_db_session() as session:
-            session.exec(delete(KnowledgeFile).where(KnowledgeFile.id.in_(file_ids)))
+            session.exec(
+                apply_strict_tenant_filter(delete(KnowledgeFile), KnowledgeFile.tenant_id).where(
+                    KnowledgeFile.id.in_(file_ids)
+                )
+            )
             session.commit()
             return True
 
     @classmethod
     async def adelete_batch(cls, file_ids: list[int]) -> bool:
         async with get_async_db_session() as session:
-            await session.exec(delete(KnowledgeFile).where(KnowledgeFile.id.in_(file_ids)))
+            await session.exec(
+                apply_strict_tenant_filter(delete(KnowledgeFile), KnowledgeFile.tenant_id).where(
+                    KnowledgeFile.id.in_(file_ids)
+                )
+            )
             await session.commit()
             return True
 
@@ -472,7 +483,7 @@ class KnowledgeFileDao(KnowledgeFileBase):
     def update_file_status(cls, file_ids: list[int], status: KnowledgeFileStatus, reason: str | None = None):
         """Batch update file status"""
         statement = (
-            update(KnowledgeFile)
+            apply_strict_tenant_filter(update(KnowledgeFile), KnowledgeFile.tenant_id)
             .where(KnowledgeFile.id.in_(file_ids))
             .values(status=status.value, remark=_limit_remark(reason))
         )
@@ -484,7 +495,7 @@ class KnowledgeFileDao(KnowledgeFileBase):
     async def aupdate_file_status(cls, file_ids: list[int], status: KnowledgeFileStatus, reason: str | None = None):
         """Batch update file status"""
         statement = (
-            update(KnowledgeFile)
+            apply_strict_tenant_filter(update(KnowledgeFile), KnowledgeFile.tenant_id)
             .where(KnowledgeFile.id.in_(file_ids))
             .values(status=status.value, remark=_limit_remark(reason))
         )
@@ -492,26 +503,14 @@ class KnowledgeFileDao(KnowledgeFileBase):
             await session.exec(statement)
             await session.commit()
 
-    @classmethod
-    def get_file_by_condition(cls, knowledge_id: int, md5_: str | None = None, file_name: str | None = None):
-        with get_sync_db_session() as session:
-            sql = select(KnowledgeFile).where(KnowledgeFile.knowledge_id == knowledge_id)
-            if md5_ and file_name:
-                sql = sql.where(or_(KnowledgeFile.md5 == md5_, KnowledgeFile.file_name == file_name))
-            elif md5_:
-                sql = sql.where(KnowledgeFile.md5 == md5_)
-            elif file_name:
-                sql = sql.where(KnowledgeFile.file_name == file_name)
-            return session.exec(sql).all()
+    @staticmethod
+    def _current_version_filter():
+        """Rows the file list can show: legacy rows without any version, or the primary of their chain.
 
-    @classmethod
-    async def get_repeat_file(cls, knowledge_id: int, md5_: str | None = None, file_name: str | None = None):
-        # Mirror the list-rendering rule: hide files that are no longer the
-        # primary version of any chain. Legacy files (no version row at all)
-        # still count as visible. Otherwise an orphaned non-primary leftover
-        # from a botched set_primary / link flow would invisibly block uploads
-        # of the same md5 because the UI says "nothing here" but the dup
-        # checker can still see it.
+        Non-primary revisions are hidden from the list, so upload dedup must not
+        match them either -- otherwise a leftover the user can neither see nor
+        delete keeps rejecting every re-upload of the same content or name.
+        """
         from sqlalchemy import exists
 
         from bisheng.knowledge.domain.models.knowledge_document_version import (
@@ -526,14 +525,43 @@ class KnowledgeFileDao(KnowledgeFileBase):
         any_version = select(KnowledgeDocumentVersion.id).where(
             KnowledgeDocumentVersion.knowledge_file_id == KnowledgeFile.id
         )
-
-        sql = select(KnowledgeFile).where(KnowledgeFile.knowledge_id == knowledge_id)
-        sql = sql.where(
-            or_(
-                ~exists(any_version),  # legacy file outside the version system
-                exists(primary_version),  # current primary of its chain
-            )
+        return or_(
+            ~exists(any_version),  # legacy file outside the version system
+            exists(primary_version),  # current primary of its chain
         )
+
+    @classmethod
+    def get_file_by_condition(
+        cls,
+        knowledge_id: int,
+        md5_: str | None = None,
+        file_name: str | None = None,
+        current_versions_only: bool = False,
+    ):
+        """Files of one knowledge base matching md5 OR name.
+
+        ``current_versions_only`` is for upload dedup: it applies the same rule as
+        the file list (see ``_current_version_filter``). Callers that need every
+        physical row, such as copying a whole knowledge base, leave it off.
+        """
+        with get_sync_db_session() as session:
+            sql = select(KnowledgeFile).where(KnowledgeFile.knowledge_id == knowledge_id)
+            if current_versions_only:
+                sql = sql.where(cls._current_version_filter())
+            if md5_ and file_name:
+                sql = sql.where(or_(KnowledgeFile.md5 == md5_, KnowledgeFile.file_name == file_name))
+            elif md5_:
+                sql = sql.where(KnowledgeFile.md5 == md5_)
+            elif file_name:
+                sql = sql.where(KnowledgeFile.file_name == file_name)
+            return session.exec(sql).all()
+
+    @classmethod
+    async def get_repeat_file(cls, knowledge_id: int, md5_: str | None = None, file_name: str | None = None):
+        # Same visibility rule as the upload write path (get_file_by_condition with
+        # current_versions_only=True), so the precheck and the real dedup agree.
+        sql = select(KnowledgeFile).where(KnowledgeFile.knowledge_id == knowledge_id)
+        sql = sql.where(cls._current_version_filter())
 
         if md5_ and file_name:
             sql = sql.where(or_(KnowledgeFile.md5 == md5_, KnowledgeFile.file_name == file_name))
@@ -563,6 +591,17 @@ class KnowledgeFileDao(KnowledgeFileBase):
             return session.exec(select(KnowledgeFile).where(KnowledgeFile.id.in_(file_ids))).all()
 
     @classmethod
+    def list_document_ids(cls, knowledge_id: int) -> list[int]:
+        """Return non-directory file ids stored in one knowledge container."""
+        statement = select(KnowledgeFile.id).where(
+            KnowledgeFile.knowledge_id == knowledge_id,
+            KnowledgeFile.file_type != FileType.DIR.value,
+        )
+        with get_sync_db_session() as session:
+            rows = session.exec(statement).all()
+        return [int(row if isinstance(row, int) else row[0]) for row in rows]
+
+    @classmethod
     async def aget_file_by_ids(cls, file_ids: list[int]) -> list[KnowledgeFile]:
         if not file_ids:
             return []
@@ -574,14 +613,14 @@ class KnowledgeFileDao(KnowledgeFileBase):
     def _build_file_filters_statement(
         cls,
         statement,
-        file_name: str = None,
-        status: list[int] = None,
-        file_ids: list[int] = None,
-        file_level_path: str = None,
-        extra_file_ids: list[int] = None,
+        file_name: str | None = None,
+        status: list[int] | None = None,
+        file_ids: list[int] | None = None,
+        file_level_path: str | None = None,
+        extra_file_ids: list[int] | None = None,
         *,
-        order_by: str = None,
-        order_field: str = None,
+        order_by: str | None = None,
+        order_field: str | None = None,
         order_sort: str = "desc",
     ):
         and_statement = []
@@ -622,11 +661,11 @@ class KnowledgeFileDao(KnowledgeFileBase):
     def get_file_by_filters(
         cls,
         knowledge_id: int,
-        file_name: str = None,
-        status: list[int] = None,
+        file_name: str | None = None,
+        status: list[int] | None = None,
         page: int = 0,
         page_size: int = 0,
-        file_ids: list[int] = None,
+        file_ids: list[int] | None = None,
     ) -> list[KnowledgeFile]:
         statement = select(KnowledgeFile).where(KnowledgeFile.knowledge_id == knowledge_id)
         statement = cls._build_file_filters_statement(statement, file_name, status, file_ids, order_by="update_time")
@@ -639,13 +678,13 @@ class KnowledgeFileDao(KnowledgeFileBase):
     async def aget_file_by_filters(
         cls,
         knowledge_id: int,
-        file_name: str = None,
-        status: list[int] = None,
-        file_ids: list[int] = None,
-        extra_file_ids: list[int] = None,
-        file_level_path: str = None,
-        order_by: str = None,
-        order_field: str = None,
+        file_name: str | None = None,
+        status: list[int] | None = None,
+        file_ids: list[int] | None = None,
+        extra_file_ids: list[int] | None = None,
+        file_level_path: str | None = None,
+        order_by: str | None = None,
+        order_field: str | None = None,
         order_sort: str = "desc",
         *,
         page: int = 0,
@@ -721,11 +760,11 @@ class KnowledgeFileDao(KnowledgeFileBase):
     async def acount_file_by_filters(
         cls,
         knowledge_id: int,
-        file_name: str = None,
-        status: list[int] = None,
-        file_ids: list[int] = None,
-        extra_file_ids: list[int] = None,
-        file_level_path: str = None,
+        file_name: str | None = None,
+        status: list[int] | None = None,
+        file_ids: list[int] | None = None,
+        extra_file_ids: list[int] | None = None,
+        file_level_path: str | None = None,
     ) -> int:
         statement = select(func.count()).where(KnowledgeFile.knowledge_id == knowledge_id)
         statement = cls._build_file_filters_statement(
@@ -755,7 +794,11 @@ class KnowledgeFileDao(KnowledgeFileBase):
 
     @classmethod
     def count_file_by_filters(
-        cls, knowledge_id: int, file_name: str = None, status: list[int] = None, file_ids: list[int] = None
+        cls,
+        knowledge_id: int,
+        file_name: str | None = None,
+        status: list[int] | None = None,
+        file_ids: list[int] | None = None,
     ) -> int:
         statement = select(func.count(KnowledgeFile.id)).where(KnowledgeFile.knowledge_id == knowledge_id)
         if file_name:
@@ -769,7 +812,11 @@ class KnowledgeFileDao(KnowledgeFileBase):
 
     @classmethod
     async def async_count_file_by_filters(
-        cls, knowledge_id: int, file_name: str = None, status: list[int] = None, file_ids: list[int] = None
+        cls,
+        knowledge_id: int,
+        file_name: str | None = None,
+        status: list[int] | None = None,
+        file_ids: list[int] | None = None,
     ) -> int:
         statement = select(func.count(KnowledgeFile.id)).where(KnowledgeFile.knowledge_id == knowledge_id)
         if file_name:
@@ -807,7 +854,9 @@ class KnowledgeFileDao(KnowledgeFileBase):
         if not file_ids:
             return
 
-        statement = update(KnowledgeFile).where(col(KnowledgeFile.id).in_(file_ids))
+        statement = apply_strict_tenant_filter(update(KnowledgeFile), KnowledgeFile.tenant_id).where(
+            col(KnowledgeFile.id).in_(file_ids)
+        )
 
         statement = statement.values(status=status.value)
 
@@ -978,7 +1027,9 @@ class KnowledgeFileDao(KnowledgeFileBase):
         :return: None
         """
 
-        statement = update(KnowledgeFile).where(col(KnowledgeFile.id) == file_id)
+        statement = apply_strict_tenant_filter(update(KnowledgeFile), KnowledgeFile.tenant_id).where(
+            col(KnowledgeFile.id) == file_id
+        )
 
         statement = statement.values(updater_id=updater_id, updater_name=updater_name)
         with get_sync_db_session() as session:
@@ -1018,7 +1069,9 @@ class QAKnoweldgeDao(QAKnowledgeBase):
             return session.exec(select(QAKnowledge).where(QAKnowledge.id == qa_id)).first()
 
     @classmethod
-    def get_qa_knowledge_by_name(cls, question: list[str], knowledge_id: int, exclude_id: int = None) -> QAKnowledge:
+    def get_qa_knowledge_by_name(
+        cls, question: list[str], knowledge_id: int, exclude_id: int | None = None
+    ) -> QAKnowledge:
         from bisheng.core.database.dialect_helpers import json_array_contains
 
         with get_sync_db_session() as session:
@@ -1042,9 +1095,14 @@ class QAKnoweldgeDao(QAKnowledgeBase):
         return qa_knowledge
 
     @classmethod
-    def delete_batch(cls, qa_ids: list[int]) -> bool:
+    def delete_batch(cls, qa_ids: list[int], *, knowledge_id: int | None = None, tenant_id: int | None = None) -> bool:
+        statement = delete(QAKnowledge).where(QAKnowledge.id.in_(qa_ids))
+        if knowledge_id is not None:
+            if tenant_id is None:
+                raise ValueError("QA deletion requires tenant scope")
+            statement = statement.where(QAKnowledge.knowledge_id == knowledge_id, QAKnowledge.tenant_id == tenant_id)
         with get_sync_db_session() as session:
-            session.exec(delete(QAKnowledge).where(QAKnowledge.id.in_(qa_ids)))
+            session.exec(statement)
             session.commit()
             return True
 
@@ -1052,8 +1110,9 @@ class QAKnoweldgeDao(QAKnowledgeBase):
     def select_list(cls, ids: list[int]) -> list[QAKnowledge]:
         with get_sync_db_session() as session:
             QAKnowledges = session.exec(select(QAKnowledge).where(QAKnowledge.id.in_(ids))).all()
-        if not QAKnowledges:
-            raise ValueError("Knowledge base does not exist")
+        # Never let a partially filtered batch feed its original IDs to a write.
+        if not ids or {row.id for row in QAKnowledges} != set(ids):
+            raise NotFoundError()
         return QAKnowledges
 
     @classmethod
@@ -1122,7 +1181,9 @@ class QAKnoweldgeDao(QAKnowledgeBase):
         :return:
         """
 
-        statement = update(QAKnowledge).where(col(QAKnowledge.id).in_(qa_ids))
+        statement = apply_strict_tenant_filter(update(QAKnowledge), QAKnowledge.tenant_id).where(
+            col(QAKnowledge.id).in_(qa_ids)
+        )
 
         statement = statement.values(status=status.value).values(remark=_limit_remark(remark))
         with get_sync_db_session() as session:
@@ -1140,7 +1201,9 @@ class QAKnoweldgeDao(QAKnowledgeBase):
         :return:
         """
 
-        statement = update(QAKnowledge).where(col(QAKnowledge.knowledge_id) == knowledge_id)
+        statement = apply_strict_tenant_filter(update(QAKnowledge), QAKnowledge.tenant_id).where(
+            col(QAKnowledge.knowledge_id) == knowledge_id
+        )
 
         statement = statement.values(status=status.value).values(remark=_limit_remark(remark))
         with get_sync_db_session() as session:

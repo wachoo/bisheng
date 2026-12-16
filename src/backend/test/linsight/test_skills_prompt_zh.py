@@ -13,8 +13,11 @@ from unittest.mock import MagicMock
 from deepagents.backends.filesystem import FilesystemBackend
 from langchain_core.messages import SystemMessage
 
-from bisheng.linsight.domain.services.agent_factory import SKILL_SELECTED_NOTE, SkillSelectionMiddleware
-from bisheng.linsight.domain.services.skills_prompt import LINSIGHT_SKILLS_HEADING, LinsightSkillsMiddleware
+from bisheng.linsight.domain.services.skills_prompt import (
+    LINSIGHT_SKILLS_HEADING,
+    SKILL_SELECTED_NOTE,
+    LinsightSkillsMiddleware,
+)
 
 
 class _Request:
@@ -40,13 +43,11 @@ def _render(root, selected: list[str] | None = None) -> str:
     skills = LinsightSkillsMiddleware(
         backend=FilesystemBackend(root_dir=str(root), virtual_mode=True),
         sources=[("/skills/", "Skills")],
+        selected_names=selected or [],
+        tool_names={"read_file"},
     )
     loaded = skills.before_agent({}, MagicMock(), {"configurable": {}})
     request = skills.modify_request(_Request(loaded, SystemMessage(content="base")))
-    if selected is not None:
-        request = SkillSelectionMiddleware(selected_names=selected, tool_names={"read_file"}).wrap_model_call(
-            request, lambda item: item
-        )
     return _text(request.system_message)
 
 
@@ -91,5 +92,7 @@ def test_selection_note_still_lands_on_the_row(tmp_path):
 
 
 def test_name_matches_the_framework_class_for_checkpoint_resume():
-    middleware = LinsightSkillsMiddleware(backend=MagicMock(), sources=[("/skills/", "Skills")])
+    middleware = LinsightSkillsMiddleware(
+        backend=MagicMock(), sources=[("/skills/", "Skills")], selected_names=[], tool_names=set()
+    )
     assert middleware.name == "SkillsMiddleware"

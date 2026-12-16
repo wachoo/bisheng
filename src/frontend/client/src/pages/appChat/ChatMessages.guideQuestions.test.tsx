@@ -5,21 +5,27 @@ import { emitAreaTextEvent } from './useAreaText';
 
 let mockRunning = { guideWord: ['Example question'], error: { code: '', data: null }, inputDisabled: false, inputForm: false as boolean | object };
 let mockFlow = { flow_type: 5, runtime_driver: 'legacy' };
+type PresentedUserMessage = { kind: 'user'; category: 'question'; raw: { user_id: number; user_name: string } };
+let mockUserMessage: PresentedUserMessage | undefined;
 jest.mock('recoil', () => ({ useRecoilValue: (key: string) => key === 'running' ? mockRunning : key === 'chat' ? { flow: mockFlow } : {} }));
 jest.mock('./store/atoms', () => ({ currentRunningState: 'running', currentChatState: 'chat', bishengConfState: 'config' }));
 jest.mock('~/store', () => ({ __esModule: true, default: { LaTeXParsing: 'latex' } }));
 jest.mock('./useMessages', () => ({ useMessage: () => ({ messages: [], chatId: 'assistant-chat', messageScrollRef: { current: null } }) }));
-jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key, useAuthContext: () => ({ user: {} }) }));
+jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key, useAuthContext: () => ({ user: { id: '7', username: 'Viewer', avatar: '/private-avatar.png' } }) }));
 jest.mock('@bisheng/chat', () => ({
-  ConversationMessages: ({ slots }) => <>{slots.content('user', { kind: 'user', raw: {} })}
-    {slots.content('answer', { kind: 'answer', raw: {} })}</>,
+  ConversationMessages: ({ slots }: { slots: { avatar: (message: PresentedUserMessage) => React.ReactNode; title: (message: PresentedUserMessage) => string; content: (text: string, message: { kind: string; raw: Record<string, unknown> }) => React.ReactNode } }) => (
+    <>
+      {mockUserMessage ? <>{slots.avatar(mockUserMessage)}{slots.title(mockUserMessage)}</> : null}
+      {slots.content('user', { kind: 'user', raw: {} })}
+      {slots.content('answer', { kind: 'answer', raw: {} })}
+    </>
+  ),
   SuggestedQuestions: ({ questions, onSelect }: { questions: string[]; onSelect: (value: string) => void }) => <>{questions.map(question => <button key={question} onClick={() => onSelect(question)}>{question}</button>)}</>,
 }));
-jest.mock('@bisheng/chat/core', () => ({ messagesForPresentation: () => [], createRunLabels: () => ({}) }));
+jest.mock('@bisheng/chat/core', () => ({ ...jest.requireActual('@bisheng/chat/core'), messagesForPresentation: () => [], createRunLabels: () => ({}) }));
 jest.mock('~/components/Chat/MessageSelection', () => ({ SelectionMessagesProvider: ({ children }: React.PropsWithChildren) => <>{children}</>, SelectAllBelowBanner: () => null, MessageCheckbox: () => null }));
-jest.mock('~/components/ui/Avatar', () => ({ Avatar: () => null, AvatarImage: () => null, AvatarName: () => null }));
 jest.mock('./components/ClientChatMarkdown', () => ({
-  ClientChatMarkdown: ({ content, assistantOutputLinks }) => <span data-testid={content}>{String(assistantOutputLinks)}</span>,
+  ClientChatMarkdown: ({ content, assistantOutputLinks }: { content: string; assistantOutputLinks?: boolean }) => <span data-testid={content}>{String(assistantOutputLinks)}</span>,
 }));
 jest.mock('./components/ClientMessageFooter', () => ({ ClientMessageFooter: () => null }));
 jest.mock('./components/ClientMessageAttachments', () => ({ ClientMessageAttachments: () => null }));
@@ -30,6 +36,7 @@ jest.mock('./useAreaText', () => ({ emitAreaTextEvent: jest.fn(), EVENT_TYPE: { 
 
 beforeEach(() => {
   mockFlow = { flow_type: 5, runtime_driver: 'legacy' };
+  mockUserMessage = undefined;
   mockRunning = { guideWord: ['Example question'], error: { code: '', data: null }, inputDisabled: false, inputForm: false };
   jest.clearAllMocks();
 });
@@ -74,4 +81,20 @@ it('hides the input form when there is an actual error', () => {
   mockRunning.error.code = '13010';
   open();
   expect(screen.queryByText('Skill form')).not.toBeInTheDocument();
+});
+
+it('uses the author name and shared fallback for read-only or guest conversations', () => {
+  mockUserMessage = { kind: 'user', category: 'question', raw: { user_id: 7, user_name: 'Public author' } };
+  const { rerender } = open();
+  expect(screen.getByAltText('')).toHaveAttribute('src', '/private-avatar.png');
+  expect(screen.getByText('Viewer')).toBeVisible();
+
+  rerender(<ChatMessages title="Assistant" logo={null} readOnly="share-token" />);
+  expect(screen.queryByAltText('')).not.toBeInTheDocument();
+  expect(screen.getByText('P')).toBeVisible();
+  expect(screen.getByText('Public author')).toBeVisible();
+
+  rerender(<ChatMessages title="Assistant" logo={null} readOnly={false} isGuestMode />);
+  expect(screen.queryByAltText('')).not.toBeInTheDocument();
+  expect(screen.getByText('Public author')).toBeVisible();
 });

@@ -17,8 +17,8 @@ router = APIRouter(prefix="/service-accounts", tags=["ServiceAccount"])
 
 
 @router.get("/management-scope", response_model=UnifiedResponseModel[ServiceAccountScopeResult])
-async def management_scope(admin: UserPayload = Depends(get_service_account_admin)):
-    return resp_200(data=await ServiceAccountScopeService.get_scope(admin))
+async def management_scope(request: Request, admin: UserPayload = Depends(get_service_account_admin)):
+    return resp_200(data=await ServiceAccountScopeService.get_scope(admin, request.headers.get("X-Management-Tenant")))
 
 
 @router.put("/management-scope", response_model=UnifiedResponseModel[ServiceAccountScopeResult])
@@ -31,7 +31,11 @@ async def change_management_scope(
         data=await ServiceAccountScopeService.set_scope(
             admin,
             body.tenant_id,
-            {"ip": request.client.host if request.client else None, "ua": request.headers.get("user-agent")},
+            {
+                "ip": request.client.host if request.client else None,
+                "ua": request.headers.get("user-agent"),
+                "from_scope": request.headers.get("X-Management-Tenant"),
+            },
         )
     )
 
@@ -44,16 +48,4 @@ async def owner_candidates(
     _admin: UserPayload = Depends(get_service_account_manager),
 ):
     people, total = await ServiceAccountService.owner_candidates(keyword=keyword, page=page, page_size=page_size)
-    return resp_200(
-        data=PageData(
-            data=[
-                ServiceAccountOwnerCandidate(
-                    user_id=person.user_id,
-                    user_name=person.user_name,
-                    tenant_id=person.tenant_id,
-                )
-                for person in people
-            ],
-            total=total,
-        )
-    )
+    return resp_200(data=PageData(data=people, total=total))

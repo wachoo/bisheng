@@ -81,7 +81,11 @@ def configured(authorized, monkeypatch, tmp_path):
     )
     monkeypatch.setattr(PublishedAssistantService, "get_info", AsyncMock(return_value=assistant))
     links = [SimpleNamespace(tool_id=5, knowledge_id=None)]
-    monkeypatch.setattr(assistant_agent.AssistantLinkDao, "get_assistant_link", AsyncMock(return_value=links))
+
+    async def require_current_source(agent):
+        agent._source_links = tuple(links)
+
+    monkeypatch.setattr(assistant_agent.AssistantAgent, "_require_current_source", require_current_source)
     monkeypatch.setattr("bisheng.core.ai.agent_loop.get_agent_max_iterations", AsyncMock(return_value=12))
 
     async def init_llm(agent):
@@ -100,7 +104,7 @@ def configured(authorized, monkeypatch, tmp_path):
 
     async def tool_visible(user, *, resource_type, resource_id, action):
         assert get_current_permission_actor().fga_subject == "service_account:31"
-        assert (resource_type, resource_id, action) == ("tool", 77, "use")
+        assert (resource_type, resource_id, action) == ("tool", 77, "visible")
         return config.tools_allowed
 
     item = SimpleNamespace(id=5, type=77, name="code", tool_key="bisheng_code_interpreter", is_preset=1)
@@ -137,10 +141,10 @@ def configured(authorized, monkeypatch, tmp_path):
     monkeypatch.setattr(LinsightSkillDao, "list_enabled", AsyncMock(return_value=rows))
 
     async def allowed_actions(login_user, *, actor, resource_ids, resource_type, actions):
-        assert actions == ("use",)
+        assert actions == ("visible",)
         assert actor.fga_subject == "service_account:31" and resource_type == "linsight_skill"
         assert list(resource_ids) == [1]
-        return {"1": {"use"} if config.allowed else {"visible"}}
+        return {"1": {"visible"} if config.allowed else set()}
 
     monkeypatch.setattr(business_authorization, "batch_check_business_actions", allowed_actions)
     return config
@@ -231,6 +235,7 @@ async def test_knowledge_remains_available_when_skill_and_tool_are_denied(config
     configured.allowed = configured.tools_allowed = False
     library = SimpleNamespace(id=42, tenant_id=9, type=1, name="FAQ")
     monkeypatch.setattr(KnowledgeDao, "get_list_by_ids", lambda ids: [library])
+    monkeypatch.setattr(KnowledgeDao, "aget_list_by_ids", AsyncMock(return_value=[library]))
     monkeypatch.setattr(space_flow_retrieval, "abuild_scoped_login_user", AsyncMock())
     monkeypatch.setattr(KnowledgeRag, "afilter_usable_knowledge_ids", AsyncMock(return_value={42}))
     retrieve = AsyncMock(return_value="answer")

@@ -577,6 +577,8 @@ services:
     # Each replica needs its own directory (code-runner-2 overrides this).
     volumes:
       - ${DOCKER_VOLUME_DIRECTORY:-.}/data/sandbox/code-runner-1:/sessions
+      # Prebuilt 3.1 images still ship the stock launcher, which needs shared /tmp.
+      - &office_launcher ./bisheng-sandbox/office-launcher.sh:/usr/lib/libreoffice/program/oosplash:ro
     # Leases live in runner memory only, so dirs left by a previous run are
     # orphans. Clear them before the runner starts (tini stays PID 1).
     command:
@@ -606,6 +608,7 @@ services:
     container_name: bisheng-code-runner-2
     volumes:
       - ${DOCKER_VOLUME_DIRECTORY:-.}/data/sandbox/code-runner-2:/sessions
+      - *office_launcher
 
 # ── 托管应用专用网络 ────────────────────────────────────────────────────
 # runtime-manager 只**读**这张网（docker_backend.py:161-166「网络由部署方创建」），

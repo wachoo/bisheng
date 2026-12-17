@@ -289,6 +289,16 @@ class ContainerExecutor(LocalExecutor):
         if exitcode == 0:
             if workspace:
                 self._copy_out(workspace)
+                # A batch can finish with partial outputs even when soffice failed.
+                # Keep workflow stdout and unrelated stderr out of the advisory.
+                stderr = result.get("stderr") or ""
+                if "[office-conversion-failed]" in stderr:
+                    logs += "\nLibreOffice 子进程曾转换失败。"
+                    if "source file could not be loaded" in stderr:
+                        logs += "有源文件无法加载，请检查输入路径、文件格式和可读性。"
+                    if "[office-conversion-failed] Cannot create private profile" in stderr:
+                        logs += "无法创建临时配置目录，请检查工作区权限和剩余空间。"
+                    logs += "请核对每份输出，仅处理仍缺失或未通过检查的文件。"
         elif reason is not None:
             # The session survives an OOM / CPU kill (only that process died), so
             # the lease is kept; a vanished session is handled by the 404 path.

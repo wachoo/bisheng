@@ -149,6 +149,17 @@ def test_helm_values_match_compose_hardening():
     assert values["env"]["SANDBOX_MAX_SESSIONS"] == "50"
 
 
+def test_office_launcher_on_both_prebuilt_runners_and_new_images():
+    launcher = "bisheng-sandbox/office-launcher.sh"
+    target = "/usr/lib/libreoffice/program/oosplash"
+    assert (_COMPOSE.parent / launcher).is_file()
+    assert f"COPY --chmod=0555 docker/{launcher} {target}" in _DOCKERFILE.read_text(encoding="utf-8")
+    services = yaml.safe_load(_COMPOSE.read_text(encoding="utf-8"))["services"]
+    for name in ("code-runner-1", "code-runner-2"):
+        assert f"./{launcher}:{target}:ro" in services[name]["volumes"]
+        assert "/tmp:mode=755" in services[name]["tmpfs"]
+
+
 def test_compose_sessions_root_is_disk_backed_per_replica():
     """Session dirs and the copy-in spool must not sit on tmpfs (charged to mem_limit)."""
     data = yaml.safe_load(_COMPOSE.read_text(encoding="utf-8"))

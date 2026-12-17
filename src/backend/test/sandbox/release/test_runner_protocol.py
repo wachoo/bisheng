@@ -153,6 +153,83 @@ def test_runner_get_files_is_gzip_tar_of_changes(runner: httpx.Client):
         runner.delete(f"/v1/sessions/{session_id}", headers=lease)
 
 
+@pytest.mark.parametrize(("command", "custom_profile"), [("soffice", False), ("libreoffice", True)])
+def test_runner_renders_pptx_preview(runner: httpx.Client, command: str, custom_profile: bool):
+    session_id, lease = _session(runner)
+    try:
+        code = f"""
+import subprocess
+from pathlib import Path
+
+import fitz
+from pptx import Presentation
+
+deck = Presentation()
+for title in ("第一页", "第二页"):
+    deck.slides.add_slide(deck.slide_layouts[0]).shapes.title.text = title
+deck.save("slides.pptx")
+args = [{command!r}, "--headless"]
+profile = Path("scratch/profile").absolute()
+if {custom_profile!r}:
+    args.append("-env:UserInstallation=" + profile.as_uri())
+subprocess.run(args + ["--convert-to", "pdf", "--outdir", "scratch", "slides.pptx"], check=True)
+if {custom_profile!r}:
+    assert (profile / "user").is_dir()
+with fitz.open("scratch/slides.pdf") as doc:
+    assert len(doc) == 2
+    for i, page in enumerate(doc):
+        page.get_pixmap().save(f"output/page-{{i}}.png")
+"""
+        ran = runner.post(
+            f"/v1/sessions/{session_id}/exec", headers=lease, json={"code": code, "timeout_s": 45}
+        )
+        assert ran.status_code == 200, ran.text
+        assert ran.json()["exitcode"] == 0, ran.json()
+        fetched = runner.get(f"/v1/sessions/{session_id}/files", headers=lease)
+        assert fetched.status_code == 200, fetched.text
+        pages = _untar(fetched.content)
+        for i in range(2):
+            assert pages[f"output/page-{i}.png"].startswith(b"\x89PNG")
+        assert pages["output/page-0.png"] != pages["output/page-1.png"]
+    finally:
+        runner.delete(f"/v1/sessions/{session_id}", headers=lease)
+
+
+def test_parallel_office_conversions_in_one_session(runner: httpx.Client):
+    session_id, lease = _session(runner)
+    try:
+        code = """
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import fitz
+from pptx import Presentation
+
+def convert(i):
+    path = Path(f"scratch/slides-{i}.pptx")
+    title = f"Report {i}"
+    deck = Presentation()
+    deck.slides.add_slide(deck.slide_layouts[0]).shapes.title.text = title
+    deck.save(path)
+    subprocess.run(["soffice", "--headless", "--convert-to", "pdf", "--outdir", "output", path], check=True)
+
+with ThreadPoolExecutor(max_workers=3) as pool:
+    list(pool.map(convert, range(10)))
+for i in range(10):
+    with fitz.open(f"output/slides-{i}.pdf") as pdf:
+        assert pdf[0].get_text().strip() == f"Report {i}"
+failed = subprocess.run(["libreoffice", "--headless", "--convert-to", "pdf", "missing.pptx"], capture_output=True)
+assert failed.returncode != 0 and b"[office-conversion-failed]" in failed.stderr
+assert not list(Path.home().glob(".lo-profile-*"))
+"""
+        ran = runner.post(f"/v1/sessions/{session_id}/exec", headers=lease, json={"code": code, "timeout_s": 45})
+        assert ran.status_code == 200, ran.text
+        assert ran.json()["exitcode"] == 0, ran.json()
+    finally:
+        runner.delete(f"/v1/sessions/{session_id}", headers=lease)
+
+
 def test_runner_deleted_session_is_not_executable(runner: httpx.Client):
     session_id, lease = _session(runner)
     runner.delete(f"/v1/sessions/{session_id}", headers=lease)

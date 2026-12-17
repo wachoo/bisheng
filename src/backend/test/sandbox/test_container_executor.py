@@ -47,6 +47,28 @@ def _posts(fake: FakeRunnerClient) -> list[str]:
     return [url for method, url in fake.calls if method == "POST" and url.rstrip("/").endswith("/v1/sessions")]
 
 
+def test_office_partial_failure_preserves_outputs_and_workflow_stdout(tmp_path, monkeypatch):
+    fake = FakeRunnerClient()
+    fake.add_replica("http://runner-a:8080")
+    executor = _exe(fake)
+    result = {"exitcode": 0, "stdout": "done", "stderr": "private detail\n[office-conversion-failed]"}
+    monkeypatch.setattr(executor, "_exec", lambda *args: result)
+    copied = []
+    monkeypatch.setattr(executor, "_copy_out", copied.append)
+    assert executor.execute_code("pass")[:2] == (0, "done")
+    status, log, _ = executor.execute_code("pass", work_dir=str(tmp_path))
+    assert status == 0 and log.startswith("done")
+    assert "LibreOffice" in log and "private detail" not in log
+    assert copied == [str(tmp_path)]
+    result["stderr"] = "Error: source file could not be loaded\n[office-conversion-failed] private detail"
+    _, log, _ = executor.execute_code("pass", work_dir=str(tmp_path))
+    assert "源文件无法加载" in log and "private detail" not in log
+    result["stderr"] = "[office-conversion-failed] Cannot create private profile"
+    assert "临时配置目录" in executor.execute_code("pass", work_dir=str(tmp_path))[1]
+    result["stderr"] = "unrelated warning"
+    assert executor.execute_code("pass", work_dir=str(tmp_path))[:2] == (0, "done")
+
+
 def test_fake_respects_path_params_across_sessions():
     fake = FakeRunnerClient()
     fake.add_replica("http://runner-a:8080")

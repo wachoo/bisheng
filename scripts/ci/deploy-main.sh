@@ -35,6 +35,11 @@
 #   VERSION         前后端镜像 tag 后缀          默认取 docker/.env 的 VERSION；环境变量优先
 #   SKIP_GIT_SYNC   1 = 跳过 git 同步            默认 0
 #   LOCK_FILE       并发锁文件                   默认 /tmp/bisheng-deploy.lock
+#   PRESERVE_PATHS  同步代码时保留的本地文件（空格分隔，相对部署目录）
+#   HEALTHCHECK_SCHEME  外层代理检查协议          默认 http
+#   HEALTHCHECK_PORT    外层代理检查端口          默认 80
+#   HEALTHCHECK_HOST    外层代理检查 Host 头     默认 gylai.cggc.cn
+#   HEALTHCHECK_INSECURE 1 = curl 跳过证书校验    默认 0
 # =============================================================================
 set -Eeuo pipefail
 
@@ -43,6 +48,11 @@ DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
 DEPLOY_REMOTE="${DEPLOY_REMOTE:-origin}"
 SKIP_GIT_SYNC="${SKIP_GIT_SYNC:-0}"
 LOCK_FILE="${LOCK_FILE:-/tmp/bisheng-deploy.lock}"
+PRESERVE_PATHS="${PRESERVE_PATHS:-}"
+HEALTHCHECK_SCHEME="${HEALTHCHECK_SCHEME:-http}"
+HEALTHCHECK_PORT="${HEALTHCHECK_PORT:-80}"
+HEALTHCHECK_HOST="${HEALTHCHECK_HOST:-gylai.cggc.cn}"
+HEALTHCHECK_INSECURE="${HEALTHCHECK_INSECURE:-0}"
 
 COMPOSE_DIR="${APP_DIR}/docker"
 COMPOSE_FILE="${COMPOSE_DIR}/docker-compose.yml"
@@ -168,6 +178,16 @@ app_git() { ( cd "$APP_DIR" && git "$@" ); }
 if [[ "$SKIP_GIT_SYNC" != "1" ]]; then
   [[ -d "$APP_DIR/.git" ]] || die "$APP_DIR 不是 git 仓库（或用 SKIP_GIT_SYNC=1 跳过同步）"
   info "同步代码：${DEPLOY_REMOTE}/${DEPLOY_BRANCH}（部署目录本地改动会被丢弃）"
+  preserve_dir=""
+  if [[ -n "$PRESERVE_PATHS" ]]; then
+    preserve_dir="$(mktemp -d)"
+    for path in $PRESERVE_PATHS; do
+      if [[ -f "$APP_DIR/$path" ]]; then
+        mkdir -p "$preserve_dir/$(dirname "$path")"
+        cp -p "$APP_DIR/$path" "$preserve_dir/$path"
+      fi
+    done
+  fi
   # 部署目录的 origin 若是 HTTP，通常没有凭据；job 里没有 TTY，git 无法交互输入用户名/密码。
   # CI 环境优先使用 CI_REPOSITORY_URL（内含 gitlab-ci-token），手工执行时可显式设置 DEPLOY_FETCH_URL。
   fetch_url="${DEPLOY_FETCH_URL:-${CI_REPOSITORY_URL:-}}"
@@ -182,6 +202,16 @@ if [[ "$SKIP_GIT_SYNC" != "1" ]]; then
       || die "拉取代码失败：$APP_DIR 的 $DEPLOY_REMOTE 是 HTTP 且没有凭据。手工执行请设置 DEPLOY_FETCH_URL，或给 origin 配置 deploy token（见 docs/ci-cd-main-deploy.md）"
   fi
   app_git checkout -f -B "$DEPLOY_BRANCH" "${DEPLOY_REMOTE}/${DEPLOY_BRANCH}"
+  if [[ -n "$preserve_dir" ]]; then
+    for path in $PRESERVE_PATHS; do
+      if [[ -f "$preserve_dir/$path" ]]; then
+        mkdir -p "$APP_DIR/$(dirname "$path")"
+        cp -p "$preserve_dir/$path" "$APP_DIR/$path"
+        info "已保留部署机本地配置：$path"
+      fi
+    done
+    rm -rf "$preserve_dir"
+  fi
 else
   warn "SKIP_GIT_SYNC=1：使用 $APP_DIR 当前代码"
 fi
@@ -260,11 +290,13 @@ reload_nginx "$FRONTEND_CONTAINER"
 reload_nginx bisheng-tls-proxy
 
 # 信号发送成功时，新进程可能还未接管请求，后端也可能仍在启动。
-# 经 80 端口和正式 Host 验证两层转发，不能只检查前端直连端口 3001。
+# 经外层代理和正式 Host 验证两层转发，不能只检查前端直连端口 3001。
 check_entry() {
-  local path="$1" status
-  status="$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' \
-    -H 'Host: gylai.cggc.cn' "http://127.0.0.1:80$path")" || return 1
+  local path="$1" status curl_opts=(-sS --max-time 5 -o /dev/null -w '%{http_code}')
+  [[ "$HEALTHCHECK_INSECURE" == "1" ]] && curl_opts+=(-k)
+  status="$(curl --noproxy '*' "${curl_opts[@]}" \
+    -H "Host: $HEALTHCHECK_HOST" \
+    "${HEALTHCHECK_SCHEME}://127.0.0.1:${HEALTHCHECK_PORT}${path}")" || return 1
   if [[ "$status" != 200 ]]; then
     warn "外层代理 $path 返回 HTTP $status"
     return 1

@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 MAX_FILES = 4
 MAX_TEXT = 60000
 MAX_IMAGE = 2 * 1024 * 1024
+DEFAULT_ATTACHMENT_MAX_SIZE_MB = 10
 IMAGE_TYPES = {"png": "image/png", "jpeg": "image/jpeg", "jpg": "image/jpeg", "webp": "image/webp"}
 TEXT_TYPES = {"txt", "md", "csv", "json", "py", "js", "ts", "sql", "yaml", "yml", "log"}
 DOC_TYPES = {"pdf", "docx", "pptx", "xlsx"}
@@ -139,7 +140,12 @@ async def prepare_file(upload, user_id, model, assistant, use_ocr, check_vision)
     ext = Path(name).suffix.lower().lstrip(".")
     if ext not in IMAGE_TYPES.keys() | TEXT_TYPES | DOC_TYPES:
         raise ValueError("暂不支持此格式。可上传 PDF、Office 文档、文本、代码或 PNG/JPEG/WebP 图片。")
-    limit = MAX_IMAGE if ext in IMAGE_TYPES else 10 * 1024 * 1024
+    if ext in IMAGE_TYPES:
+        limit = MAX_IMAGE
+    else:
+        env_conf = settings.get_from_db("env") or {}
+        limit_mb = int(env_conf.get("assistant_attachment_max_size_mb") or DEFAULT_ATTACHMENT_MAX_SIZE_MB)
+        limit = limit_mb * 1024 * 1024
     raw = await upload.read(limit + 1)
     if not raw or len(raw) > limit:
         raise ValueError(f"文件为空或超过 {limit // 1024 // 1024} MB，请重新选择。")

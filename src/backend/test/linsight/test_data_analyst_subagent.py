@@ -134,6 +134,13 @@ def test_delegation_line_without_skills_does_not_point_at_a_missing_section():
     assert "写有连接方式的文件路径" in prompt
 
 
+def test_batch_failure_guidance_requires_code_interpreter():
+    for rule in ("脱敏的错误摘要", "部分成功时让外层脚本正常结束", "只对失败项串行补做"):
+        assert rule in agent_factory._build_direct_system_prompt({CODE_INTERPRETER_TOOL})
+        assert rule in agent_factory._build_linsight_system_prompt(False, has_code_interpreter=True)
+        assert rule not in agent_factory._build_direct_system_prompt(set())
+
+
 def test_data_analyst_prompt_contract():
     prompt = agent_factory._build_data_analyst_subagent([_code_interpreter])["system_prompt"]
 

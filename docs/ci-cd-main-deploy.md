@@ -1,4 +1,4 @@
-# main 分支自动部署（GitLab CI/CD）
+# main / test 分支自动部署（GitLab CI/CD）
 
 MR 合入 `main` 后自动构建前后端镜像并发布到部署机，等价于人工执行：
 
@@ -14,15 +14,33 @@ cd ../../docker && docker compose --env-file .env -f docker-compose.yml up -d ba
 
 ## 流水线
 
-只有一个 job `deploy:main`（stage: deploy），rule 决定何时创建：
+两个 job（stage: deploy），rule 决定何时创建：
 
 | 来源 | 行为 |
 |------|------|
-| push 到 `main`（即 MR 合入后） | 自动执行 |
-| 页面 **Run pipeline**（分支 `main`） | 手动执行，用于补发 / 回滚 |
+| push 到 `main`（即 MR 合入后） | 自动执行 `deploy:main` |
+| 页面 **Run pipeline**（分支 `main`） | 手动执行 `deploy:main`，用于补发 / 回滚 |
+| push 到 `test`（即 MR 合入后） | 自动执行 `deploy:test` |
+| 页面 **Run pipeline**（分支 `test`） | 手动执行 `deploy:test`，用于补发 / 回滚 |
 | 其他分支、MR 流水线 | 不创建 job |
 
-`resource_group: gwork-deploy` + 脚本内 `flock` 双重保证同一时间只有一个发布。
+`resource_group`（main: `gwork-deploy`，test: `gwork-deploy-test`）+ 脚本内 `flock` 保证各环境同一时间只有一个发布。
+
+### test 分支
+
+与 main 使用同一脚本，通过 job 变量区分：部署机 `10.61.11.62`，部署目录 `/app/gwork`，镜像 tag 沿用 `v3.1.0`，runner tag `gwork-deploy-test`，锁文件 `/tmp/bisheng-deploy-test.lock`。部署机准备流程同下文，差异仅 runner 注册命令：
+
+```bash
+sudo gitlab-runner register \
+  --non-interactive \
+  --url http://10.20.2.33/gitlab \
+  --token glrt-xxxxxxxxxxxxxxxxxxxx \
+  --executor shell \
+  --tag-list gwork-deploy-test \
+  --description "gwork-deploy-test-centos"
+```
+
+部署目录 `/app/gwork` 需为仓库 clone（当前分支可任意，脚本会自动 checkout 到 `test`），`docker/.env` 中 `VERSION=v3.1.0`（或镜像名用 `${VERSION}`）。测试机外层反代为自签 HTTPS，发布时通过 `PRESERVE_PATHS` 保留本地 `docker/nginx/tls/conf.d/bisheng.conf`，健康检查走 `https://127.0.0.1:443`。
 
 脚本内部顺序：同步 `origin/main` → 把当前镜像备份为 `<image>-prev`（只保留最近一次）→ 用 `bisheng-backend:<VERSION>` / `bisheng-frontend:<VERSION>` 构建（仓库名取自 `.env`，不生成 `<VERSION>-<sha>` 新 tag、不改 `.env`）→ `docker compose config -q` 校验 → `up -d`（镜像 ID 未变化的服务不重建）→ `nginx -s reload`（3 次重试）。
 

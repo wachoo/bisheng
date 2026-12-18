@@ -1,8 +1,8 @@
-# BiSheng 主分支持续部署（集成 = 构建镜像，部署 = 重建容器）
+# BiSheng main / test 分支持续部署（集成 = 构建镜像，部署 = 重建容器）
 #
-# 触发方式：MR 合入 main 后 GitLab 产生 push 事件 → 自动运行 deploy:main。
-# 执行器：部署机上的 shell runner（tag: gwork-deploy）。发布要用宿主机的
-#         docker / docker compose / /Data1 部署目录，所以不能跑在容器执行器里。
+# 触发方式：MR 合入 main / test 后 GitLab 产生 push 事件 → 自动运行对应部署。
+# 执行器：部署机上的 shell runner（main: gwork-deploy，test: gwork-deploy-test）。
+#         发布要用宿主机的 docker / docker compose / 部署目录，不能跑在容器执行器里。
 # 一次性准备（runner 注册、目录、.env）见 docs/ci-cd-main-deploy.md。
 stages:
   - deploy
@@ -30,6 +30,35 @@ deploy:main:
       when: on_success
     # 页面手动 Run pipeline（main）：手动补发 / 回滚
     - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "web"'
+      when: manual
+    - when: never
+  script:
+    - echo "deploy commit=$CI_COMMIT_SHORT_SHA branch=$CI_COMMIT_BRANCH pipeline=$CI_PIPELINE_ID"
+    - bash scripts/ci/deploy-main.sh
+
+deploy:test:
+  stage: deploy
+  tags:
+    - gwork-deploy-test
+  # 与 main 分开排队，互不阻塞
+  resource_group: gwork-deploy-test
+  interruptible: false
+  timeout: 2h
+  variables:
+    APP_DIR: /app/gwork
+    DEPLOY_BRANCH: test
+    LOCK_FILE: /tmp/bisheng-deploy-test.lock
+    # 测试机 tls 反代为自签 HTTPS，且配置需独立于仓库保留
+    PRESERVE_PATHS: docker/nginx/tls/conf.d/bisheng.conf
+    HEALTHCHECK_SCHEME: https
+    HEALTHCHECK_PORT: "443"
+    HEALTHCHECK_INSECURE: "1"
+  rules:
+    # 合入 test 触发的 push 流水线：自动部署
+    - if: '$CI_COMMIT_BRANCH == "test" && $CI_PIPELINE_SOURCE == "push"'
+      when: on_success
+    # 页面手动 Run pipeline（test）：手动补发 / 回滚
+    - if: '$CI_COMMIT_BRANCH == "test" && $CI_PIPELINE_SOURCE == "web"'
       when: manual
     - when: never
   script:

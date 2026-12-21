@@ -20,6 +20,7 @@ import {
   isKnowledgeItemUploading,
 } from "../knowledgeUtils";
 import FileIconRenderer from "./FileIcon";
+import { SearchResultPath } from "./SearchResultPath";
 import { getEmbeddedKnowledgeFileReader } from "../FilePreview/KnowledgeFilePreviewOverlay";
 import { SELECTION_CHECKBOX_CLASS } from "./selectionCheckboxStyles";
 import TagGroup from "./TagGroup";
@@ -391,7 +392,8 @@ export function FileListRow({
       onClick={handleRowClick}
       className={cn(
         // Zebra base (Figma 13198:75866) — selection / drag-over / hover paint over it.
-        "group relative flex h-14 items-center gap-2 px-4 transition-colors",
+        "group relative flex items-center gap-2 px-4 transition-colors",
+        file.parentPath === undefined ? "h-14" : "h-[76px]",
         isSelectable && !isCreating && "cursor-pointer",
         index % 2 === 1 ? "bg-[#fbfbfb]" : "bg-white",
         isFolderDragOver && "bg-blue-100",
@@ -492,6 +494,8 @@ export function FileListRow({
                   </button>
                 )}
             </div>
+
+            <SearchResultPath file={file} />
 
             {/* Meta line: time | tags | encoding (Figma 13198:75880). */}
             <div className="mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden">

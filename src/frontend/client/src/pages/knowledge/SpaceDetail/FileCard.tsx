@@ -11,6 +11,7 @@ import { SELECTION_CHECKBOX_CLASS } from "./selectionCheckboxStyles";
 import { Card, CardContent } from "~/components/ui/Card";
 import { cn } from "~/utils";
 import FileIconRenderer from "./FileIcon";
+import { SearchResultPath } from "./SearchResultPath";
 import TagGroup from "./TagGroup";
 import { useInlineRename } from "../hooks/useInlineRename";
 import {
@@ -551,6 +552,8 @@ export function FileCard({
             </div>
           )}
 
+          <SearchResultPath file={file} />
+
           {/* Date + tags on a single line */}
           <div className="mt-1 flex min-w-0 items-center gap-1.5 overflow-hidden">
             <span className="shrink-0 text-xs leading-5 text-text-3 tabular-nums">
@@ -587,7 +590,7 @@ export function FileCard({
       onDrop={isFolder && !isUploadingFolderPlaceholder ? onFolderDrop : undefined}
       className={cn(
         "group relative rounded-md overflow-hidden border-[0.5px] p-0 gap-0 py-0 shadow-none max-[767px]:rounded-md",
-        !mobileListMode && "h-[160px]",
+        file.parentPath === undefined ? "h-[160px]" : "h-[184px]",
         cardOpensPreviewOrFolder ? "cursor-pointer" : "cursor-default",
         isSelected ? "bg-blue-50" : isNotParsed ? "bg-[#fbfbfb]" : "bg-white",
         isSelected
@@ -660,7 +663,7 @@ export function FileCard({
           </div>
         )}
         {/* Thumbnail / icon area — flexes to fill the remaining space under
-                    the 160px fixed-height card, leaving the bottom info row at its natural height. */}
+                    the fixed-height card, leaving the bottom info row at its natural height. */}
         <div
           className={cn(
             "relative flex min-h-0 flex-1 p-1.5",
@@ -750,6 +753,8 @@ export function FileCard({
         >
           {/* File name + status */}
           <div className="flex min-w-0 text-xs font-medium">{getStatusText()}</div>
+
+          <SearchResultPath file={file} />
 
           {/* Footer (tags + time) */}
           <div className="flex min-w-0 items-center justify-between gap-2">

@@ -47,3 +47,22 @@ it('ignores a failed request from the space that has already been left', async (
     expect(notify).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Current tags' })).toBeInTheDocument();
 });
+
+it('submits only once when Enter precedes the keyword debounce', async () => {
+    jest.useFakeTimers();
+    try {
+        const onSearch = jest.fn();
+        await act(async () => { render(<CompoundSearchInput spaceId="one" isRoot pageMode onSearch={onSearch} />); });
+        const input = screen.getByRole('textbox');
+        fireEvent.change(input, { target: { value: 'Budget' } });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(onSearch).toHaveBeenCalledWith({ scope: 'all', tagIds: [], keyword: 'Budget' });
+        act(() => { jest.advanceTimersByTime(400); });
+        expect(onSearch).toHaveBeenCalledTimes(1);
+        fireEvent.change(input, { target: { value: 'Budget 2026' } });
+        act(() => { jest.advanceTimersByTime(400); });
+        expect(onSearch).toHaveBeenCalledTimes(2);
+    } finally {
+        jest.useRealTimers();
+    }
+});

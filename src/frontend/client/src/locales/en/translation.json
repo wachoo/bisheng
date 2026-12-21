@@ -1628,6 +1628,7 @@
     "load_html_failed": "Failed to load HTML file",
     "load_pdf_failed": "Failed to load PDF file",
     "loading": "Loading...",
+    "view_mode": "View mode",
     "loading_path": "Loading path...",
     "max_200_chars": "Maximum 200 characters",
     "max_20_chars": "Maximum 50 characters",

@@ -1553,6 +1553,7 @@
     "load_html_failed": "HTMLファイルの読み込みに失敗しました",
     "load_pdf_failed": "PDFファイルの読み込みに失敗しました",
     "loading": "読み込み中...",
+    "view_mode": "表示モード",
     "loading_path": "パスを読み込み中...",
     "max_200_chars": "最大200文字まで",
     "max_20_chars": "最大50文字まで",

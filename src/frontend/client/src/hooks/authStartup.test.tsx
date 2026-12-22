@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import type { ComponentType, PropsWithChildren } from 'react';
+import type { ButtonHTMLAttributes, ComponentType, PropsWithChildren, ReactNode } from 'react';
 // Exercise the existing state model with its real test provider.
 const { RecoilRoot } = jest.requireActual<{ RecoilRoot: ComponentType<PropsWithChildren> }>('recoil');
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -35,6 +35,14 @@ jest.mock('~/hooks/queries/data-provider', () => ({
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
 jest.mock('@bisheng/api-client', () => ({ requestHostAuthRenewal: jest.fn() }));
+jest.mock('@bisheng/ui', () => ({
+  notification: { open: jest.fn() },
+  Button: ({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" {...props}>{children}</button>,
+  StateView: ({ title, description, action }: { title?: ReactNode; description?: ReactNode; action?: ReactNode }) => (
+    <div role="status"><p>{title}</p><p>{description}</p>{action}</div>
+  ),
+  SystemMaintenanceIllustration: () => null,
+}));
 jest.mock('~/utils/platformAdminUrl', () => ({ getPlatformAdminPanelUrl: () => '/admin' }));
 jest.mock('~/components/ui/icon/Loading', () => ({ LoadingIcon: () => <span>Signing out</span> }));
 const profile = (name: string) => ({ id: name, _id: name, name, role: 'USER' });
@@ -114,6 +122,15 @@ it('ignores late tokenUpdated events after logout', async () => {
   await act(async () => { window.dispatchEvent(new CustomEvent('tokenUpdated', { detail: 'old-token' })); });
   expect(mockInitialize).toHaveBeenCalledTimes(calls);
   expect(screen.getByText('anonymous|false')).toBeInTheDocument();
+});
+
+it('shows a friendly retry page when auth initialization fails', async () => {
+  mockInitialize.mockRejectedValueOnce(new Error('auth unavailable'));
+  mount();
+  await screen.findByText('platformAuth.serviceUnavailableTitle');
+  expect(screen.getByText('platformAuth.serviceUnavailableDescription')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'platformAuth.retry' })).toBeInTheDocument();
+  expect(mockGetUser).not.toHaveBeenCalled();
 });
 
 it('does not query identity or mount routes while the mobile host restores a cold WebView', async () => {

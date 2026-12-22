@@ -124,7 +124,7 @@
   },
   "navigation": {
     "detail": "データ明細",
-    "leadDetail": "この明細は経営ダッシュボードから開いてください。",
+    "leadDetail": "この明細はコックピットから開いてください。",
     "unknownDetail": "明細が見つかりません。一つ前に戻ってください。",
     "pendingFeedback": "未対応のフィードバック",
     "backOne": "一つ前に戻る",
@@ -254,7 +254,7 @@
   "timedCount": "時間を完全に計測した成功・失敗タスクは {{count}} 件です。",
   "departmentUsage": "利用部門別の内訳",
   "restrictedRuns": "現在のアカウントでは集計を閲覧できます。個別実行明細には別途権限が必要です。",
-  "leadTitle": "経営ダッシュボード",
+  "leadTitle": "コックピット",
   "monitorTitle": "運用ダッシュボード",
   "leadDescription": "全社の AI 構築、業務成果と資産利用状況",
   "monitorDescription": "Web の実行記録、資産利用とフィードバック",

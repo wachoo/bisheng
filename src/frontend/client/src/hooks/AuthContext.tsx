@@ -18,6 +18,7 @@ import {
   useLogoutUserMutation,
 } from '~/hooks/queries/data-provider';
 import { TAuthConfig, TUserContext, TAuthContext, TResError } from '~/common';
+import { Button, StateView, SystemMaintenanceIllustration } from '@bisheng/ui';
 import { requestHostAuthRenewal } from '@bisheng/api-client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -258,12 +259,30 @@ const AuthContextProvider = ({
     [user, error, isAuthenticated, token, userRole, adminRole, isUserLoading, login, logout],
   );
 
+  const startupIssue = startupFailed || hostPending ? (
+    <main className="flex min-h-[100dvh] w-full bg-bg-page" aria-live="polite">
+      <StateView
+        size="page"
+        className="h-auto flex-1 py-10"
+        image={<SystemMaintenanceIllustration />}
+        title={(
+          <span role="heading" aria-level={1}>
+            {translate(hostPending ? 'platformAuth.hostReconnect' : 'platformAuth.serviceUnavailableTitle')}
+          </span>
+        )}
+        description={translate(hostPending ? 'platformAuth.hostReconnectDescription' : 'platformAuth.serviceUnavailableDescription')}
+        action={(
+          <Button type="button" onClick={() => (hostPending ? requestHostAuthRenewal() : window.location.reload())}>
+            {translate('platformAuth.retry')}
+          </Button>
+        )}
+      />
+    </main>
+  ) : null;
+
   return <AuthContext.Provider value={memoedValue}>{signingOut ? <div className="dsh-chat-startup flex h-full w-full items-center justify-center">
     <LoadingIcon className="w-48 text-primary" />
-  </div> : authReady ? children : (startupFailed || hostPending) ? <div role="status">
-    {translate(hostPending ? 'platformAuth.hostReconnect' : 'platformAuth.serviceUnavailable')}
-    <button type="button" onClick={() => hostPending ? requestHostAuthRenewal() : location.reload()}>{translate('platformAuth.retry')}</button>
-  </div> : null}</AuthContext.Provider>;
+  </div> : authReady ? children : startupIssue}</AuthContext.Provider>;
 };
 
 const useAuthContext = () => {

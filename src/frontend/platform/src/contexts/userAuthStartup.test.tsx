@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useContext, useEffect } from 'react';
+import { useContext, useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import type { AuthEvent } from '@bisheng/api-client';
 import { UserProvider, userContext } from './userContext';
@@ -13,7 +13,18 @@ vi.mock('@/controllers/API', () => ({ delComponentApi: vi.fn(), getComponents: v
 vi.mock('@/components/bs-ui/alertDialog/useConfirm', () => ({ bsConfirm: vi.fn() }));
 vi.mock('@/hooks/useCurrentIdentityRefresh', () => ({ useCurrentIdentityRefresh: vi.fn() }));
 vi.mock('@/routes', () => ({ resolveAdminLandingPath: () => '/admin', resolveRoutePermissions: () => [] }));
-vi.mock('@bisheng/ui', () => ({ notification: { open: vi.fn() } }));
+vi.mock('@bisheng/ui', () => ({
+  notification: { open: vi.fn() },
+  Button: ({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" {...props}>{children}</button>,
+  StateView: ({ title, description, action }: { title?: ReactNode; description?: ReactNode; action?: ReactNode }) => (
+    <div role="status">
+      <p>{title}</p>
+      <p>{description}</p>
+      {action}
+    </div>
+  ),
+  SystemMaintenanceIllustration: () => null,
+}));
 vi.mock('i18next', () => ({ default: { t: (key: string) => key } }));
 const profile = (name: string) => ({ user_id: name, user_name: name, role: 'admin', has_admin_console: true });
 function Child() {
@@ -139,6 +150,8 @@ it('shows a retry action on service failure without mounting business consumers'
   mocks.initialize.mockRejectedValue({ retryable: true });
   mount();
   await screen.findByRole('button', { name: 'platformAuth.retry' });
+  expect(screen.getByText('platformAuth.serviceUnavailableTitle')).toBeInTheDocument();
+  expect(screen.getByText('platformAuth.serviceUnavailableDescription')).toBeInTheDocument();
   expect(mocks.business).not.toHaveBeenCalled();
 });
 it.each([{ kind: 'network' }, { httpStatus: 500 }])('keeps the retry gate when identity loading fails with %j', async error => {

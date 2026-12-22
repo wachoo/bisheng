@@ -10,6 +10,8 @@ import { OAuthConsent } from './index'
 
 vi.mock('@bisheng/ui', () => ({
     Button: ({ variant, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string }) => <button data-variant={variant} {...props} />,
+    StateView: () => null,
+    SystemMaintenanceIllustration: () => null,
     notification: { open: vi.fn() },
 }))
 vi.mock('@/components/bs-icons/loading/LoadingState', () => ({ LoadingState: () => <div role="status" /> }))

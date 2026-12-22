@@ -3313,9 +3313,12 @@
     "signingIn": "ログイン中…",
     "signIn": "ログイン",
     "sessionEnded": "セッションが終了しました。再度ログインしてください。",
+    "serviceUnavailableTitle": "認証サービスを一時的に利用できません",
+    "serviceUnavailableDescription": "現在ログイン状態を確認できません。しばらくしてからもう一度お試しください。問題が続く場合は、管理者にお問い合わせください。",
     "serviceUnavailable": "認証サービスを一時的に利用できません。再試行してください。",
     "upgradeRequired": "クライアントを更新してください。",
     "hostReconnect": "クライアントで再接続してください。",
+    "hostReconnectDescription": "クライアントとの接続が切断されました。クライアントで再接続してから続行してください。",
     "localLogoutUnconfirmed": "端末からログアウトしました。サーバーでの無効化は確認できませんでした。",
     "retry": "再試行",
     "loading": "ログイン状態を復元しています…"

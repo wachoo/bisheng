@@ -178,9 +178,6 @@ async def test_projection_writes_only_missing_types_each_in_its_tenant_context()
     components = SimpleNamespace(facade=object(), marker=SimpleNamespace(wait_until_ready=AsyncMock()))
     with (
         patch.object(init_data, "settings", _settings(openfga=True, multi_tenant=True)),
-        patch.object(
-            init_data, "_builtin_tool_types_by_tenant", AsyncMock(return_value={1: {18}, 3: {30, 38}, 5: {50}})
-        ),
         patch(
             "bisheng.api.services.f048_system_resource_bootstrap.load_system_owned_resource_inventory",
             AsyncMock(return_value=inventory),
@@ -197,8 +194,7 @@ async def test_projection_writes_only_missing_types_each_in_its_tenant_context()
     ):
         await init_data._project_builtin_tool_types()
 
-    # Tenant 5's other preset type (51) is not a built-in type and is not inspected.
-    assert {spec.resource_id for spec in inspect.await_args.args[0]} == {"18", "30", "38", "50"}
+    assert {spec.resource_id for spec in inspect.await_args.args[0]} == {"18", "30", "38", "50", "51"}
     assert written == [(3, 3), (5, 5)]
     assert get_current_tenant_id() is None
 
@@ -207,7 +203,6 @@ async def test_projection_writes_nothing_when_all_current():
     inventory = SimpleNamespace(resources=(_spec(1, 18),))
     runtime = AsyncMock()
     with (
-        patch.object(init_data, "_builtin_tool_types_by_tenant", AsyncMock(return_value={1: {18}})),
         patch(
             "bisheng.api.services.f048_system_resource_bootstrap.load_system_owned_resource_inventory",
             AsyncMock(return_value=inventory),

@@ -526,29 +526,8 @@ async def _ensure_preset_tool(session, tool_key: str) -> bool:
     return True
 
 
-async def _builtin_tool_types_by_tenant() -> dict[int, set[int]]:
-    """Map each tenant to its built-in tool type ids."""
-    from bisheng.core.context.tenant import bypass_tenant_filter
-
-    with bypass_tenant_filter():
-        async with get_async_db_session() as session:
-            rows = (
-                await session.exec(
-                    select(GptsTools.tenant_id, GptsTools.type).where(
-                        GptsTools.tool_key.in_(BUILTIN_TOOL_KEYS),
-                        GptsTools.is_delete == 0,
-                    )
-                )
-            ).all()
-    result: dict[int, set[int]] = {}
-    for tenant_id, type_id in rows:
-        if tenant_id and type_id:
-            result.setdefault(int(tenant_id), set()).add(int(type_id))
-    return result
-
-
 async def _project_builtin_tool_types() -> None:
-    """Project every tenant's built-in tool type that has no permission projection yet.
+    """Project every tenant's preset tool category that has no permission projection yet.
 
     One read finds the gaps, so a healthy startup writes nothing. Each missing
     projection is written in its own tenant context: the projection repository
@@ -563,13 +542,10 @@ async def _project_builtin_tool_types() -> None:
         reconcile_system_owned_resources,
     )
 
-    type_by_tenant = await _builtin_tool_types_by_tenant()
-    if not type_by_tenant:
-        return
     inventory = await load_system_owned_resource_inventory()
-    specs = tuple(
-        spec for spec in inventory.resources if int(spec.resource_id) in type_by_tenant.get(spec.tenant_id, set())
-    )
+    specs = inventory.resources
+    if not specs:
+        return
     missing = [state.resource for state in await inspect_system_owned_resources(specs) if state.state == "MISSING"]
     if not missing:
         return
@@ -586,7 +562,7 @@ async def _project_builtin_tool_types() -> None:
                 apply=True,
                 operator_id=SYSTEM_RESOURCE_BOOTSTRAP_OPERATOR_ID,
             )
-            logger.info("Projected the built-in tool type for tenant {}", spec.tenant_id)
+            logger.info("Projected the preset tool type {} for tenant {}", spec.resource_id, spec.tenant_id)
         except Exception:
             logger.exception("Failed to project the built-in tool type for tenant {}", spec.tenant_id)
         finally:

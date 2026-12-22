@@ -124,7 +124,7 @@
   },
   "navigation": {
     "detail": "Details",
-    "leadDetail": "Open these details from the leadership dashboard.",
+    "leadDetail": "Open these details from the Cockpit.",
     "unknownDetail": "These details could not be found. Go back one level.",
     "pendingFeedback": "Pending feedback",
     "backOne": "Back one level",
@@ -254,7 +254,7 @@
   "timedCount": "Complete timing for {{count}} succeeded or failed executions.",
   "departmentUsage": "Usage by requesting department",
   "restrictedRuns": "This account can view aggregates. Access to individual executions is granted separately.",
-  "leadTitle": "Leadership dashboard",
+  "leadTitle": "Cockpit",
   "monitorTitle": "Operations dashboard",
   "leadDescription": "AI development, business outcomes and asset adoption",
   "monitorDescription": "Web executions, asset usage and feedback",

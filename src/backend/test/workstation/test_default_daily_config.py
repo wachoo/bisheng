@@ -1,9 +1,9 @@
 """Fresh-install defaults for the daily workstation config.
 
 ``_abuild_default_daily_config`` is what a brand-new deployment sees before an
-admin ever saves the 工作台 config. It must ship the two builtin tools the daily
-chat and the linsight task mode are expected to work with out of the box — 联网搜索
-and 代码执行器 — both pre-checked, and with the 技能管理 (skillEntry) toggle on.
+admin ever saves the 工作台 config. It must ship the builtin tools the daily chat
+and the linsight task mode are expected to work with out of the box — 联网搜索,
+代码执行器 and 网页读取 — all pre-checked, and with the 技能管理 (skillEntry) toggle on.
 
 The code interpreter now binds in task mode only when the user has it toggled on
 (see test/linsight/test_init_config_tools.py), so shipping it pre-checked is what
@@ -24,6 +24,7 @@ _ROWS = {
     "bisheng_code_interpreter": SimpleNamespace(
         id=6, type=6, name="代码执行器", tool_key="bisheng_code_interpreter", desc="执行 Python 代码"
     ),
+    "web_fetch": SimpleNamespace(id=40, type=18, name="网页读取", tool_key="web_fetch", desc="读取网页正文"),
 }
 
 _TYPES = {
@@ -31,6 +32,7 @@ _TYPES = {
     6: SimpleNamespace(
         id=6, name="代码执行器", is_preset=1, description="通过执行代码完成图表绘制、文件处理等编程类操作"
     ),
+    18: SimpleNamespace(id=18, name="网页读取", is_preset=1, description="读取指定网址的网页正文"),
 }
 
 
@@ -45,16 +47,20 @@ def _patch_tool_lookups(monkeypatch: pytest.MonkeyPatch, rows: dict) -> None:
     )
 
 
-async def test_default_config_ships_web_search_and_code_interpreter(monkeypatch: pytest.MonkeyPatch):
+async def test_default_config_ships_builtin_tools(monkeypatch: pytest.MonkeyPatch):
     _patch_tool_lookups(monkeypatch, _ROWS)
 
     cfg = await WorkStationService._abuild_default_daily_config()
 
-    assert [grp.name for grp in cfg.tools] == ["联网搜索", "代码执行器"]
-    # Both pre-checked, so a fresh install has them toggled on in the input bar.
+    assert [grp.name for grp in cfg.tools] == ["联网搜索", "代码执行器", "网页读取"]
+    # All pre-checked, so a fresh install has them toggled on in the input bar.
     assert all(grp.default_checked for grp in cfg.tools)
     # Each group carries the real GptsTools leaf id the executor resolves against.
-    assert [grp.children[0]["tool_key"] for grp in cfg.tools] == ["web_search", "bisheng_code_interpreter"]
+    assert [grp.children[0]["tool_key"] for grp in cfg.tools] == [
+        "web_search",
+        "bisheng_code_interpreter",
+        "web_fetch",
+    ]
 
 
 async def test_default_config_enables_skill_entry(monkeypatch: pytest.MonkeyPatch):

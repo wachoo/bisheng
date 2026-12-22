@@ -61,6 +61,7 @@ class AssistantStopLifecycle(unittest.IsolatedAsyncioTestCase):
         )
         trace = contextvars.ContextVar("trace", default="same-websocket-trace")
         turn_module = runpy.run_path(str(BACKEND / "bisheng/assistant/domain/services/assistant_turn.py"))
+        browser_paths = runpy.run_path(str(BACKEND / "bisheng/core/storage/browser_object_path.py"))
         self.turn_context = turn_module["current_assistant_turn"]
         self.turn_class = turn_module["AssistantTurn"]
         namespace = {
@@ -74,6 +75,9 @@ class AssistantStopLifecycle(unittest.IsolatedAsyncioTestCase):
             "time": time,
             "json": json,
             "Queue": Queue,
+            "rewrite_current_browser_object_text": lambda value: browser_paths["rewrite_browser_object_text"](
+                value, "bisheng", "tmp-dir"
+            ),
             "logger": Mock(),
             "trace_id_var": trace,
             "settings": SimpleNamespace(get_from_db=lambda key: {}),
@@ -248,7 +252,8 @@ class AssistantStopLifecycle(unittest.IsolatedAsyncioTestCase):
     async def test_final_answer_uses_one_verified_file_link_on_both_delivery_modes(self):
         url = "/tmp-dir/" + "a" * 32 + ".docx?X-Amz-Signature=fixture"
         local = "[工作日志.docx](output/工作日志.docx)"
-        expected = "[工作日志.docx](" + url + ")"
+        stored = "[工作日志.docx](" + url + ")"
+        browser = "[工作日志.docx](/object" + url + ")"
 
         async def generate(*args):
             run_id = uuid4()
@@ -267,8 +272,8 @@ class AssistantStopLifecycle(unittest.IsolatedAsyncioTestCase):
                 await self.client.handle_message({"inputs": {"input": "生成工作日志"}})
                 await self.drain()
                 final = next(f for f in self.frames if f.get("category") == "answer" and f.get("type") == end_type)
-                self.assertEqual(final["message"], expected)
-                self.assertEqual([row[1] for row in self.history() if row[0] == "answer"][-1], expected)
+                self.assertEqual(final["message"], browser)
+                self.assertEqual([row[1] for row in self.history() if row[0] == "answer"][-1], stored)
 
     async def exercise_timeline(self, *, debug=False, stop=False):
         first, second = uuid4(), uuid4()

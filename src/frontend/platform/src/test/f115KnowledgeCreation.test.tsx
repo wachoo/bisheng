@@ -429,7 +429,7 @@ it('edits library details when the asset context responds with HTTP 403', async 
   await waitFor(() => expect(screen.queryByText('assetContext.loading')).not.toBeInTheDocument())
   expect(screen.queryByRole('combobox', { name: 'assetContext.topic' })).not.toBeInTheDocument()
   expect(screen.queryByRole('combobox', { name: 'assetContext.category' })).not.toBeInTheDocument()
-  fireEvent.change(screen.getByDisplayValue('Library'), { target: { value: 'Procurement standards' } })
+  fireEvent.change(await screen.findByDisplayValue('Library'), { target: { value: 'Procurement standards' } })
   fireEvent.click(screen.getByRole('button', { name: 'confirm' }))
   await waitFor(() => expect(onLoadEnd).toHaveBeenCalledOnce())
   expect(libraryUpdate("space")).toHaveBeenCalledOnce()

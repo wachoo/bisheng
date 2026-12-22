@@ -107,13 +107,14 @@ class WorkStationService(BaseService):
             config.models = models
         return config
 
-    # Builtin tools pre-selected (and pre-checked) on a fresh install: the two the
-    # daily chat + linsight task mode are expected to work with out of the box.
+    # Builtin tools pre-selected (and pre-checked) on a fresh install: the tools
+    # the daily chat + linsight task mode are expected to work with out of the box.
     # (tool_key, display-name fallback, description fallback) — the fallbacks are
     # only used when the parent tool type row cannot be read.
     _DEFAULT_DAILY_TOOL_KEYS: tuple[tuple[str, str, str], ...] = (
         ("web_search", "联网搜索", "Search the internet for real-time information"),
         ("bisheng_code_interpreter", "代码执行器", "通过执行代码完成图表绘制、文件处理等编程类操作"),
+        ("web_fetch", "网页读取", "读取指定网址的网页，返回网页标题和 Markdown 正文。"),
     )
 
     @classmethod

@@ -187,29 +187,28 @@ export const useChatConfig = (
         const presetTools: any[] = Array.isArray(toolsRes) ? toolsRes : [];
 
         const buildDefaultTools = (): ToolConfigType[] => {
-          for (const parent of presetTools) {
-            const child = (parent.children || []).find((c: any) => c.tool_key === "web_search");
-            if (child) {
-              return [
-                {
-                  id: parent.id,
-                  name: parent.name,
-                  is_preset: parent.is_preset,
-                  description: parent.description,
-                  default_checked: true,
-                  children: [
-                    {
-                      id: child.id,
-                      name: child.name,
-                      tool_key: child.tool_key,
-                      desc: child.desc,
-                    },
-                  ],
-                },
-              ];
-            }
-          }
-          return [];
+          const defaultToolKeys = new Set(["web_search", "web_fetch"]);
+          return presetTools.flatMap((parent) => {
+            const children = (parent.children || [])
+              .filter((c: any) => defaultToolKeys.has(c.tool_key))
+              .map((child: any) => ({
+                id: child.id,
+                name: child.name,
+                tool_key: child.tool_key,
+                desc: child.desc,
+              }));
+            if (children.length === 0) return [];
+            return [
+              {
+                id: parent.id,
+                name: parent.name,
+                is_preset: parent.is_preset,
+                description: parent.description,
+                default_checked: true,
+                children,
+              },
+            ];
+          });
         };
 
         setFormData((prev) => {

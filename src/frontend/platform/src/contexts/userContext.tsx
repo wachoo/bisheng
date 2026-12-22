@@ -6,8 +6,9 @@ import { Button, notification, StateView, SystemMaintenanceIllustration } from '
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 
 import { resolveAdminLandingPath, resolveRoutePermissions } from "@/routes";
-import { consumeLoginReturnTo, hasDesktopLoginReturnTo, hasOAuthConsentLoginReturnTo, isOAuthConsentPath } from "@/utils/loginReturnTo";
+import { consumeLoginReturnTo, hasDesktopLoginReturnTo, hasOAuthConsentLoginReturnTo, isOAuthConsentPath, peekLoginReturnTo } from "@/utils/loginReturnTo";
 import { getBiamLoginError, isBiamLoginLanding } from "@/utils/biamLogin";
+import { shouldRouteMobileWeChatToWorkspace } from "@/utils/mobileWeChat";
 import { getWorkspaceClientUrl } from "@/utils/workspaceUrl";
 import i18next from "i18next";
 import { ReactNode, createContext, useCallback, useLayoutEffect, useState } from "react";
@@ -195,6 +196,21 @@ export function UserProvider({ children }: { children: ReactNode }) {
                 if (epoch !== identityEpoch) return;
                 if (!res) { setUser(null); return; }
                 const { user_id } = res;
+                const BASE_URL = __APP_ENV__.BASE_URL;
+                const requestedPath = location.pathname.replace(BASE_URL, '').replace(/\/+$/, '') || '/';
+                if (
+                    user_id
+                    && shouldRouteMobileWeChatToWorkspace({
+                        hasWorkbench: res.has_workbench,
+                        hasPendingReturnTo: Boolean(peekLoginReturnTo()),
+                        pathname: location.pathname,
+                        baseUrl: BASE_URL,
+                    })
+                ) {
+                    localStorage.setItem('isLogin', '1');
+                    location.replace(getWorkspaceClientUrl('/'));
+                    return;
+                }
                 // BIAM SSO handoff: enter the app the portal sent the user to.
                 if (user_id && biamLogin) {
                     localStorage.setItem('isLogin', '1');
@@ -217,8 +233,6 @@ export function UserProvider({ children }: { children: ReactNode }) {
                 // OAuth consent authenticates ordinary users without granting admin access.
                 if (isOAuthConsentPath() || hasOAuthConsentLoginReturnTo()) return
 
-                const BASE_URL = __APP_ENV__.BASE_URL
-                const requestedPath = location.pathname.replace(BASE_URL, '').replace(/\/+$/, '')
                 // Board-only accounts can use their assigned route independently of the admin console.
                 if ((requestedPath === '/leadboard' && web_menu.includes('company_leadboard')) ||
                     (requestedPath === '/monitorboard' && web_menu.includes('company_monitorboard')) ||

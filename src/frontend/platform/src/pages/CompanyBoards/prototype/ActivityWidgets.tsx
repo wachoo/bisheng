@@ -4,7 +4,7 @@ import { Outlined } from "bisheng-icons";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/bs-ui/popover";
-import { fmt } from "./ActivityData";
+import { fmt, type tokenDisplay } from "./ActivityData";
 import "./ActivityMobile.css";
 
 export function Options({
@@ -101,6 +101,7 @@ const metricIcons = {
 export function Metric({
   name,
   value,
+  valueTitle,
   unit,
   note,
   to,
@@ -110,6 +111,7 @@ export function Metric({
 }: {
   name: string;
   value: string;
+  valueTitle?: string;
   unit?: string;
   note?: ReactNode;
   to?: string;
@@ -137,7 +139,7 @@ export function Metric({
         )}
         {to && <Outlined.ArrowRightUp className="al-arrow" aria-hidden />}
       </div>
-      <div className="al-stat-value" data-unavailable={value === "—" || undefined}>
+      <div className="al-stat-value" title={valueTitle} data-unavailable={value === "—" || undefined}>
         {value}
         <small>{unit}</small>
       </div>
@@ -221,13 +223,20 @@ export function Table({
     </>
   );
 }
+type ChartUnit = string | ReturnType<typeof tokenDisplay>;
+const unitLabel = (unit: ChartUnit) => typeof unit === "string" ? unit : unit.unit;
+function chartValue(n: number, unit: ChartUnit) {
+  if (typeof unit === "string") return fmt(n) + " " + unit;
+  const exact = unit.exact(n);
+  return unit.format(n) + " " + unit.unit + (exact ? " · " + exact : "");
+}
 type ChartProps = {
   values: (number | null)[];
-  unit: string;
+  unit: ChartUnit;
   name: string;
   selected: number;
   labels?: string[];
-  line?: { values: (number | null)[]; name: string; unit: string; percent?: boolean };
+  line?: { values: (number | null)[]; name: string; unit: ChartUnit; percent?: boolean };
 };
 export function Chart({ values, unit, name, selected, line, labels }: ChartProps) {
   const t = useText();
@@ -246,7 +255,8 @@ export function Chart({ values, unit, name, selected, line, labels }: ChartProps
     rightMin = line?.percent && (line?.values || []).every((n) => n === null || n >= 80) ? 80 : 0;
   const y = (n: number) => bottom - ((n - rightMin) / Math.max(1, rightMax - rightMin)) * height;
   const x = (i: number) => (i + 0.5) * step;
-  const short = (n: number) => (n >= 10000 ? fmt(n / 10000) + t("chartTenThousand") : fmt(n));
+  const short = (n: number, axis: ChartUnit) => typeof axis !== "string"
+    ? axis.format(n) : n >= 10000 ? fmt(n / 10000) + t("chartTenThousand") : fmt(n);
   const prop = line?.values
     .map((n, i) => (n === null ? "" : (i === 0 || line.values[i - 1] === null ? "M" : "L") + x(i) + " " + y(n)))
     .join(" ");
@@ -259,17 +269,17 @@ export function Chart({ values, unit, name, selected, line, labels }: ChartProps
         <div className="al-chart-topline al-combo-legend">
           <span>
             <i className="al-combo-bar-key" />
-            {name}（{unit}）
+            {name}（{unitLabel(unit)}）
           </span>
           <span>
             <i className="al-combo-line-key" />
-            {line.name}（{line.unit}）
+            {line.name}（{unitLabel(line.unit)}）
           </span>
         </div>
       ) : (
         <div className="al-chart-topline">
           <span>
-            {t("chartUnit")}：{unit}
+            {t("chartUnit")}：{unitLabel(unit)}
           </span>
         </div>
       )}
@@ -282,7 +292,7 @@ export function Chart({ values, unit, name, selected, line, labels }: ChartProps
         <div className={line ? "al-chart al-combo-chart" : "al-chart"}>
           <div className="al-y-axis">
             {hasBars && [max, max / 2, 0].map((n) => (
-              <span key={n}>{short(n)}</span>
+              <span key={n}>{short(n, unit)}</span>
             ))}
           </div>
           <div className="al-plot">
@@ -306,7 +316,7 @@ export function Chart({ values, unit, name, selected, line, labels }: ChartProps
                     opacity={selected === 0 || i + 1 === selected ? 1 : 0.42}
                   >
                     <title>
-                      {bucket(i)} · {name} {fmt(v)} {unit}
+                      {bucket(i)} · {name} {chartValue(v, unit)}
                     </title>
                   </rect>
                 ),
@@ -333,7 +343,7 @@ export function Chart({ values, unit, name, selected, line, labels }: ChartProps
                         strokeWidth="1.5"
                       >
                         <title>
-                          {bucket(i)} · {line.name} {fmt(n)} {line.unit}
+                          {bucket(i)} · {line.name} {chartValue(n, line.unit)}
                         </title>
                       </circle>
                     ),
@@ -353,7 +363,7 @@ export function Chart({ values, unit, name, selected, line, labels }: ChartProps
             <div className="al-y-axis al-rate-axis">
               {hasLine && [rightMax, (rightMin + rightMax) / 2, rightMin].map((n) => (
                 <span key={n}>
-                  {short(n)}
+                  {short(n, line.unit)}
                   {line.percent ? "%" : ""}
                 </span>
               ))}

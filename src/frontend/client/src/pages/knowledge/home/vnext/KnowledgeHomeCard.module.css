@@ -135,6 +135,44 @@
   display: inline-flex;
 }
 
+/* Keep the link and its sibling actions in the same tab order in both views. */
+[data-knowledge-view='list'] .card {
+  @apply gap-2 rounded-xl pr-3;
+  min-height: 0;
+  align-items: center;
+}
+
+[data-knowledge-view='list'] .cardLink {
+  @apply gap-x-4 px-4 py-3;
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr) minmax(0, 4fr);
+  align-items: center;
+}
+
+[data-knowledge-view='list'] .cardTitle {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: var(--vnext-body-line-height);
+}
+
+[data-knowledge-view='list'] .cardHeading,
+[data-knowledge-view='list'] .cardFooter { padding-right: 0; }
+
+[data-knowledge-view='list'] .description,
+[data-knowledge-view='list'] .cardFooter { margin: 0; }
+
+[data-knowledge-view='list'] .pinButton,
+[data-knowledge-view='list'] .cardMenu { position: static; flex: none; }
+
+@container knowledge-home (width < 900px) {
+  [data-knowledge-view='list'] .cardLink { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-knowledge-view='list'] .cardHeading { grid-column: 1 / -1; }
+}
+
+@container knowledge-home (width < 620px) {
+  [data-knowledge-view='list'] .cardLink { grid-template-columns: minmax(0, 1fr); }
+}
+
 .cardLink:focus-visible {
   outline: var(--vnext-focus-width) solid var(--vnext-focus-color);
   outline-offset: var(--vnext-focus-offset);

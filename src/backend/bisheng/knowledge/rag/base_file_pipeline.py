@@ -23,6 +23,11 @@ from bisheng.knowledge.rag.pipeline.loader.minicpm_ocr import MinicpmOcrLoader
 from bisheng.knowledge.rag.pipeline.loader.ofd import OfdLoader
 from bisheng.knowledge.rag.pipeline.loader.paddle_ocr import PaddleOcrLoader
 from bisheng.knowledge.rag.pipeline.loader.pdf import LocalPdfLoader
+from bisheng.knowledge.rag.pipeline.loader.pdf_auto_split import (
+    DEFAULT_PDF_PAGE_CHUNK_SIZE,
+    PdfAutoSplitLoader,
+    get_pdf_page_count,
+)
 from bisheng.knowledge.rag.pipeline.loader.ppt import BishengPptLoader
 from bisheng.knowledge.rag.pipeline.loader.txt import BishengTextLoader
 from bisheng.knowledge.rag.pipeline.loader.word import BishengWordLoader
@@ -257,7 +262,15 @@ class BaseFilePipeline(BasePipeline):
             **self.get_splitter_kwargs(),
         )
 
-    def _build_pdf_loader(self, file_path: str, file_extension: str) -> BaseBishengLoader:
+    def _build_pdf_loader(
+        self,
+        file_path: str,
+        file_extension: str,
+        *,
+        tmp_dir: str | None = None,
+        image_url_builder=None,
+        image_object_dir: str | None = None,
+    ) -> BaseBishengLoader:
         """Select and build the PDF loader for ``file_path`` (single source of truth).
 
         Used both for genuine PDF input (``_init_pdf_loader``) and for the PDF that
@@ -267,6 +280,12 @@ class BaseFilePipeline(BasePipeline):
         """
         knowledge_conf = settings.get_knowledge()
         common_params = self._get_loader_common_params(file_path=file_path, file_extension=file_extension)
+        if tmp_dir is not None:
+            common_params["tmp_dir"] = tmp_dir
+        if image_url_builder is not None:
+            common_params["image_url_builder"] = image_url_builder
+        if image_object_dir is not None:
+            common_params["image_object_dir"] = image_object_dir
         if knowledge_conf.loader_provider == ParseType.ETL4LM.value and knowledge_conf.etl4lm.url:
             if hasattr(self, "db_file") and self.db_file:
                 self.db_file.parse_type = ParseType.ETL4LM.value
@@ -316,6 +335,22 @@ class BaseFilePipeline(BasePipeline):
         )
 
     def _init_pdf_loader(self) -> BaseBishengLoader:
+        if self.file_extension == "pdf" and get_pdf_page_count(self.local_file_path) > DEFAULT_PDF_PAGE_CHUNK_SIZE:
+
+            def loader_factory(file_path, tmp_dir, image_url_builder, image_object_dir):
+                return self._build_pdf_loader(
+                    file_path,
+                    "pdf",
+                    tmp_dir=tmp_dir,
+                    image_url_builder=image_url_builder,
+                    image_object_dir=image_object_dir,
+                )
+
+            return PdfAutoSplitLoader(
+                loader_factory=loader_factory,
+                page_chunk_size=DEFAULT_PDF_PAGE_CHUNK_SIZE,
+                **self._get_loader_common_params(),
+            )
         return self._build_pdf_loader(self.local_file_path, self.file_extension)
 
     def _init_ofd_loader(self) -> BaseBishengLoader:

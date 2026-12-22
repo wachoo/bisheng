@@ -219,3 +219,15 @@ export function fmt(n: number | null | undefined, digits = 2) {
       }).format(n);
 }
 export const pct = (n: number | null | undefined) => (n == null ? "—" : fmt(n * 100, 1) + "%");
+
+// Keep raw counts for ordering, bar widths and comparison. Scale only the labels.
+export function tokenDisplay(total: number | null, t: (key: string) => string) {
+  const divisor = (total ?? 0) >= 1e8 ? 1e8 : (total ?? 0) >= 1e6 ? 1e6 : 1;
+  const rawUnit = t("tokenUnit");
+  return {
+    divisor,
+    unit: divisor === 1e8 ? t("tokenHundredMillion") : divisor === 1e6 ? t("productionMillionTokens") : rawUnit,
+    format: (n: number | null) => fmt(n === null ? null : n / divisor),
+    exact: (n: number | null) => n === null || divisor === 1 ? undefined : fmt(n) + " " + rawUnit,
+  };
+}

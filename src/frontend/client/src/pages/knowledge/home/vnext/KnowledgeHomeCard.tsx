@@ -1,6 +1,6 @@
-import { UserAvatar } from '@bisheng/ui';
+import { Tooltip, UserAvatar } from '@bisheng/ui';
 import { motion } from 'framer-motion';
-import { useId, type MouseEvent } from 'react';
+import { useId, useRef, useState, type MouseEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { KnowledgeSpace } from '~/api/knowledge';
 import { useLocalize } from '~/hooks';
@@ -40,6 +40,8 @@ export function KnowledgeHomeCard({
   const localize = useLocalize();
   const location = useLocation();
   const titleId = useId();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const [showName, setShowName] = useState(false);
   const { space, source } = item;
   const { cardRef, creator, creatorAvatar } = useKnowledgeHomeCardCreator(space);
   const demo = isDemoId(space.id);
@@ -49,6 +51,10 @@ export function KnowledgeHomeCard({
     void exitStatus.refresh();
   };
   const disabled = pending || demo;
+  const handleNameOpenChange = (open: boolean) => {
+    const title = titleRef.current;
+    setShowName(open && !!title && title.scrollWidth > title.clientWidth);
+  };
   const description = space.description?.trim();
   const updatedTimestamp = homeTimestamp(space.updatedAt);
   const updated = updatedTimestamp ? new Date(updatedTimestamp) : null;
@@ -67,30 +73,32 @@ export function KnowledgeHomeCard({
 
   const content = (
     <>
-      <Link className={styles.cardLink} to={to} aria-labelledby={titleId} onClick={handleSelect}>
-        <div className={styles.cardHeading}>
-          <KnowledgeSpaceCategoryIcon source={source} className={styles.spaceIcon} size={36} />
-          <h2 id={titleId} className={styles.cardTitle} title={space.name}>{space.name}</h2>
-        </div>
-        <p className={cn(styles.description, !description && styles.emptyDescription)} title={description}>
-          {description || localize('com_knowledge.home_next.no_description')}
-        </p>
-        <footer className={`${styles.cardFooter} text-caption`}>
-          <span className={styles.owner} title={creator}>
-            {(creator || creatorAvatar) && <>
-              <UserAvatar className="size-3.5" fallbackClassName="text-caption-sm" name={creator} src={creatorAvatar} />
-              <span>{creator}</span>
-            </>}
-          </span>
-          {updated && (
-            <time dateTime={updated.toISOString()} className={styles.updated}>
-              {localize('com_knowledge.home_next.updated_at', {
-                date: updatedDateFormatter.format(updated),
-              })}
-            </time>
-          )}
-        </footer>
-      </Link>
+      <Tooltip content={space.name} align="start" open={showName} onOpenChange={handleNameOpenChange} hideWhenDetached>
+        <Link className={styles.cardLink} to={to} aria-labelledby={titleId} onClick={handleSelect}>
+          <div className={styles.cardHeading}>
+            <KnowledgeSpaceCategoryIcon source={source} className={styles.spaceIcon} size={36} />
+            <h2 ref={titleRef} id={titleId} className={styles.cardTitle}>{space.name}</h2>
+          </div>
+          <p className={cn(styles.description, !description && styles.emptyDescription)} title={description}>
+            {description || localize('com_knowledge.home_next.no_description')}
+          </p>
+          <footer className={`${styles.cardFooter} text-caption`}>
+            <span className={styles.owner} title={creator}>
+              {(creator || creatorAvatar) && <>
+                <UserAvatar className="size-3.5" fallbackClassName="text-caption-sm" name={creator} src={creatorAvatar} />
+                <span>{creator}</span>
+              </>}
+            </span>
+            {updated && (
+              <time dateTime={updated.toISOString()} className={styles.updated}>
+                {localize('com_knowledge.home_next.updated_at', {
+                  date: updatedDateFormatter.format(updated),
+                })}
+              </time>
+            )}
+          </footer>
+        </Link>
+      </Tooltip>
       <button type="button" className={styles.pinButton} aria-label={pinLabel} title={pinLabel}
         aria-pressed={space.isPinned} disabled={disabled} onClick={() => onAction('pin')}>
         <span className={styles.pinGlyph} aria-hidden="true">

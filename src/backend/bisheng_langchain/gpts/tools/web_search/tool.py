@@ -369,32 +369,26 @@ class CloudswaySearch(SearchTool):
 class XiaosuSearch(SearchTool):
     """小宿科技 (Xiaosu) smart search.
 
-    XiaoSu issues an account-specific base path plus a random endpoint segment,
-    so both are configurable; the defaults mirror the reference Go client
-    (internal/infrastructure/web_search/xiaosu.go). The API itself shares the
-    Cloudsway shape: ``GET /search/{endpoint}/smart`` with a bearer token.
+    Uses the fixed smart-search endpoint with the raw API key in Authorization:
+    ``GET /api/search/smart``; hits are nested under ``webPages.value``.
     """
 
-    default_base_path = "searchapi.xiaosuai.com"
-    default_endpoint = "AOLwWFjoedCbmysb"
+    default_base_url = "https://usearch.xiaosuai.com/api/search/smart"
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.api_key = kwargs.get("api_key")
-        base_path = self._get_optional_str(kwargs, "base_path") or self.default_base_path
-        endpoint = self._get_optional_str(kwargs, "endpoint") or self.default_endpoint
-        base_path = base_path.rstrip("/")
-        if "://" not in base_path:
-            base_path = f"https://{base_path}"
-        custom_base_url = self._get_optional_str(kwargs, "base_url")
-        self.base_url = custom_base_url or f"{base_path}/search/{endpoint}/smart"
-        self.headers = {"Authorization": f"Bearer {self.api_key}"}
+        self.base_url = self._get_optional_str(kwargs, "base_url") or self.default_base_url
+        self.headers = {
+            "Authorization": str(self.api_key or ""),
+            "Content-Type": "application/json",
+        }
 
     def _invoke(self, query: str, **kwargs) -> (str, list):
         params = {
             "q": query,
             "count": 10,
-            "mainText": "true",
+            "snippetLength": "lite",
             "enableContent": "true",
             "contentType": "TEXT",
         }
@@ -409,7 +403,7 @@ class XiaosuSearch(SearchTool):
                     item_id=item.get("id") or item.get("url") or index,
                     title=item.get("name"),
                     url=item.get("url"),
-                    # Keep the snippet: mainText is the whole page and would bloat
+                    # Keep the snippet: content is the whole page and would bloat
                     # the agent context; web_fetch covers full-text reads.
                     snippet=item.get("snippet"),
                     site_icon=item.get("logo"),

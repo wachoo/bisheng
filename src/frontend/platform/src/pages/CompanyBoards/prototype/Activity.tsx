@@ -17,6 +17,7 @@ import {
   kindNames,
   monthlyReleases,
   sceneAssets,
+  tokenDisplay,
   pct,
   useBoardOverview,
   useDetailTrends,
@@ -85,26 +86,22 @@ function departmentCounts(data: BoardOverview, point?: TrendPeriod) {
     return { ...d, newly, uses: kinds.map((k) => m.uses(k)), tokens: m.tokens };
   });
 }
-function tokenScale(value: number | null) {
-  if (value !== null && value >= 1e8) return { value: value / 1e8, unit: "亿 Token" };
-  if (value !== null && value >= 1e6) return { value: value / 1e6, unit: "百万 Token" };
-  return { value, unit: "Token" };
-}
 
 function MonthlyComparison({ current, previous, unit }: {
   current: number | null;
   previous: number | null;
-  unit?: string;
+  unit: string | ReturnType<typeof tokenDisplay>;
 }) {
   const t = useText();
-  const display = unit === undefined ? tokenScale(previous) : { value: previous, unit };
+  const label = typeof unit === "string" ? t(unit) : unit.unit;
+  const value = typeof unit === "string" ? fmt(previous) : unit.format(previous);
   const direction = current === null || previous === null
     ? null
     : current > previous ? "up" : current < previous ? "down" : "flat";
   const description = direction ? t(`monthTrend.${direction}`) : undefined;
   return (
     <span className="lv-metric-comparison">
-      <span>{t("previousMonth")} <b>{fmt(display.value)}{previous !== null && " " + t(display.unit)}</b></span>
+      <span>{t("previousMonth")} <b title={typeof unit === "string" ? undefined : unit.exact(previous)}>{value}{previous !== null && " " + label}</b></span>
       {direction && (
         <span className="lv-metric-direction" data-direction={direction} role="img" aria-label={description} title={description}>
           {direction === "up" ? <Outlined.ArrowUp aria-hidden /> : direction === "down" ? <Outlined.ArrowDown aria-hidden /> : <span aria-hidden>—</span>}
@@ -342,14 +339,14 @@ export default function Activity(props: PrototypeViewProps) {
     catalog = source(data),
     newly = released(data);
   const usage = group.uses();
-  const tokenTotal = tokenScale(group.tokens);
+  const display = tokenDisplay(group.tokens ?? prior.tokens, t);
   const previousNew = priorOverview.data ? released(priorOverview.data).length : null;
   const counts = kinds.map((k) => (catalog ? catalog.filter((a) => a.kind === k).length : null)),
     maxCount = Math.max(1, ...counts.map((n) => n || 0));
   const rows = departmentCounts(data, point)
     .map((d) => {
       const values =
-        mode === "assets" ? d.newly : mode === "usage" ? d.uses : [d.tokens === null ? null : d.tokens / 1e6];
+        mode === "assets" ? d.newly : mode === "usage" ? d.uses : [d.tokens];
       return {
         ...d,
         values,
@@ -393,9 +390,10 @@ export default function Activity(props: PrototypeViewProps) {
         />
         <Metric
           name={t("本月 Token 总消耗")}
-          value={fmt(tokenTotal.value)}
-          unit={group.tokens === null ? undefined : t(tokenTotal.unit)}
-          note={<MonthlyComparison current={group.tokens} previous={prior.tokens} />}
+          value={display.format(group.tokens)}
+          valueTitle={display.exact(group.tokens)}
+          unit={group.tokens === null ? undefined : display.unit}
+          note={<MonthlyComparison current={group.tokens} previous={prior.tokens} unit={display} />}
           to="tokens"
           detailTitle={t("Token 消耗")}
           open={open}
@@ -425,14 +423,10 @@ export default function Activity(props: PrototypeViewProps) {
           </div>
           <Chart
             selected={month}
-            unit={t(tokens ? "百万 Token" : "次")}
+            unit={tokens ? display : t("次")}
             name={t(tokens ? "月度 Token 消耗" : "月度资产使用次数")}
             values={months.map((m) =>
-              tokens
-                ? m.tokens === null
-                  ? null
-                  : m.tokens / 1e6
-                : m.uses(kind === "all" ? undefined : (kind as AssetKind)),
+              tokens ? m.tokens : m.uses(kind === "all" ? undefined : (kind as AssetKind)),
             )}
           />
         </Panel>
@@ -458,7 +452,7 @@ export default function Activity(props: PrototypeViewProps) {
           />
           <div className="al-chart-legend">
             {mode === "tokens" ? (
-              <span>{t("百万 Token")}</span>
+              <span>{display.unit}</span>
             ) : (
               kinds.map((k) => (
                 <span key={k}>
@@ -484,7 +478,9 @@ export default function Activity(props: PrototypeViewProps) {
                     ),
                   )}
                 </span>
-                <strong data-empty={r.total === null || r.total === 0}>{fmt(r.total)}</strong>
+                <strong data-empty={r.total === null || r.total === 0} title={mode === "tokens" ? display.exact(r.total) : undefined}>
+                  {mode === "tokens" ? display.format(r.total) : fmt(r.total)}
+                </strong>
               </button>
             ))}
           </div>
@@ -604,13 +600,17 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
   const filterDept = <Options label={t("使用部门")} value={dept} set={setDept} options={depOptions} />;
   if (request.isError) return <TrendNotice retry={request.refetch} />;
   if (route === "worker-ranking") return <ActivityRanking view={props} point={point} full />;
+  const display = tokenDisplay(aggregation(point).tokens, t);
+  const tokenHeader = display.divisor === 1e8 ? "tokenHeadingHundredMillion"
+    : display.divisor === 1e6 ? "Token 消耗（百万）" : "productionTokens";
+  const tokenCell = (count: number | null) => <span title={display.exact(count)}>{display.format(count)}</span>;
   if (route === "usage-data" || route === "tokens") {
     const tokens = route === "tokens";
     return (
       <Panel title={boardText("range.records")}>
         <Table
           heads={(tokens
-            ? [boardText("range.period"), "Token 消耗（百万）"]
+            ? [boardText("range.period"), tokenHeader]
             : [boardText("range.period"), "资产使用次数", "AI 交互轮次数（全公司）"]
           ).map(t)}
           rows={(series?.buckets ?? []).map(bucket => {
@@ -618,7 +618,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
             return [
               bucket.key,
               ...(tokens
-                ? [fmt(m.tokens === null ? null : m.tokens / 1e6)]
+                ? [tokenCell(m.tokens)]
                 : [
                     fmt(m.uses(scope && kinds.includes(scope as AssetKind) ? (scope as AssetKind) : undefined)),
                     fmt(m.rounds),
@@ -649,14 +649,14 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
             "Skill 使用",
             "工具调用",
             "使用次数",
-            "Token（百万）",
+            tokenHeader,
           ].map(t)}
           rows={departmentCounts(data, point).map((r) => [
             link("department:" + r.id, r.name),
             link("activity-new:" + r.id, fmt(r.newly.reduce((a, b) => a + b, 0))),
             ...r.uses.map((n) => fmt(n)),
             fmt(aggregation(point, undefined, String(r.id)).uses()),
-            fmt(r.tokens === null ? null : r.tokens / 1e6),
+            tokenCell(r.tokens),
           ])}
         />
       </Panel>

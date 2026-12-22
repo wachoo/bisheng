@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from bisheng.common.cursor import decode_cursor
-from bisheng.knowledge.domain.models.knowledge import KnowledgeTypeEnum
+from bisheng.knowledge.domain.models.knowledge import AuthTypeEnum, KnowledgeTypeEnum
 from bisheng.knowledge.domain.models.knowledge_file import FileType, KnowledgeFile
 from bisheng.knowledge.domain.services.knowledge_space_service import KnowledgeSpaceService
 from bisheng.permission.domain.schemas import VerifiedPermissionTarget
@@ -316,7 +316,7 @@ async def test_children_error_metric_identifies_failed_stage() -> None:
 async def test_super_admin_children_reads_business_rows_without_permission_checks() -> None:
     service = KnowledgeSpaceService(request=None, login_user=_SuperUser())
     file_row = _item(2)
-    space = MagicMock(type=KnowledgeTypeEnum.SPACE.value)
+    space = MagicMock(id=9, tenant_id=7, type=KnowledgeTypeEnum.SPACE.value, auth_type=AuthTypeEnum.PUBLIC)
     permission_call = AsyncMock(side_effect=AssertionError("super-admin listing must not check permission"))
 
     with (
@@ -349,7 +349,7 @@ async def test_super_admin_children_reads_business_rows_without_permission_check
 async def test_super_admin_search_reads_business_rows_without_permission_checks() -> None:
     service = KnowledgeSpaceService(request=None, login_user=_SuperUser())
     file_row = _item(2)
-    space = MagicMock(type=KnowledgeTypeEnum.SPACE.value)
+    space = MagicMock(id=9, tenant_id=7, type=KnowledgeTypeEnum.SPACE.value, auth_type=AuthTypeEnum.PUBLIC)
     permission_call = AsyncMock(side_effect=AssertionError("super-admin search must not check permission"))
 
     with (

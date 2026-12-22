@@ -26,7 +26,11 @@ interface Props {
   onDirtyChange?: (dirty: boolean) => void;
 }
 export interface AssetContextHandle {
-  persist: (kind: Kind, saveAsset: () => Promise<string | number>) => Promise<string | number>;
+  persist: (
+    kind: Kind,
+    saveAsset: () => Promise<string | number>,
+    onPartialSave?: (status: "unavailable" | "failed" | "unconfirmed") => void,
+  ) => Promise<string | number>;
 }
 const base = "/api/v1/company-boards/asset-context";
 const boardLedgerConflict = 17102;
@@ -98,7 +102,7 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
     return () => { current = false; };
   }, [assetKey, managementTenantId, retry]);
   useImperativeHandle(ref, () => ({
-    async persist(kind, saveAsset) {
+    async persist(kind, saveAsset, onPartialSave) {
       setSaving(true);
       try {
         const ident = savedAsset.current ?? await saveAsset();
@@ -113,11 +117,12 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
               ...(categoryChanged && { knowledge_category_id: category }),
             };
             const scope = managementScopeConfig(managementTenantId);
-            const result = await request.put<unknown, { revision: number }>(contextPath(key), payload, ...(scope ? [scope] : []));
+            const config = onPartialSave ? { ...scope, showError: false } : scope;
+            const result = await request.put<unknown, { revision: number }>(contextPath(key), payload, ...(config ? [config] : []));
             setContext({ ...context, revision: result.revision, topic, knowledge_category_id: category });
           } catch (error) {
             let failure = error;
-            setSaveError("failed");
+            setSaveError(onPartialSave ? null : "failed");
             if (isApiError(error) && error.status_code === boardLedgerConflict) {
               try {
                 const latest = await readContext(key, managementTenantId);
@@ -126,11 +131,14 @@ const AssetFields = forwardRef<AssetContextHandle, Props>(function AssetFields({
                 if (!categoryChanged) setCategory(latest.knowledge_category_id ?? null);
                 setSaveError("conflict");
               } catch (refreshError) {
-                showApiError(refreshError);
+                if (!onPartialSave) showApiError(refreshError);
                 if (contextUnavailable(refreshError)) failure = refreshError;
               }
             }
-            if (!contextUnavailable(failure)) throw error;
+            const unavailable = contextUnavailable(failure);
+            const rejected = isApiError(error) && error.kind === "business";
+            onPartialSave?.(unavailable ? "unavailable" : rejected ? "failed" : "unconfirmed");
+            if (!unavailable) throw error;
             setContext(null);
             setLoadState("unavailable");
           }

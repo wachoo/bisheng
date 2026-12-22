@@ -242,7 +242,7 @@ export function KnowledgeSpaceToolbar({ model }: KnowledgeSpaceToolbarProps) {
             <div className="flex min-w-[84px] shrink-0 items-center justify-end gap-3">
               <button
                 type="button"
-                aria-label={localize("com_knowledge.search")}
+                aria-label={localize("com_ui_search")}
                 onClick={() => onOpenSearch?.()}
                 className={cn(
                   "inline-flex size-5 shrink-0 items-center justify-center text-text-1",

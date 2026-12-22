@@ -13,6 +13,7 @@ jest.mock('./componentMode', () => ({ USE_PRODUCT_COMPONENTS: false }));
 jest.mock('@bisheng/ui', () => ({
   ...jest.requireActual('../../../../../../packages/ui/src/components/Avatar'),
   ...jest.requireActual('../../../../../../packages/ui/src/components/Tooltip/Tooltip.tsx'),
+  ...jest.requireActual('../../../../../../packages/ui/src/components/Segmented/Segmented.tsx'),
   ...jest.requireActual('../../../../../../packages/ui/src/components/Tabs/Tabs.tsx'),
   ...jest.requireActual('../../../../../../packages/ui/src/components/Button/Button.tsx'),
   ...jest.requireActual('../../../../../../packages/ui/src/components/Dropdown/Dropdown.tsx'),
@@ -111,8 +112,74 @@ it('binds real counts, category filtering, merged sorting and navigation callbac
   expect(screen.queryByText('BISHENG team')).not.toBeInTheDocument();
 });
 
-it('exposes a real detail link with independent controls and the current list tab', () => {
+it('defaults to cards on each visit and switches the filtered collection without resetting controls', async () => {
+  const user = userEvent.setup();
+  const view = mount();
+  const switcher = within(screen.getByRole('radiogroup', { name: 'com_knowledge.view_mode' }));
+  const cards = switcher.getByRole('radio', { name: 'com_knowledge.card_view', checked: true });
+  const list = switcher.getByRole('radio', { name: 'com_knowledge.list_view' });
+  const panel = screen.getByRole('tabpanel');
+  expect(panel).toHaveAttribute('data-knowledge-view', 'card');
+
+  const searchName = 'com_knowledge.home_next.search_by_name';
+  await user.click(screen.getByRole('button', { name: searchName }));
+  const search = screen.getByRole('textbox', { name: searchName });
+  fireEvent.change(search, { target: { value: 'Alp' } });
+  await user.click(screen.getByRole('tab', { name: 'com_knowledge.home_next.created 1' }));
+  fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: 'com_knowledge.home_next.sort_name' }));
+  const link = screen.getByRole('link', { name: 'Alpha' });
+
+  await user.click(list);
+  expect(list).toBeChecked();
+  expect(panel).toHaveAttribute('data-knowledge-view', 'list');
+  expect(search).toHaveValue('Alp');
+  expect(screen.getByRole('tab', { selected: true })).toHaveAccessibleName('com_knowledge.home_next.created 1');
+  expect(screen.getByRole('combobox')).toHaveTextContent('com_knowledge.home_next.sort_name');
+  expect(screen.getByRole('link', { name: 'Alpha' })).toBe(link);
+  fireEvent.keyDown(list, { key: 'ArrowLeft' });
+  await waitFor(() => expect(cards).toBeChecked());
+  fireEvent.keyUp(cards, { key: 'ArrowLeft' });
+  expect(panel).toHaveAttribute('data-knowledge-view', 'card');
+
+  await user.click(list);
+  view.unmount();
+  mount();
+  expect(screen.getByRole('radio', { name: 'com_knowledge.card_view' })).toBeChecked();
+});
+
+it('shows a clipped space name on hover or keyboard focus and skips names that fit', async () => {
+  const user = userEvent.setup();
+  const name = 'Engineering planning';
+  mockData = { mine: [row('1', name)], joined: [], department: [] };
+  mount();
+  const heading = screen.getByRole('heading', { name });
+  const link = screen.getByRole('link', { name });
+  Object.defineProperties(heading, {
+    clientWidth: { value: 90, configurable: true },
+    scrollWidth: { value: 180 },
+  });
+  await user.hover(heading);
+  // jsdom has no layout boxes, so a portal with hideWhenDetached can be hidden.
+  expect(await screen.findByRole('tooltip', { hidden: true })).toHaveTextContent(name);
+  await user.keyboard('{Escape}');
+  expect(link).not.toHaveAttribute('aria-describedby');
+
+  act(() => screen.getByRole('tabpanel').focus());
+  await user.tab();
+  expect(link).toHaveFocus();
+  expect(link).toHaveAccessibleDescription(name);
+  await user.keyboard('{Escape}');
+  Object.defineProperty(heading, 'clientWidth', { value: 180 });
+  act(() => screen.getByRole('tabpanel').focus());
+  await user.tab();
+  expect(link).toHaveFocus();
+  expect(link).not.toHaveAttribute('aria-describedby');
+});
+
+it.each(['card', 'list'])('exposes a real detail link with independent controls in %s view', (mode) => {
   mount('/knowledge?tab=joined&source=menu');
+  if (mode === 'list') fireEvent.click(screen.getByRole('radio', { name: 'com_knowledge.list_view' }));
   const link = screen.getByRole('link', { name: 'Alpha' });
   const card = link.closest('article')!;
   expect(link).toHaveAttribute('href', '/knowledge/space/1?tab=joined');
@@ -285,6 +352,8 @@ it('keeps full category counts and exposes later cards when tabbing through a la
   act(() => lastLink.focus());
   expect(lastLink).toHaveFocus();
   expect(screen.getByRole('link', { name: 'Space 49' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'com_knowledge.list_view' }));
+  expect(screen.getByRole('link', { name: 'Space 49' })).toBeInTheDocument();
 
   fireEvent.mouseDown(screen.getByRole('tab', { name: 'com_knowledge.home_next.department 1' }));
   expect(screen.getAllByRole('article')).toHaveLength(1);
@@ -362,7 +431,10 @@ it('locks repeated pin operations and passes the original category from the all 
   mount();
   const card = screen.getAllByRole('article').find((node) => within(node).queryByRole('link', { name: 'Department' }))!;
   const pin = within(card).getByRole('button', { name: 'com_knowledge.pin_space' });
-  fireEvent.click(pin); fireEvent.click(pin);
+  fireEvent.click(pin);
+  fireEvent.click(screen.getByRole('radio', { name: 'com_knowledge.list_view' }));
+  expect(pin).toBeInTheDocument();
+  fireEvent.click(pin);
   expect(mockPin).toHaveBeenCalledTimes(1);
   expect(mockPin).toHaveBeenCalledWith('3', true, 'department');
   expect(pin).toBeDisabled();

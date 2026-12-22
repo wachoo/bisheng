@@ -17,7 +17,7 @@ variables:
   # 只需要脚本本身，浅克隆即可
   GIT_DEPTH: "1"
 
-# 自动测试只在 feat/** -> dev 的 MR 流水线运行一次，通过 Docker 复用后端 base 镜像和
+# 自动测试只在目标分支为 dev 的 MR 流水线运行，通过 Docker 复用后端 base 镜像和
 # 前端 Node 镜像；dev -> test 等分支推送不再重复跑前后端验证。
 test:backend:
   stage: test
@@ -26,7 +26,7 @@ test:backend:
   interruptible: true
   timeout: 30m
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME =~ /^feat\//'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
       when: on_success
     - when: never
   script:
@@ -40,7 +40,7 @@ test:frontend:
   interruptible: true
   timeout: 30m
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME =~ /^feat\//'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
       when: on_success
     - when: never
   script:

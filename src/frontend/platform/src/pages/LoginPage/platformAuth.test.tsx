@@ -7,7 +7,7 @@ vi.mock('@/controllers/API/user', () => ({ loginApi: mocks.login, getCaptchaApi:
 vi.mock('@/controllers/API/pro', () => ({ getSSOurlApi: () => Promise.resolve({}), ldapLoginApi: vi.fn() }));
 vi.mock('@/controllers/request', () => ({ showApiError: vi.fn(), platformAuth: { initialize: vi.fn() } }));
 vi.mock('@/contexts/locationContext', async () => ({ locationContext: (await import('react')).createContext({ appConfig: { isPro: false, register: false } }) }));
-vi.mock('@/utils/loginReturnTo', () => ({ consumeLoginReturnTo: mocks.returnTo }));
+vi.mock('@/utils/loginReturnTo', () => ({ consumeLoginReturnTo: mocks.returnTo, peekLoginReturnTo: () => null }));
 vi.mock('@/utils/workspaceUrl', () => ({ getWorkspaceClientUrl: () => '/workspace/' }));
 vi.mock('./utils', () => ({ handleEncrypt: mocks.encrypt, handleLdapEncrypt: mocks.encrypt }));
 vi.mock('./loginBridge', () => ({ default: () => null }));
@@ -63,4 +63,13 @@ it('uses the validated shared return target after login', async () => {
   await fill();
   fireEvent.click(screen.getByRole('button', { name: 'login.loginButton' }));
   await waitFor(() => expect(target.href).toBe('/workspace/c/return'));
+});
+it('routes mobile WeChat department admins to the workspace despite a platform default entry', async () => {
+  vi.stubGlobal('navigator', {
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.50',
+  });
+  mocks.login.mockResolvedValue({ default_entry: 'platform', has_workbench: true });
+  await fill();
+  fireEvent.click(screen.getByRole('button', { name: 'login.loginButton' }));
+  await waitFor(() => expect(target.href).toBe('/workspace/'));
 });

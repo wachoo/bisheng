@@ -16,6 +16,7 @@ import { getSSOurlApi, ldapLoginApi } from "@/controllers/API/pro";
 import { getBrandAssetUrl } from "@/utils/brand";
 import { getBiamLoginError } from "@/utils/biamLogin";
 import { consumeLoginReturnTo } from "@/utils/loginReturnTo";
+import { shouldRouteMobileWeChatToWorkspace } from "@/utils/mobileWeChat";
 import { getWorkspaceClientUrl } from "@/utils/workspaceUrl";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getCaptchaApi, getWeComSsoApi, loginApi } from "../../controllers/API/user";
@@ -283,8 +284,13 @@ export const LoginPage = ({ forceLocal = false }: LoginPageProps) => {
                 if (returnTo) {
                     location.href = returnTo;
                 } else {
-                    const entry = (res as { default_entry?: string }).default_entry;
-                    if (entry === "workspace" || entry === "/workspace") {
+                    const loginResult = res as { default_entry?: string; has_workbench?: boolean };
+                    const entry = loginResult.default_entry;
+                    if (
+                        entry === "workspace"
+                        || entry === "/workspace"
+                        || shouldRouteMobileWeChatToWorkspace({ hasWorkbench: loginResult.has_workbench })
+                    ) {
                         location.href = getWorkspaceClientUrl("/");
                     } else {
                         // Both areas or admin-only: default to admin shell first.

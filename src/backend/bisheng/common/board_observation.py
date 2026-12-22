@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import PurePosixPath
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from langchain_core.callbacks.base import BaseCallbackHandler
+from loguru import logger
 
 current_observation = ContextVar("web_board_observation", default=None)
 current_workflow_deliveries = ContextVar("workflow_board_deliveries", default=None)
@@ -56,6 +58,55 @@ DOCUMENT_OUTPUT_SUFFIXES = {
 }
 
 
+@dataclass(slots=True)
+class _StreamUsage:
+    """Check for cumulative snapshots without retaining chunks or changing LangChain's messages."""
+
+    prompt: int = 0
+    output: int = 0
+    output_sum: int = 0
+    count: int = 0
+    starts_at_zero: bool = False
+    finished: bool = False
+    repeated_final: bool = False
+    possible: bool = True
+
+    def observe(self, usage: dict, finished: bool, receipt_only: bool) -> None:
+        if not self.possible:
+            return
+        i, o, total = (usage.get(k) for k in ("input_tokens", "output_tokens", "total_tokens"))
+        if not all(type(n) is int and n >= 0 for n in (i, o, total)) or not i or i + o != total:
+            self.possible = False
+            return
+        if not self.count:
+            self.prompt = i
+            self.starts_at_zero = o == 0
+        elif i != self.prompt or o < self.output:
+            self.possible = False
+            return
+        if self.finished:
+            # OpenAI-compatible streams can repeat the stop chunk's totals in an empty usage trailer.
+            self.repeated_final = receipt_only and o == self.output
+            self.possible = self.repeated_final
+        self.finished |= finished
+        self.count += 1
+        self.output_sum += o
+        self.output = o
+
+    def resolve(self, merged: tuple[int, int]) -> tuple[int, int]:
+        # Never replace authoritative totals, additive deltas, or a partial observation.
+        cumulative = self.starts_at_zero and self.count >= 3 and self.output > 0 and self.finished
+        if (
+            self.possible
+            and (self.repeated_final or cumulative)
+            and merged == (self.prompt * self.count, self.output_sum)
+        ):
+            return self.prompt, self.output
+        if self.possible and self.count > 1 and merged != (self.prompt, self.output):
+            logger.debug("Board retained reported usage for an ambiguous stream with {} receipts", self.count)
+        return merged
+
+
 class BoardObservation(BaseCallbackHandler):
     """One observer per user request. Graph branches share it through ContextVar."""
 
@@ -76,6 +127,7 @@ class BoardObservation(BaseCallbackHandler):
         self.output_links = {}
         self.categories = {}
         self.tokens = {}
+        self._stream_usage: dict[str, _StreamUsage] = {}
         self.started_at = None
         self.input_message_id = None
         self.version_members = set()
@@ -134,30 +186,60 @@ class BoardObservation(BaseCallbackHandler):
     def on_chat_model_start(self, serialized, messages, *, run_id, **kwargs):
         self._transition(self.models, run_id, True)
 
+    def on_llm_new_token(self, token, *, run_id, chunk=None, **kwargs):
+        message = getattr(chunk, "message", None)
+        usage = getattr(message, "usage_metadata", None)
+        info = getattr(chunk, "generation_info", None) or {}
+        finished = bool(
+            info.get("finish_reason") or (getattr(message, "response_metadata", None) or {}).get("finish_reason")
+        )
+        if not isinstance(usage, dict):
+            # Some servers send a separate stop marker before the final empty usage trailer.
+            if finished:
+                with self.lock:
+                    stream = self._stream_usage.get(str(run_id))
+                    if stream:
+                        stream.finished = True
+            return
+        receipt_only = not (token or getattr(message, "content", None) or getattr(message, "tool_call_chunks", None))
+        key = str(run_id)
+        with self.lock:
+            if key not in self._stream_usage:
+                self._stream_usage[key] = _StreamUsage()
+            self._stream_usage[key].observe(usage, finished, receipt_only)
+
     def on_llm_end(self, response, *, run_id, **kwargs):
         self._transition(self.models, run_id, False)
+        with self.lock:
+            stream = self._stream_usage.pop(str(run_id), None)
+            if str(run_id) in self.tokens:
+                return
+        batches = getattr(response, "generations", None) or []
         metadata = (getattr(response, "llm_output", None) or {}).get("token_usage") or {}
         input_count = metadata.get("prompt_tokens")
         output_count = metadata.get("completion_tokens")
         if input_count is None or output_count is None:
-            batches = getattr(response, "generations", []) or []
             receipts = [
                 getattr(getattr(batch[0], "message", None), "usage_metadata", None) for batch in batches if batch
             ]
             if receipts and all(
                 isinstance(r, dict)
-                and isinstance(r.get("input_tokens"), int)
-                and isinstance(r.get("output_tokens"), int)
+                and all(type(r.get(k)) is int and r[k] >= 0 for k in ("input_tokens", "output_tokens"))
                 for r in receipts
             ):
                 input_count = sum(r["input_tokens"] for r in receipts)
                 output_count = sum(r["output_tokens"] for r in receipts)
         if all(type(n) is int and n >= 0 for n in (input_count, output_count)):
+            counts = (input_count, output_count)
+            if stream and len(batches) <= 1 and (not batches or len(batches[0]) == 1):
+                counts = stream.resolve(counts)
             with self.lock:
-                self.tokens[str(run_id)] = (input_count, output_count)
+                self.tokens[str(run_id)] = counts
                 self.record("model", self.asset_id, "metered", run_id)
 
     def on_llm_error(self, error, *, run_id, **kwargs):
+        with self.lock:
+            self._stream_usage.pop(str(run_id), None)
         self._transition(self.models, run_id, False)
 
     def record(self, kind, asset_id, status, operation=None):

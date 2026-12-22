@@ -3,6 +3,7 @@ import type { AvailableToolGroup } from './AgentToolSelector';
 
 const web: AvailableToolGroup = { id: 1, name: 'Web', default_checked: true, children: [{ id: 11, tool_key: 'web_search' }] };
 const code: AvailableToolGroup = { id: 2, name: 'Code', default_checked: true, children: [{ id: 21, tool_key: 'bisheng_code_interpreter' }] };
+const fetch: AvailableToolGroup = { id: 4, name: 'Fetch', default_checked: true, children: [{ id: 41, tool_key: 'web_fetch' }] };
 const time: AvailableToolGroup = { id: 3, name: 'Time', children: [{ id: 31, tool_key: 'time' }] };
 
 describe('applyToolDefaults', () => {
@@ -24,10 +25,10 @@ describe('applyToolDefaults', () => {
         expect(selection.map((g) => g.id)).toEqual([3, 2]);
     });
 
-    it('keeps a legacy snapshot as is and adds the code executor', () => {
+    it('keeps a legacy snapshot as is and adds newly defaulted tools', () => {
         const restored = [{ id: 1, name: 'Web', children: [] }, { id: 3, name: 'Time', children: [] }];
-        const { selection } = applyToolDefaults(restored, undefined, [web, code, time]);
-        expect(selection.map((g) => g.id)).toEqual([1, 3, 2]);
+        const { selection } = applyToolDefaults(restored, undefined, [web, code, fetch, time]);
+        expect(selection.map((g) => g.id)).toEqual([1, 3, 2, 4]);
     });
 
     it('adds only the code executor to a legacy snapshot where the user turned web search off', () => {

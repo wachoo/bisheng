@@ -5,6 +5,7 @@
 #         发布要用宿主机的 docker / docker compose / 部署目录，不能跑在容器执行器里。
 # 一次性准备（runner 注册、目录、.env）见 docs/ci-cd-main-deploy.md。
 stages:
+  - test
   - deploy
 
 variables:
@@ -15,6 +16,36 @@ variables:
   VERSION: v3.1.0
   # 只需要脚本本身，浅克隆即可
   GIT_DEPTH: "1"
+
+# 自动测试只在目标分支为 dev 的 MR 流水线运行，通过 Docker 复用后端 base 镜像和
+# 前端 Node 镜像；dev -> test 等分支推送不再重复跑前后端验证。
+test:backend:
+  stage: test
+  tags:
+    - gwork-deploy-test
+  interruptible: true
+  timeout: 30m
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
+      when: on_success
+    - when: never
+  script:
+    - echo "test backend commit=$CI_COMMIT_SHORT_SHA branch=$CI_COMMIT_BRANCH pipeline=$CI_PIPELINE_ID"
+    - bash scripts/ci/test-backend.sh
+
+test:frontend:
+  stage: test
+  tags:
+    - gwork-deploy-test
+  interruptible: true
+  timeout: 30m
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
+      when: on_success
+    - when: never
+  script:
+    - echo "test frontend commit=$CI_COMMIT_SHORT_SHA branch=$CI_COMMIT_BRANCH pipeline=$CI_PIPELINE_ID"
+    - bash scripts/ci/test-frontend.sh
 
 deploy:main:
   stage: deploy

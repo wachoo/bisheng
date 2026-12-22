@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useContext } from 'react';
+import { useContext, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AuthSessionMetadata } from '@bisheng/api-client';
 import { UserProvider, userContext } from '@/contexts/userContext';
@@ -8,10 +8,23 @@ import { useAuthSessionStore } from '@/store/authSessionStore';
 
 const mocks = vi.hoisted(() => ({ initialize: vi.fn(), getUserInfo: vi.fn() }));
 vi.mock('@bisheng/api-client', () => ({ requestHostAuthRenewal: vi.fn() }));
-vi.mock('@bisheng/ui', () => ({ notification: { open: vi.fn() } }));
+vi.mock('@bisheng/ui', () => ({
+  notification: { open: vi.fn() },
+  Button: ({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" {...props}>{children}</button>,
+  StateView: ({ title, description, action }: { title?: ReactNode; description?: ReactNode; action?: ReactNode }) => (
+    <div role="status"><p>{title}</p><p>{description}</p>{action}</div>
+  ),
+  SystemMaintenanceIllustration: () => null,
+}));
 vi.mock('@/components/bs-ui/alertDialog/useConfirm', () => ({ bsConfirm: vi.fn() }));
 vi.mock('@/routes', () => ({ resolveAdminLandingPath: () => '/dashboard', resolveRoutePermissions: () => ['board'] }));
-vi.mock('@/utils/loginReturnTo', () => ({ hasDesktopLoginReturnTo: () => false, hasOAuthConsentLoginReturnTo: () => false, isOAuthConsentPath: () => false }));
+vi.mock('@/utils/loginReturnTo', () => ({
+  consumeLoginReturnTo: () => null,
+  peekLoginReturnTo: () => null,
+  hasDesktopLoginReturnTo: () => false,
+  hasOAuthConsentLoginReturnTo: () => false,
+  isOAuthConsentPath: () => false,
+}));
 vi.mock('@/hooks/useCurrentIdentityRefresh', () => ({ useCurrentIdentityRefresh: vi.fn() }));
 vi.mock('@/controllers/API', () => ({ delComponentApi: vi.fn(), getComponents: vi.fn(), overridComponent: vi.fn(), saveComponent: vi.fn() }));
 vi.mock('@/controllers/API/user', () => ({ getUserInfo: () => mocks.getUserInfo(), logoutApi: vi.fn() }));

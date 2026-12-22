@@ -2,12 +2,13 @@
 import { requestHostAuthRenewal } from '@bisheng/api-client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthSessionStore } from '@/store/authSessionStore';
-import { notification } from '@bisheng/ui';
+import { Button, notification, StateView, SystemMaintenanceIllustration } from '@bisheng/ui';
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 
 import { resolveAdminLandingPath, resolveRoutePermissions } from "@/routes";
-import { consumeLoginReturnTo, hasDesktopLoginReturnTo, hasOAuthConsentLoginReturnTo, isOAuthConsentPath } from "@/utils/loginReturnTo";
+import { consumeLoginReturnTo, hasDesktopLoginReturnTo, hasOAuthConsentLoginReturnTo, isOAuthConsentPath, peekLoginReturnTo } from "@/utils/loginReturnTo";
 import { getBiamLoginError, isBiamLoginLanding } from "@/utils/biamLogin";
+import { shouldRouteMobileWeChatToWorkspace } from "@/utils/mobileWeChat";
 import { getWorkspaceClientUrl } from "@/utils/workspaceUrl";
 import i18next from "i18next";
 import { ReactNode, createContext, useCallback, useLayoutEffect, useState } from "react";
@@ -195,6 +196,21 @@ export function UserProvider({ children }: { children: ReactNode }) {
                 if (epoch !== identityEpoch) return;
                 if (!res) { setUser(null); return; }
                 const { user_id } = res;
+                const BASE_URL = __APP_ENV__.BASE_URL;
+                const requestedPath = location.pathname.replace(BASE_URL, '').replace(/\/+$/, '') || '/';
+                if (
+                    user_id
+                    && shouldRouteMobileWeChatToWorkspace({
+                        hasWorkbench: res.has_workbench,
+                        hasPendingReturnTo: Boolean(peekLoginReturnTo()),
+                        pathname: location.pathname,
+                        baseUrl: BASE_URL,
+                    })
+                ) {
+                    localStorage.setItem('isLogin', '1');
+                    location.replace(getWorkspaceClientUrl('/'));
+                    return;
+                }
                 // BIAM SSO handoff: enter the app the portal sent the user to.
                 if (user_id && biamLogin) {
                     localStorage.setItem('isLogin', '1');
@@ -217,8 +233,6 @@ export function UserProvider({ children }: { children: ReactNode }) {
                 // OAuth consent authenticates ordinary users without granting admin access.
                 if (isOAuthConsentPath() || hasOAuthConsentLoginReturnTo()) return
 
-                const BASE_URL = __APP_ENV__.BASE_URL
-                const requestedPath = location.pathname.replace(BASE_URL, '').replace(/\/+$/, '')
                 // Board-only accounts can use their assigned route independently of the admin console.
                 if ((requestedPath === '/leadboard' && web_menu.includes('company_leadboard')) ||
                     (requestedPath === '/monitorboard' && web_menu.includes('company_monitorboard')) ||
@@ -348,18 +362,44 @@ export function UserProvider({ children }: { children: ReactNode }) {
         return () => { ++identityEpoch; unsubscribe(); };
     }, [queryClient])
 
+    const isHostReconnect = authPhase === 'host';
+    const authUnavailable = authPhase === 'unavailable' || isHostReconnect ? (
+        <main className="flex min-h-[100dvh] w-full bg-bg-page" aria-live="polite">
+            <StateView
+                size="page"
+                className="h-auto flex-1 py-10"
+                image={<SystemMaintenanceIllustration />}
+                title={
+                    <span role="heading" aria-level={1}>
+                        {String(i18next.t(isHostReconnect ? 'platformAuth.hostReconnect' : 'platformAuth.serviceUnavailableTitle'))}
+                    </span>
+                }
+                description={String(i18next.t(
+                    isHostReconnect ? 'platformAuth.hostReconnectDescription' : 'platformAuth.serviceUnavailableDescription',
+                ))}
+                action={(
+                    <Button
+                        type="button"
+                        onClick={() => (isHostReconnect ? requestHostAuthRenewal() : window.location.reload())}
+                    >
+                        {String(i18next.t('platformAuth.retry'))}
+                    </Button>
+                )}
+            />
+        </main>
+    ) : null;
+
     return (
         <userContext.Provider
             value={{
                 user, setUser, savedComponents, checkComponentsName, delComponent, addSavedComponent
             }}
         >
-            {startupReady && authPhase === 'ready' ? children : (authPhase === 'unavailable' || authPhase === 'host') ? <div role="status">
-                {String(i18next.t(authPhase === 'host' ? 'platformAuth.hostReconnect' : 'platformAuth.serviceUnavailable'))}
-                <button type="button" onClick={() => authPhase === 'host' ? requestHostAuthRenewal() : location.reload()}>{String(i18next.t('platformAuth.retry'))}</button>
-            </div> : <div className='absolute w-full h-full top-0 left-0 flex justify-center items-center'>
-                <LoadingIcon className="size-20 max-w-none text-primary" />
-            </div>}
+            {startupReady && authPhase === 'ready' ? children : authUnavailable || (
+                <div className='absolute w-full h-full top-0 left-0 flex justify-center items-center'>
+                    <LoadingIcon className="size-20 max-w-none text-primary" />
+                </div>
+            )}
         </userContext.Provider>
     );
 }

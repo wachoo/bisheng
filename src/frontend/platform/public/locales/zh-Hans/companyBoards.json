@@ -124,7 +124,7 @@
   },
   "navigation": {
     "detail": "数据明细",
-    "leadDetail": "请从领导看板打开该明细。",
+    "leadDetail": "请从驾驶舱打开该明细。",
     "unknownDetail": "未找到此明细，请返回上一级。",
     "pendingFeedback": "反馈待办",
     "backOne": "返回上一级",
@@ -254,7 +254,7 @@
   "timedCount": "已完整计时的成功和失败任务共 {{count}} 笔。",
   "departmentUsage": "使用部门分布",
   "restrictedRuns": "该账号可查看运行汇总，逐笔执行明细需另行授权。",
-  "leadTitle": "公司领导看板",
+  "leadTitle": "驾驶舱",
   "monitorTitle": "运营监控看板",
   "leadDescription": "公司 AI 建设、业务产出与资产使用情况",
   "monitorDescription": "查看 Web 运行记录、资产使用及反馈问题",

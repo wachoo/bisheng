@@ -14,7 +14,18 @@ cd ../../docker && docker compose --env-file .env -f docker-compose.yml up -d ba
 
 ## 流水线
 
-两个 job（stage: deploy），rule 决定何时创建：
+流水线包含 `test` 和 `deploy` 两个 stage：`test` 阶段先运行自动测试，测试失败时 `deploy` 阶段不会启动。
+
+自动测试 job（均使用 `gwork-deploy-test` runner，通过 Docker 运行）：
+
+| Job | 内容 |
+|-----|------|
+| `test:backend` | 后端回归：看板流式 Token 计量与历史修复、知识空间搜索路径、长 PDF 自动分页、小宿搜索、Alembic 单一 head |
+| `test:frontend` | 前端回归：平台看板/知识空间创建/APP 下载测试，客户端知识空间导航测试，平台与客户端 typecheck，`check-i18n` |
+
+自动测试规则：MR 流水线、`main` / `test` 的 push 与手动 Run pipeline，以及其他分支的手动 Run pipeline 均会执行。测试脚本在 `scripts/ci/test-backend.sh`、`scripts/ci/test-frontend.sh`，依赖缓存默认位于 `/tmp/gwork-ci-cache-${CI_PROJECT_ID}`，可通过 `CI_TEST_CACHE_DIR` 覆盖。
+
+部署 job（stage: deploy），rule 决定何时创建：
 
 | 来源 | 行为 |
 |------|------|
@@ -22,9 +33,9 @@ cd ../../docker && docker compose --env-file .env -f docker-compose.yml up -d ba
 | 页面 **Run pipeline**（分支 `main`） | 手动执行 `deploy:main`，用于补发 / 回滚 |
 | push 到 `test`（即 MR 合入后） | 自动执行 `deploy:test` |
 | 页面 **Run pipeline**（分支 `test`） | 手动执行 `deploy:test`，用于补发 / 回滚 |
-| 其他分支、MR 流水线 | 不创建 job |
+| 其他分支、MR 流水线 | 不创建部署 job（仅自动测试） |
 
-`resource_group`（main: `gwork-deploy`，test: `gwork-deploy-test`）+ 脚本内 `flock` 保证各环境同一时间只有一个发布。
+`resource_group`（main: `gwork-deploy`，test: `gwork-deploy-test`）+ 脚本内 `flock` 保证各环境同一时间只有一个发布；`deploy:*` 通过 `needs` 依赖两个测试 job。
 
 ### test 分支
 

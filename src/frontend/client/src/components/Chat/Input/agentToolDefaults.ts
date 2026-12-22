@@ -23,7 +23,7 @@ export function selectedToolGroup(group: AvailableToolGroup): SelectedAgentTool 
 // Snapshots saved before the applied-defaults record existed already reflect
 // the user's choice for every older default. Only these tools became defaults
 // with the record, so only they are added to such a snapshot (once).
-const NEW_DEFAULT_TOOL_KEYS = new Set(['bisheng_code_interpreter']);
+const NEW_DEFAULT_TOOL_KEYS = new Set(['bisheng_code_interpreter', 'web_fetch']);
 
 /**
  * Apply each default-checked group once per account. A group already applied

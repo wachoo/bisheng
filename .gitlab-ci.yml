@@ -17,8 +17,8 @@ variables:
   # 只需要脚本本身，浅克隆即可
   GIT_DEPTH: "1"
 
-# 自动测试在部署机的 shell runner 上通过 Docker 运行，复用后端 base 镜像和
-# 前端构建使用的 Node 镜像；测试失败时不会进入 deploy 阶段。
+# 自动测试只在目标分支为 dev 的 MR 流水线运行，通过 Docker 复用后端 base 镜像和
+# 前端 Node 镜像；dev -> test 等分支推送不再重复跑前后端验证。
 test:backend:
   stage: test
   tags:
@@ -26,13 +26,7 @@ test:backend:
   interruptible: true
   timeout: 30m
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      when: on_success
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-      when: on_success
-    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"'
-      when: on_success
-    - if: '$CI_COMMIT_BRANCH == "test" && $CI_PIPELINE_SOURCE == "push"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
       when: on_success
     - when: never
   script:
@@ -46,13 +40,7 @@ test:frontend:
   interruptible: true
   timeout: 30m
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      when: on_success
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-      when: on_success
-    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"'
-      when: on_success
-    - if: '$CI_COMMIT_BRANCH == "test" && $CI_PIPELINE_SOURCE == "push"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
       when: on_success
     - when: never
   script:
@@ -61,9 +49,6 @@ test:frontend:
 
 deploy:main:
   stage: deploy
-  needs:
-    - test:backend
-    - test:frontend
   tags:
     - gwork-deploy
   # 同一时间只允许一个发布；同时到的流水线排队而不是互相踩
@@ -84,9 +69,6 @@ deploy:main:
 
 deploy:test:
   stage: deploy
-  needs:
-    - test:backend
-    - test:frontend
   tags:
     - gwork-deploy-test
   # 与 main 分开排队，互不阻塞

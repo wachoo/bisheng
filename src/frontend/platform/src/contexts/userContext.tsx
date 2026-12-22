@@ -2,7 +2,7 @@
 import { requestHostAuthRenewal } from '@bisheng/api-client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthSessionStore } from '@/store/authSessionStore';
-import { notification } from '@bisheng/ui';
+import { Button, notification, StateView, SystemMaintenanceIllustration } from '@bisheng/ui';
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 
 import { resolveAdminLandingPath, resolveRoutePermissions } from "@/routes";
@@ -348,18 +348,44 @@ export function UserProvider({ children }: { children: ReactNode }) {
         return () => { ++identityEpoch; unsubscribe(); };
     }, [queryClient])
 
+    const isHostReconnect = authPhase === 'host';
+    const authUnavailable = authPhase === 'unavailable' || isHostReconnect ? (
+        <main className="flex min-h-[100dvh] w-full bg-bg-page" aria-live="polite">
+            <StateView
+                size="page"
+                className="h-auto flex-1 py-10"
+                image={<SystemMaintenanceIllustration />}
+                title={
+                    <span role="heading" aria-level={1}>
+                        {String(i18next.t(isHostReconnect ? 'platformAuth.hostReconnect' : 'platformAuth.serviceUnavailableTitle'))}
+                    </span>
+                }
+                description={String(i18next.t(
+                    isHostReconnect ? 'platformAuth.hostReconnectDescription' : 'platformAuth.serviceUnavailableDescription',
+                ))}
+                action={(
+                    <Button
+                        type="button"
+                        onClick={() => (isHostReconnect ? requestHostAuthRenewal() : window.location.reload())}
+                    >
+                        {String(i18next.t('platformAuth.retry'))}
+                    </Button>
+                )}
+            />
+        </main>
+    ) : null;
+
     return (
         <userContext.Provider
             value={{
                 user, setUser, savedComponents, checkComponentsName, delComponent, addSavedComponent
             }}
         >
-            {startupReady && authPhase === 'ready' ? children : (authPhase === 'unavailable' || authPhase === 'host') ? <div role="status">
-                {String(i18next.t(authPhase === 'host' ? 'platformAuth.hostReconnect' : 'platformAuth.serviceUnavailable'))}
-                <button type="button" onClick={() => authPhase === 'host' ? requestHostAuthRenewal() : location.reload()}>{String(i18next.t('platformAuth.retry'))}</button>
-            </div> : <div className='absolute w-full h-full top-0 left-0 flex justify-center items-center'>
-                <LoadingIcon className="size-20 max-w-none text-primary" />
-            </div>}
+            {startupReady && authPhase === 'ready' ? children : authUnavailable || (
+                <div className='absolute w-full h-full top-0 left-0 flex justify-center items-center'>
+                    <LoadingIcon className="size-20 max-w-none text-primary" />
+                </div>
+            )}
         </userContext.Provider>
     );
 }

@@ -1,9 +1,7 @@
 """Xiaosu (小宿科技) provider contract.
 
-The request shape is ported from the reference Go client
-(``internal/infrastructure/web_search/xiaosu.go``): a bearer-authenticated
-``GET /search/{endpoint}/smart`` whose response nests the hits under
-``webPages.value``.
+Calls the smart-search endpoint with the raw API key in Authorization; the
+response nests the hits under ``webPages.value``.
 """
 
 import json
@@ -39,14 +37,16 @@ def test_xiaosu_builds_the_reference_url_and_params():
     with patch.object(web_search_tool.requests, "get", return_value=_ok_response(payload)) as call:
         raw = search.invoke("信托公司")
 
-    assert call.call_args.args[0] == ("https://searchapi.xiaosuai.com/search/AOLwWFjoedCbmysb/smart")
+    assert call.call_args.args[0] == "https://usearch.xiaosuai.com/api/search/smart"
     kwargs = call.call_args.kwargs
-    assert kwargs["headers"] == {"Authorization": "Bearer k"}
-    assert kwargs["params"]["q"] == "信托公司"
-    assert kwargs["params"]["count"] == 10
-    assert kwargs["params"]["mainText"] == "true"
-    assert kwargs["params"]["enableContent"] == "true"
-    assert kwargs["params"]["contentType"] == "TEXT"
+    assert kwargs["headers"] == {"Authorization": "k", "Content-Type": "application/json"}
+    assert kwargs["params"] == {
+        "q": "信托公司",
+        "count": 10,
+        "snippetLength": "lite",
+        "enableContent": "true",
+        "contentType": "TEXT",
+    }
     assert kwargs["timeout"] == (10, 60)
 
     items = json.loads(raw)
@@ -57,15 +57,14 @@ def test_xiaosu_builds_the_reference_url_and_params():
     assert items[0]["datePublished"] == "2026-05-19T01:47:00.0000000"
 
 
-def test_xiaosu_honours_custom_base_path_and_endpoint():
+def test_xiaosu_honours_custom_base_url():
     search = SearchTool.init_search_tool(
         "xiaosu",
         api_key="k",
-        base_path="https://search.example.com/",
-        endpoint="custom-endpoint",
+        base_url="https://search.example.com/api/search/smart",
     )
 
     with patch.object(web_search_tool.requests, "get", return_value=_ok_response({"webPages": {"value": []}})) as call:
         search.invoke("q")
 
-    assert call.call_args.args[0] == ("https://search.example.com/search/custom-endpoint/smart")
+    assert call.call_args.args[0] == "https://search.example.com/api/search/smart"

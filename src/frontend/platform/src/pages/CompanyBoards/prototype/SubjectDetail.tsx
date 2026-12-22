@@ -15,9 +15,10 @@ import {
   kinds,
   kindNames,
   pct,
+  tokenDisplay,
   useDetailTrends,
 } from "./ActivityData";
-import { Link, Panel, Table } from "./ActivityWidgets";
+import { Link, Panel, Table, useText } from "./ActivityWidgets";
 import { annualReleases, releaseKind } from "./StrategyModel";
 import { stamp } from "./MonitorParts";
 import type { PrototypeDetailProps } from "./types";
@@ -582,6 +583,9 @@ function Department(
   const trends = useDetailTrends(props.board);
   const usage = tab === "usage";
   const point = trends.data?.total;
+  const text = useText();
+  const display = tokenDisplay(aggregation(point).tokens, text);
+  const tokens = aggregation(point, undefined, id).tokens;
   const { t } = useTranslation("companyBoards");
   const owner = (n: number | null) =>
     n == null
@@ -637,7 +641,9 @@ function Department(
             {n}
           </button>
         ))}
-        {usage && <span className="al-caption">Token · {fmt(aggregation(point, undefined, id).tokens)}</span>}
+        {usage && <span className="al-caption" title={display.exact(tokens)}>
+          {text("productionTokens")} · {display.format(tokens)}{tokens !== null && " " + display.unit}
+        </span>}
       </div>
       <Panel
         title={

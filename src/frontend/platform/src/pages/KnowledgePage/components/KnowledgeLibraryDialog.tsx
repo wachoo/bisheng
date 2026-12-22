@@ -227,6 +227,8 @@ export function CreateSpaceForm({
   const [modelId, setModelId] = useState(""),
     [draft, setDraft] = useState<ProcessingDefaultsDraft | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<{ importing: boolean; unconfirmed: boolean } | null>(null);
+  const detailsLocked = busy || pending !== null;
   useEffect(() => {
     if (bootstrap.value) {
       setDraft(processingDefaultsToDraft(bootstrap.value.system_defaults));
@@ -255,6 +257,7 @@ export function CreateSpaceForm({
     )
       return;
     setBusy(true);
+    let assignmentFailed = false;
     try {
       const result = await assetContext.current!.persist("knowledge", async () =>
         (await actions.createSpace({
@@ -263,6 +266,12 @@ export function CreateSpaceForm({
           embedding_model_id: model,
           processing_defaults: validation.value,
         })).id,
+        (status) => {
+          assignmentFailed = status !== "unavailable";
+          if (!alive()) return;
+          if (status === "unavailable") toast.show({ type: "warning", message: t("f118.space_assignment_unavailable") });
+          else setPending({ importing, unconfirmed: status === "unconfirmed" });
+        },
       );
       if (!alive()) return;
       await onLoadEnd();
@@ -272,7 +281,7 @@ export function CreateSpaceForm({
       else navigate(destination);
       if (alive()) onCreated?.();
     } catch (error) {
-      if (alive()) reportError(error, t("f118.scope_changed"));
+      if (alive() && !assignmentFailed) reportError(error, t("f118.scope_changed"));
     } finally {
       if (alive()) setBusy(false);
     }
@@ -290,7 +299,7 @@ export function CreateSpaceForm({
       description={description}
       onNameChange={setName}
       onDescriptionChange={setDescription}
-      disabled={busy}
+      disabled={detailsLocked}
       compact={page}
       mode="create"
     />
@@ -298,7 +307,7 @@ export function CreateSpaceForm({
   const advancedFields = ready && (
     <>
       <fieldset
-        disabled={busy}
+        disabled={detailsLocked}
         className={page ? "min-w-0 [&_.bisheng-label]:mb-2 [&_.bisheng-label]:text-body [&_.bisheng-label]:text-text-1" : undefined}
       >
         <ModelSelect
@@ -307,7 +316,7 @@ export function CreateSpaceForm({
           value={modelId}
           options={models.value}
           onChange={(value: string) => {
-            if (!busy) setModelId(value);
+            if (!detailsLocked) setModelId(value);
           }}
         />
       </fieldset>
@@ -324,10 +333,14 @@ export function CreateSpaceForm({
       <ProcessingDefaultsEditor
         value={draft}
         onChange={setDraft}
-        disabled={busy}
+        disabled={detailsLocked}
         compact={page}
       />
     </>
+  );
+  const assignmentFields = (
+    <AssetContextFields knowledge ref={assetContext} managementTenantId={scope.managementTenantId}
+      disabled={busy || pending?.unconfirmed} />
   );
   return (
     <FormFrame
@@ -337,26 +350,25 @@ export function CreateSpaceForm({
       presentation={presentation}
       showPageNavigation={page}
       footer={
-        <>
-          <Button
-            variant="outlined"
-            color="default"
-            disabled={disabled}
-            onClick={() => {
-              void handleCreate(false);
-            }}
-          >
-            {t("finishCreate")}
-          </Button>
-          <Button
-            disabled={disabled}
-            onClick={() => {
-              void handleCreate(true);
-            }}
-          >
-            {t("createImport", { ns: "bs" })}
-          </Button>
-        </>
+        pending ? (
+          <>
+            <p role="alert" className="text-sm text-destructive">
+              {t(pending.unconfirmed ? "f118.space_assignment_unconfirmed" : "f118.space_created_assignment_failed")}
+            </p>
+            <Button disabled={busy} onClick={() => void handleCreate(pending.importing)}>
+              {t("f118.retry_assignment")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="outlined" color="default" disabled={disabled} onClick={() => void handleCreate(false)}>
+              {t("finishCreate")}
+            </Button>
+            <Button disabled={disabled} onClick={() => void handleCreate(true)}>
+              {t("createImport", { ns: "bs" })}
+            </Button>
+          </>
+        )
       }
     >
       {ready ? (
@@ -370,10 +382,10 @@ export function CreateSpaceForm({
               <SpaceSettingsSectionHeader kind="advanced" title={t("f118.advanced_settings")} />
               <div className="min-w-0 space-y-4 px-6 max-[768px]:px-0">{advancedFields}</div>
             </section>
-            <div className="px-6 max-[768px]:px-0"><AssetContextFields knowledge ref={assetContext} managementTenantId={scope.managementTenantId} disabled={busy} /></div>
+            <div className="px-6 max-[768px]:px-0">{assignmentFields}</div>
           </div>
         ) : (
-          <div className="space-y-4">{basicFields}{advancedFields}<AssetContextFields knowledge ref={assetContext} managementTenantId={scope.managementTenantId} disabled={busy} /></div>
+          <div className="space-y-4">{basicFields}{advancedFields}{assignmentFields}</div>
         )
       ) : bootstrap.isError || models.isError ? (
         <div role="alert">

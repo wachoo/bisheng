@@ -12,6 +12,7 @@ from bisheng.common.permission_identity import check_tenant_admin
 from bisheng.company_board.domain.repositories.asset_context import (
     binding_options,
     effective_topic,
+    knowledge_asset_type,
     latest_bindings,
     legacy_assignments,
     write_binding,
@@ -33,7 +34,7 @@ from bisheng.core.database import get_async_db_session
 from bisheng.database.models.app import App
 from bisheng.database.models.assistant import Assistant
 from bisheng.database.models.flow import Flow, FlowType
-from bisheng.knowledge.domain.models.knowledge import Knowledge, KnowledgeTypeEnum
+from bisheng.knowledge.domain.models.knowledge import KnowledgeTypeEnum
 from bisheng.linsight.domain.models.linsight_skill import LinsightSkill
 from bisheng.permission.application.business_authorization import require_business_action
 from bisheng.tool.domain.models.gpts_tools import GptsToolsType
@@ -74,21 +75,33 @@ async def options(tenant, year):
 
 async def require_asset_editor(user, tenant, asset_key):
     prefix, _, ident = asset_key.partition(":")
-    sources = {
-        "assistant": (Assistant, "assistant", [Assistant.is_delete == 0]),
-        "flow": (Flow, "workflow", [Flow.flow_type == FlowType.WORKFLOW.value]),
-        "app": (App, "app", []),
-        "knowledge": (Knowledge, "knowledge_library", [Knowledge.type != KnowledgeTypeEnum.PRIVATE.value]),
-        "skill": (LinsightSkill, None, [LinsightSkill.owner_user_id == 0]),
-        "toolset": (GptsToolsType, "tool", [GptsToolsType.is_delete == 0, GptsToolsType.is_preset.in_([0, 2])]),
-    }
-    if prefix not in sources or not ident or len(asset_key) > 96:
+    if not ident or len(asset_key) > 96:
         raise UnAuthorizedError()
-    model, perm, filters = sources[prefix]
     if prefix in ("skill", "knowledge", "toolset"):
         if not ident.isascii() or not ident.isdigit() or len(ident) > 10 or ident != str(int(ident)):
             raise UnAuthorizedError()
         ident = int(ident)
+    if prefix == "knowledge":
+        kind = await knowledge_asset_type(tenant, ident)
+        resource = {
+            KnowledgeTypeEnum.SPACE.value: "knowledge_space",
+            KnowledgeTypeEnum.NORMAL.value: "knowledge_library",
+            KnowledgeTypeEnum.QA.value: "knowledge_library",
+        }.get(kind)
+        if resource is None:
+            raise UnAuthorizedError()
+        await require_business_action(user, resource_type=resource, resource_id=ident, action="edit")
+        return
+    sources = {
+        "assistant": (Assistant, "assistant", [Assistant.is_delete == 0]),
+        "flow": (Flow, "workflow", [Flow.flow_type == FlowType.WORKFLOW.value]),
+        "app": (App, "app", []),
+        "skill": (LinsightSkill, None, [LinsightSkill.owner_user_id == 0]),
+        "toolset": (GptsToolsType, "tool", [GptsToolsType.is_delete == 0, GptsToolsType.is_preset.in_([0, 2])]),
+    }
+    if prefix not in sources:
+        raise UnAuthorizedError()
+    model, perm, filters = sources[prefix]
     async with get_async_db_session() as db:
         matched = (
             await db.exec(select(model.id).where(model.tenant_id == tenant, model.id == ident, *filters))

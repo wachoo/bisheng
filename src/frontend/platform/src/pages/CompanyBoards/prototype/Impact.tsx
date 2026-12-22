@@ -5,7 +5,7 @@ import "./leaderViews.css";
 import { isExecutionApplicable, type BoardAsset } from "@/controllers/API/companyBoards";
 import type { MonitorSnapshot } from "@/controllers/API/companyMonitoring";
 import { health } from "./MonitorParts";
-import { aggregation, associatedAssets, fmt, formatLaborEfficiency, pct, personDaysForHours, topicColors, useBoardTrends, useDetailTrends, useTopicMonitoring } from "./ActivityData";
+import { aggregation, associatedAssets, fmt, formatLaborEfficiency, pct, personDaysForHours, tokenDisplay, topicColors, useBoardTrends, useDetailTrends, useTopicMonitoring } from "./ActivityData";
 import { Chart, Link, Metric, Panel, Table, TrendNotice, useText } from "./ActivityWidgets";
 import { countDeliveryTypes, deliveryTypeLabels } from "./deliveryTypes";
 import { EmployeeUsageCloud } from "./EmployeeUsageCloud";
@@ -236,8 +236,8 @@ export default function Impact(props: PrototypeViewProps) {
               values={months.map((m) => m.deliveries)}
               line={{
                 name: t("Token 消耗"),
-                unit: t("百万 Token"),
-                values: months.map((m) => (m.tokens === null ? null : m.tokens / 1e6)),
+                unit: tokenDisplay(current.tokens ?? months[month - 2]?.tokens ?? null, t),
+                values: months.map((m) => m.tokens),
               }}
             />
           </Panel>

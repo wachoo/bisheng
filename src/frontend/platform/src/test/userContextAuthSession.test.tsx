@@ -18,7 +18,13 @@ vi.mock('@bisheng/ui', () => ({
 }));
 vi.mock('@/components/bs-ui/alertDialog/useConfirm', () => ({ bsConfirm: vi.fn() }));
 vi.mock('@/routes', () => ({ resolveAdminLandingPath: () => '/dashboard', resolveRoutePermissions: () => ['board'] }));
-vi.mock('@/utils/loginReturnTo', () => ({ hasDesktopLoginReturnTo: () => false, hasOAuthConsentLoginReturnTo: () => false, isOAuthConsentPath: () => false }));
+vi.mock('@/utils/loginReturnTo', () => ({
+  consumeLoginReturnTo: () => null,
+  peekLoginReturnTo: () => null,
+  hasDesktopLoginReturnTo: () => false,
+  hasOAuthConsentLoginReturnTo: () => false,
+  isOAuthConsentPath: () => false,
+}));
 vi.mock('@/hooks/useCurrentIdentityRefresh', () => ({ useCurrentIdentityRefresh: vi.fn() }));
 vi.mock('@/controllers/API', () => ({ delComponentApi: vi.fn(), getComponents: vi.fn(), overridComponent: vi.fn(), saveComponent: vi.fn() }));
 vi.mock('@/controllers/API/user', () => ({ getUserInfo: () => mocks.getUserInfo(), logoutApi: vi.fn() }));

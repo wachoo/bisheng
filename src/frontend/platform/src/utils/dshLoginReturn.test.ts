@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { consumeLoginReturnTo, hasDesktopLoginReturnTo, rememberBoardLoginReturnTo, rememberDesktopLoginReturnTo } from './loginReturnTo'
+import { consumeLoginReturnTo, hasDesktopLoginReturnTo, peekLoginReturnTo, rememberBoardLoginReturnTo, rememberDesktopLoginReturnTo } from './loginReturnTo'
 beforeEach(() => {
     const values = new Map<string, string>()
     vi.stubGlobal('localStorage', {
@@ -50,4 +50,13 @@ it('does not overwrite workspace return targets on ordinary login pages', () => 
     vi.stubGlobal('location', { origin: 'http://bisheng.example', pathname: '/', href: 'http://bisheng.example/' })
     rememberDesktopLoginReturnTo()
     expect(consumeLoginReturnTo()).toBe('http://bisheng.example/workspace/chat/session')
+})
+
+it('peeks at the stored return target without consuming it', () => {
+    localStorage.setItem('LOGIN_PATHNAME', '/workspace/chat/session')
+    localStorage.setItem('LOGIN_PATHNAME_AT', String(Date.now()))
+    vi.stubGlobal('location', { origin: 'http://bisheng.example', pathname: '/', href: 'http://bisheng.example/' })
+    expect(peekLoginReturnTo()).toBe('http://bisheng.example/workspace/chat/session')
+    expect(consumeLoginReturnTo()).toBe('http://bisheng.example/workspace/chat/session')
+    expect(peekLoginReturnTo()).toBeNull()
 })

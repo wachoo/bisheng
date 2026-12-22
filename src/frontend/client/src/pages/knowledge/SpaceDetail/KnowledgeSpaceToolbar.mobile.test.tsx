@@ -78,7 +78,7 @@ it.each([false, true])(
     expect(screen.getByRole("button", { name: "Space" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Space" }));
     expect(model.onToggleSpaceList).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "com_knowledge.search" }));
+    fireEvent.click(screen.getByRole("button", { name: "com_ui_search" }));
     expect(model.onOpenSearch).toHaveBeenCalledTimes(1);
     const menu = screen.queryByRole("button", { name: "com_nav_open_sidebar" });
     const back = screen.queryByRole("button", { name: "com_ui_go_back" });

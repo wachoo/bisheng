@@ -6,6 +6,8 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from bisheng.api.v1.schemas import resp_200
+from bisheng.chat_session.domain.services.session_read_authorization import may_know_deleted
+from bisheng.common.errcode.chat import ConversationUnavailableError
 from bisheng.common.errcode.http_error import UnAuthorizedError
 from bisheng.core.context.tenant import bypass_tenant_filter_if
 from bisheng.core.session_activity import business_activity
@@ -40,12 +42,16 @@ async def gen_title(conversationId: str = Body(..., embed=True), login_user=Logi
     name = None
     while waited < deadline_s:
         session = await MessageSessionDao.async_get_one(conversationId)
+        if session and session.is_delete:
+            if may_know_deleted(session, login_user):
+                return ConversationUnavailableError.return_resp()
+            session = None
         name = session.name if session else None
-        if name and name != "New Chat":
+        if name:
             break
         await asyncio.sleep(interval_s)
         waited += interval_s
-    return resp_200(data={"title": name or "New Chat"})
+    return resp_200(data={"title": name or ""})
 
 
 @router.get("/messages/{conversationId}")

@@ -1257,7 +1257,7 @@
     "systemPrompt": "システムプロンプト",
     "systemPromptPlaceholder": "モデルシステムプロンプトを入力してください",
     "webSea": "Web 検索",
-    "knowledgeBase": "個人ナレッジ",
+    "knowledgeBase": "デフォルトの知識空間",
     "fileUpload": "ファイルアップロード",
     "webSearchConfig": "Web 検索設定",
     "saveSuccess": "設定の保存に成功しました",
@@ -1622,7 +1622,10 @@
       "auto": "常時有効",
       "autoDesc": "ユーザーには表示せず、毎回の会話で使用",
       "ariaLabel": "{{name}}の利用方法"
-    }
+    },
+    "configureOrgKbs": "デフォルトの知識空間を設定",
+    "knowledgeBaseCol": "知識空間",
+    "allKbs": "すべての知識空間"
   },
   "tools": {
     "addTool": "ツール追加",

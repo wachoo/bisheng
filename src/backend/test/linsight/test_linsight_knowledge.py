@@ -124,7 +124,7 @@ async def test_resolve_kbs_uses_exact_ids_not_coarse_all(monkeypatch: pytest.Mon
     from bisheng.linsight.domain.task_exec import LinsightWorkflowTask
 
     sv = SimpleNamespace(
-        organization_knowledge_ids=[2745],
+        organization_knowledge_ids=[2745, 7],
         knowledge_space_ids=[3124],
         # Booleans are deliberately True to prove they are ignored now.
         org_knowledge_enabled=True,
@@ -134,7 +134,12 @@ async def test_resolve_kbs_uses_exact_ids_not_coarse_all(monkeypatch: pytest.Mon
     sv.tenant_id = 1
     monkeypatch.setattr("bisheng.utils.http_middleware._check_is_global_super", AsyncMock(return_value=True))
     by_ids = AsyncMock(
-        return_value=[SimpleNamespace(id=2745, type=0, tenant_id=1), SimpleNamespace(id=3124, type=3, tenant_id=1)]
+        return_value=[
+            SimpleNamespace(id=2745, type=3, tenant_id=1),
+            # 7 is a retired personal knowledge base (type=2): never advertised or searchable.
+            SimpleNamespace(id=7, type=2, tenant_id=1),
+            SimpleNamespace(id=3124, type=3, tenant_id=1),
+        ]
     )
 
     async def grants(_, *, resource_ids, actions, actor, **kwargs):
@@ -150,7 +155,7 @@ async def test_resolve_kbs_uses_exact_ids_not_coarse_all(monkeypatch: pytest.Mon
     result = await task._resolve_user_knowledge_bases(sv)
 
     assert sorted(kb.id for kb in result) == [2745, 3124]
-    by_ids.assert_awaited_once_with([2745, 3124])
+    by_ids.assert_awaited_once_with([7, 2745, 3124])
     all_kbs.assert_not_awaited()
 
 

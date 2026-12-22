@@ -2635,8 +2635,8 @@ class LinsightWorkflowTask:
         from bisheng.linsight.domain.services.unattended_run import is_unattended_run
         from bisheng.permission.domain.services.permission_action_service import PermissionActor
 
-        org_ids = session_model.organization_knowledge_ids or []
-        space_ids = session_model.knowledge_space_ids or []
+        org_ids = [int(x) for x in (session_model.organization_knowledge_ids or [])]
+        space_ids = [int(x) for x in (session_model.knowledge_space_ids or [])]
         if not (org_ids or space_ids):
             return []
         tenant = session_model.tenant_id
@@ -2677,7 +2677,7 @@ class LinsightWorkflowTask:
         else:
             actor = await task_user_actor(session_model.user_id, tenant)
         self._knowledge_actor = actor
-        return await selected_knowledge(actor, org_ids, space_ids, actor=actor)
+        return await selected_knowledge(actor, org_ids, space_ids, actor=actor, route_by_actual_type=True)
 
     async def _resolve_knowledge_block(self, session_model: LinsightSessionVersion) -> str | None:
         """Render the user's accessible KBs into a prompt block advertising each

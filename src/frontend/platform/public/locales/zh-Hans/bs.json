@@ -1263,7 +1263,7 @@
     "systemPrompt": "系统提示词",
     "systemPromptPlaceholder": "请输入模型系统提示词",
     "webSea": "联网搜索",
-    "knowledgeBase": "知识库",
+    "knowledgeBase": "默认知识空间",
     "fileUpload": "文件上传",
     "webSearchConfig": "联网搜索配置",
     "saveSuccess": "配置保存成功",
@@ -1628,7 +1628,10 @@
       "auto": "自动启用",
       "autoDesc": "不在用户端展示，每次对话自动生效",
       "ariaLabel": "{{name}}的使用方式"
-    }
+    },
+    "configureOrgKbs": "配置默认知识空间",
+    "knowledgeBaseCol": "知识空间",
+    "allKbs": "全部知识空间"
   },
   "tools": {
     "addTool": "添加工具",

@@ -102,6 +102,7 @@ export function useFileManager({ activeSpace, initialFolderId, enabled = true }:
     // if it's still the latest request. Fixes status-filter race where rapid
     // clicks let a stale response overwrite a newer one (mangled list state).
     const loadRequestIdRef = useRef(0);
+    const loadingRef = useRef(false);
 
     const markPendingDeletion = useCallback((ids: Array<string | number>) => {
         ids.forEach(id => pendingDeletionIdsRef.current.add(String(id)));
@@ -125,8 +126,12 @@ export function useFileManager({ activeSpace, initialFolderId, enabled = true }:
             // from issuing a duplicate children request with incomplete policy.
             if (!enabled || !activeSpace?.id || !activeSpace.role) return [];
 
-            const reqId = ++loadRequestIdRef.current;
             const isAppending = page > 1;
+            // Scroll and the sentinel may fire before React commits loading.
+            // Fresh searches can still supersede an in-flight request.
+            if (isAppending && loadingRef.current) return [];
+            const reqId = ++loadRequestIdRef.current;
+            loadingRef.current = true;
             setLoading(true);
             if (isAppending) {
                 setLoadMoreError(false);
@@ -158,6 +163,7 @@ export function useFileManager({ activeSpace, initialFolderId, enabled = true }:
 
                 const res = isSearching
                     ? await searchSpaceChildrenApi({
+                        include_path: true,
                         space_id: activeSpace.id,
                         parent_id: searchScope === "all" ? undefined : currentFolderId,
                         page: searchPageToFetch,
@@ -244,7 +250,10 @@ export function useFileManager({ activeSpace, initialFolderId, enabled = true }:
             } finally {
                 // Only the latest request clears the loading flag, otherwise a
                 // stale response would hide the spinner of the in-flight one.
-                if (reqId === loadRequestIdRef.current) setLoading(false);
+                if (reqId === loadRequestIdRef.current) {
+                    loadingRef.current = false;
+                    setLoading(false);
+                }
             }
         },
         [enabled, activeSpace?.id, activeSpace?.role, searchQuery, searchTagIds, searchScope, statusFilter, sortBy, sortDirection, currentFolderId, pageSize, nextCursor, nextSearchPage, showToast, localize]

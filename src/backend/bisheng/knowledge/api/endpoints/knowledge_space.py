@@ -464,6 +464,7 @@ async def search_space_children(
     tag_ids: list[int] = Query(default=None, description="标签ID列表"),
     file_status: list[int] = Query(default=None, description="文件状态列表"),
     keyword: str | None = None,
+    include_path: bool = False,
     svc: KnowledgeSpaceService = Depends(get_knowledge_space_service),
 ) -> Any:
     result = await svc.search_space_children(
@@ -476,6 +477,7 @@ async def search_space_children(
         file_status=file_status,
         order_field=order_field,
         order_sort=order_sort,
+        include_path=include_path,
     )
     return resp_200(result)
 

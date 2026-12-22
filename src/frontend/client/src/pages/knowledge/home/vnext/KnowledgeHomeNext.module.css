@@ -27,6 +27,10 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--vnext-card-min-width)), 1fr));
 }
+.panel[data-knowledge-view='list'] .grid {
+  @apply gap-2;
+  grid-template-columns: minmax(0, 1fr);
+}
 .status { display: flex; flex-direction: column; align-items: center; gap: var(--vnext-geometry-16); padding: var(--vnext-geometry-48) 0; text-align: center; color: var(--vnext-text-secondary); }
 .page button:not([data-product-control]):not([role='tab']):focus-visible, .panel:focus-visible { outline: var(--vnext-focus-width) solid var(--vnext-focus-color); outline-offset: var(--vnext-focus-offset); }
 .page button:not([data-product-control]):disabled { cursor: not-allowed; background: var(--vnext-action-disabled-bg); color: var(--vnext-action-disabled-fg); }

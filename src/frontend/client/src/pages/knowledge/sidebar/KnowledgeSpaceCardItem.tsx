@@ -135,7 +135,9 @@ export default function KnowledgeSpaceCardItem({
   );
     const nameRow = (
         <div className="flex items-center gap-1">
-            <span className="truncate text-sm leading-6 text-text-1">{space.name}</span>
+            <span className={cn("min-w-0 text-sm leading-6 text-text-1", card ? "truncate" : "break-all")}>
+                {space.name}
+            </span>
             <DemoTag id={space.id} className="shrink-0" />
             {space.isPinned ? (
                 <Outlined.Pin className="size-3.5 shrink-0 text-text-3" aria-hidden />

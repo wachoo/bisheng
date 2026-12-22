@@ -1023,8 +1023,6 @@
       "cloudswayEndpointTip": "Get it from the Cloudsway console. Enter only this identifier, not a full URL. To change the request address, use Base URL below.",
       "xiaosu": "Xiaosu Smart Search",
       "xiaosuApiKeyTip": "API Key from the Xiaosu console.",
-      "xiaosuBasePathTip": "API host assigned by Xiaosu. Defaults to searchapi.xiaosuai.com.",
-      "xiaosuEndpointTip": "Endpoint identifier assigned by Xiaosu. Enter only this identifier, not a full URL.",
       "searXNG": "searXNG",
       "deepseek": "DeepSeek Web Search",
       "serverUrl": "Server URL",

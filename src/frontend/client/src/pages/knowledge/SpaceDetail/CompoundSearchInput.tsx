@@ -98,7 +98,16 @@ export function CompoundSearchInput({ spaceId, isRoot = false, onSearch, classNa
     // Collapsed: show only the search icon until the user focuses it or has an active query.
     const collapsed = collapsible && !isExpanded && !isSearching;
 
+    const cancelPendingSearch = () => {
+        if (debounceTimerRef.current !== null) {
+            window.clearTimeout(debounceTimerRef.current);
+            debounceTimerRef.current = null;
+        }
+    };
+
     const fireSearch = (tags: SpaceTag[], kw: string) => {
+        // An explicit search (Enter or a tag change) supersedes a pending keystroke.
+        cancelPendingSearch();
         onSearch?.({
             scope: isRoot ? 'all' : scope,
             tagIds: tags.map((t) => t.id),
@@ -107,24 +116,9 @@ export function CompoundSearchInput({ spaceId, isRoot = false, onSearch, classNa
     };
 
     useEffect(() => {
-        if (debounceTimerRef.current) {
-            window.clearTimeout(debounceTimerRef.current);
-            debounceTimerRef.current = null;
-        }
-        // Keep clear behavior immediate when keyword is empty and no tags.
-        if (keyword.trim() === '' && selectedTags.length === 0) {
-            return;
-        }
-        debounceTimerRef.current = window.setTimeout(() => {
-            fireSearch(selectedTags, keyword);
-            debounceTimerRef.current = null;
-        }, 300);
-        return () => {
-            if (debounceTimerRef.current) {
-                window.clearTimeout(debounceTimerRef.current);
-                debounceTimerRef.current = null;
-            }
-        };
+        if (keyword.trim() === '' && selectedTags.length === 0) return;
+        debounceTimerRef.current = window.setTimeout(() => fireSearch(selectedTags, keyword), 300);
+        return cancelPendingSearch;
     }, [keyword, scope, isRoot]);
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -157,7 +151,7 @@ export function CompoundSearchInput({ spaceId, isRoot = false, onSearch, classNa
         setSelectedTags([]);
         setKeyword('');
         setIsFocused(false);
-        onSearch?.({ scope: isRoot ? 'all' : scope, tagIds: [], keyword: '' });
+        fireSearch([], '');
     };
 
     const scopeOptions = [

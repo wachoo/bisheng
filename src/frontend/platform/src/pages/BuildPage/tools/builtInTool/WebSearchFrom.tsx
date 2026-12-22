@@ -42,9 +42,7 @@ const defaultToolParams = {
         base_url: ''
     },
     xiaosu: {
-        api_key: '',
-        base_path: 'searchapi.xiaosuai.com',
-        endpoint: 'AOLwWFjoedCbmysb'
+        api_key: ''
     },
     searXNG: {
         server_url: ''
@@ -398,38 +396,17 @@ const WebSearchForm = ({ isApi = false, toolId, onSaved, onSavingChange }: WebSe
                 );
             case 'xiaosu':
                 return (
-                    <>
-                        {/* XiaoSu issues a base path and a random endpoint segment; both fall back to the reference client's defaults */}
-                        <InputField
-                            required
-                            label="API Key"
-                            type="password"
-                            name="api_key"
-                            value={currentToolMap['api_key'] || ''}
-                            onChange={handleParamChange}
-                            error={(formErrors as Record<string, string>).api_key}
-                            id="xiaosu-api-key"
-                            tooltip={t('chatConfig.webSearch.xiaosuApiKeyTip')}
-                        />
-                        <InputField
-                            label="Base Path"
-                            name="base_path"
-                            value={currentToolMap['base_path'] || defaultToolParams.xiaosu.base_path}
-                            onChange={handleParamChange}
-                            error={(formErrors as Record<string, string>).base_path}
-                            id="xiaosu-base-path"
-                            tooltip={t('chatConfig.webSearch.xiaosuBasePathTip')}
-                        />
-                        <InputField
-                            label="Endpoint"
-                            name="endpoint"
-                            value={currentToolMap['endpoint'] || defaultToolParams.xiaosu.endpoint}
-                            onChange={handleParamChange}
-                            error={(formErrors as Record<string, string>).endpoint}
-                            id="xiaosu-endpoint"
-                            tooltip={t('chatConfig.webSearch.xiaosuEndpointTip')}
-                        />
-                    </>
+                    <InputField
+                        required
+                        label="API Key"
+                        type="password"
+                        name="api_key"
+                        value={currentToolMap['api_key'] || ''}
+                        onChange={handleParamChange}
+                        error={(formErrors as Record<string, string>).api_key}
+                        id="xiaosu-api-key"
+                        tooltip={t('chatConfig.webSearch.xiaosuApiKeyTip')}
+                    />
                 );
             case 'searXNG':
                 return (

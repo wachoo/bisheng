@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { userContext } from "@/contexts/userContext";
 import { getDeliverables, getWorkHours, type DeliverySource, type ProductionRange } from "@/controllers/API/companyProduction";
-import { aggregation, EFFICIENCY_YUAN_PER_PERSON_DAY, fmt, formatLaborEfficiency, HOURS_PER_PERSON_DAY, personDaysForHours, useDetailTrends } from "./ActivityData";
+import { aggregation, EFFICIENCY_YUAN_PER_PERSON_DAY, fmt, formatLaborEfficiency, HOURS_PER_PERSON_DAY, personDaysForHours, tokenDisplay, useDetailTrends } from "./ActivityData";
 import { Chart, Metric, Panel, Table, useText, type OpenTarget } from "./ActivityWidgets";
 import { countDeliveryTypes, deliveryTypeLabels } from "./deliveryTypes";
 import "./productionDetail.css";
@@ -110,7 +110,7 @@ function DeliveryTrend() {
     {query.isError ? <QueryNotice retry={query.refetch} /> : !values || !buckets ? <QueryNotice /> :
       <Chart name={t("productionOutputs")} unit={t("productionPieces")} selected={0}
         labels={buckets.map(row => row.key)} values={values.map(row => row.deliveries)}
-        line={{ name: t("productionTokens"), unit: t("productionMillionTokens"), values: values.map(row => row.tokens === null ? null : row.tokens / 1e6) }} />}
+        line={{ name: t("productionTokens"), unit: tokenDisplay(aggregation(query.data?.total).tokens, t), values: values.map(row => row.tokens) }} />}
     {!!query.data?.undated_deliverables &&
       <p className="al-caption">{boardText("range.undated")} · {fmt(query.data.undated_deliverables)} {t("productionPieces")}</p>}
   </Panel>;

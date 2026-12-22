@@ -2,7 +2,7 @@ import { useConfirm } from "~/Providers";
 import { KnowledgeDeletionDialog } from "./SpaceDetail/KnowledgeDeletionDialog";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
-import { Button as ProductButton, Tabs, TooltipProvider } from '@bisheng/ui';
+import { Button as ProductButton, Segmented, Tabs, TooltipProvider } from '@bisheng/ui';
 import { MODULE_HOME_BODY, MODULE_HOME_COLUMN, MODULE_HOME_FRAME, MODULE_HOME_TOOLBAR, ModuleHomeHeader } from '~/components/ModuleHome';
 import { ExpandableSearchField } from '~/components/ui/ExpandableSearchField';
 import cn from '~/utils/cn';
@@ -45,6 +45,7 @@ export function KnowledgeHomePage({ enabled = true, category: controlledCategory
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [localCategory, setLocalCategory] = useState<HomeCategory>('all');
+  const [view, setView] = useState('card');
   const [search, setSearch] = useState('');
   const category = controlledCategory ?? localCategory;
   const keyword = search.trim().toLowerCase();
@@ -209,10 +210,17 @@ export function KnowledgeHomePage({ enabled = true, category: controlledCategory
               };
             })} />
         </div>
-        <KnowledgeHomeSort value={sort} onValueChange={setSort} />
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+          <KnowledgeHomeSort value={sort} onValueChange={setSort} />
+          <Segmented aria-label={localize('com_knowledge.view_mode')} value={view} onChange={setView}
+            options={[
+              { value: 'card', icon: <Outlined.ViewGridCard aria-hidden />, tooltip: localize('com_knowledge.card_view') },
+              { value: 'list', icon: <Outlined.List aria-hidden />, tooltip: localize('com_knowledge.list_view') },
+            ]} />
+        </div>
       </div>
       <div ref={scrollRef} className={cn(MODULE_HOME_BODY, 'scroll-on-scroll flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto')}>
-        <div ref={panelRef} role="tabpanel" tabIndex={0}
+        <div ref={panelRef} role="tabpanel" tabIndex={0} data-knowledge-view={view}
           aria-busy={loading || refreshing} className={cn(MODULE_HOME_COLUMN, styles.panel, empty && styles.emptyPanel)}>
           {lists.error ? (
             <div className={styles.status} role="alert">

@@ -176,6 +176,11 @@ export interface KnowledgeFileSensitiveCheck {
     hits: SensitiveWordHit[];
 }
 
+export interface KnowledgePathItem {
+    id: string;
+    name: string;
+}
+
 export interface KnowledgeFile {
     id: string;
     name: string;
@@ -185,6 +190,8 @@ export interface KnowledgeFile {
     tags: FileTag[];
     path: string;
     parentId?: string;           // mapped from parent_id
+    /** Search ancestors only. [] is root, null is unavailable, absent is a legacy or non-search row. */
+    parentPath?: KnowledgePathItem[] | null;
     spaceId: string;
     createdAt: string;           // mapped from create_time
     updatedAt: string;           // mapped from update_time
@@ -284,6 +291,7 @@ export interface RawSpaceChild {
     status?: string;
     tags?: string[];
     path?: string;
+    parent_path?: Array<{ id: number; name: string }> | null;
     parent_id?: number;
     space_id?: number;
     create_time?: string;
@@ -592,6 +600,14 @@ export function toWebLinkFileName(displayName: string): string {
 
 export function isWebLinkKnowledgeFile(file: Pick<KnowledgeFile, "fileSource" | "type">): boolean {
     return file.fileSource === "web_link" || file.type === FileType.WEB;
+}
+
+function mapSearchParentPath(path: RawSpaceChild["parent_path"]): KnowledgeFile["parentPath"] {
+    if (path === undefined) return undefined;
+    if (!Array.isArray(path) || !path.every(part =>
+        Number.isSafeInteger(part?.id) && part.id > 0 && typeof part.name === "string" && part.name.trim()
+    )) return null;
+    return path.map(({ id, name }) => ({ id: String(id), name }));
 }
 
 /** Map a raw space child (file/folder) to the frontend KnowledgeFile model */
@@ -1350,6 +1366,7 @@ export async function getSpaceChildrenApi(params: {
  * Backend: GET /api/v1/knowledge/space/{space_id}/search
  */
 export async function searchSpaceChildrenApi(params: {
+    include_path?: boolean;
     space_id: string;
     parent_id?: string;
     keyword?: string;
@@ -1371,6 +1388,7 @@ export async function searchSpaceChildrenApi(params: {
         {
             params: {
                 parent_id: queryParams.parent_id,
+                include_path: queryParams.include_path,
                 page: queryParams.page,
                 page_size: queryParams.page_size,
                 keyword: queryParams.keyword || undefined,
@@ -1386,7 +1404,10 @@ export async function searchSpaceChildrenApi(params: {
     const payload: any = res?.data ?? {};
     const list = extractList<RawSpaceChild>(payload);
     return {
-        data: list.map(raw => mapChild(raw, space_id)),
+        data: list.map(raw => ({
+            ...mapChild(raw, space_id),
+            parentPath: mapSearchParentPath(raw.parent_path),
+        })),
         has_more: Boolean(payload?.has_more),
     };
 }

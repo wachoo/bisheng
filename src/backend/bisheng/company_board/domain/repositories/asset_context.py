@@ -13,9 +13,16 @@ from bisheng.company_board.domain.models.ledger import BoardLedger
 from bisheng.company_board.domain.models.supplement import BoardSupplement as Row
 from bisheng.company_board.domain.repositories.topic_state import topic_states
 from bisheng.core.database import get_async_db_session
+from bisheng.knowledge.domain.models.knowledge import Knowledge
 
 KIND = "asset-binding"
 DEFAULT_TOPIC = "AI先锋行动"
+
+
+async def knowledge_asset_type(tenant: int, ident: int) -> int | None:
+    async with get_async_db_session() as db:
+        query = select(Knowledge.type).where(Knowledge.tenant_id == tenant, Knowledge.id == ident)
+        return (await db.exec(query)).first()
 
 
 def topic_id(tenant, year, name):
@@ -52,10 +59,15 @@ async def write_binding(tenant, key, actor, expected, day, payload):
     async with get_async_db_session() as db:
         topic = payload["topic"]
         if topic is not None:
-            await db.exec(select(BoardLedger.id).where(BoardLedger.tenant_id == tenant, BoardLedger.id == topic)
-                          .order_by(BoardLedger.revision.desc()).limit(1).with_for_update())
+            await db.exec(
+                select(BoardLedger.id)
+                .where(BoardLedger.tenant_id == tenant, BoardLedger.id == topic)
+                .order_by(BoardLedger.revision.desc())
+                .limit(1)
+                .with_for_update()
+            )
             if (await topic_states(db, tenant, topic=topic)).get(topic, {}).get("deleted"):
-                raise BoardLedgerInvalidError(msg="该专题已删除，请重新选择")
+                raise BoardLedgerInvalidError(msg="该专题已删除。请重新选择。")
         query = select(Row).where(Row.tenant_id == tenant, Row.id == ident).order_by(Row.revision.desc()).limit(1)
         old = (await db.exec(query.with_for_update())).first()
         if old and old.payload == serialized:
@@ -90,10 +102,7 @@ def options_from_rows(tenant, year, rows, states):
     canonical = topic_id(tenant, year, DEFAULT_TOPIC)
     deleted = {key for key, state in states.items() if state.get("deleted")}
     marked = {key for key, state in states.items() if state.get("default_for_year") == year}
-    topics = [
-        {"id": r["id"], "name": r["name"]}
-        for r in rows if r["kind"] == "topic" and r["id"] not in deleted
-    ]
+    topics = [{"id": r["id"], "name": r["name"]} for r in rows if r["kind"] == "topic" and r["id"] not in deleted]
     default = None
     if not (marked | {canonical}) & deleted:
         default = next((r["id"] for r in topics if r["id"] == canonical or r["id"] in marked), None)

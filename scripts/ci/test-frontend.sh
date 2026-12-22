@@ -42,7 +42,7 @@ for path in \
   src/test/f115KnowledgeCreation.test.tsx \
   src/test/clientDownloadAdmin.test.tsx \
   src/test/clientDownloadPage.test.tsx; do
-  if [ -f "$path" ]; then PLATFORM_TESTS="$PLATFORM_TESTS $path"; else echo "skip missing platform test: $path"; fi
+  if [ -f "platform/$path" ]; then PLATFORM_TESTS="$PLATFORM_TESTS $path"; else echo "skip missing platform test: platform/$path"; fi
 done
 [ -n "$PLATFORM_TESTS" ] || { echo "no platform tests matched this checkout" >&2; exit 1; }
 # shellcheck disable=SC2086
@@ -55,7 +55,7 @@ for path in \
   src/pages/knowledge/SpaceDetail/CompoundSearchInput.errors.test.tsx \
   src/api/knowledge.test.ts \
   src/pages/knowledge/hooks/useFileManager.loading.test.ts; do
-  if [ -f "$path" ]; then CLIENT_TESTS="$CLIENT_TESTS $path"; else echo "skip missing client test: $path"; fi
+  if [ -f "client/$path" ]; then CLIENT_TESTS="$CLIENT_TESTS $path"; else echo "skip missing client test: client/$path"; fi
 done
 [ -n "$CLIENT_TESTS" ] || { echo "no client tests matched this checkout" >&2; exit 1; }
 # pnpm strict layout does not hoist @babel/runtime or client test helpers for

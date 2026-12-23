@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from bisheng.chat_session.domain.schemas.user_message import ComposerReference
+from bisheng.knowledge.domain.schemas.knowledge_scope import KnowledgeScope
 
 
 class ToolPayload(BaseModel):
@@ -20,6 +21,7 @@ class UseKnowledgeBaseParam(BaseModel):
     personal_knowledge_enabled: bool | None = False
     organization_knowledge_ids: list[int] | None = []
     knowledge_space_ids: list[int] | None = []
+    knowledge_space_scopes: list[KnowledgeScope] | None = None
     knowledge_space_tag_filters: dict[Annotated[int, Field(gt=0)], Annotated[int, Field(strict=True, gt=0)]] = Field(
         default_factory=dict
     )
@@ -38,6 +40,12 @@ class UseKnowledgeBaseParam(BaseModel):
 
     @model_validator(mode="after")
     def validate_selected_space_tag_filters(self):
+        if self.knowledge_space_scopes is not None:
+            self.knowledge_space_ids = list(dict.fromkeys(item.space_id for item in self.knowledge_space_scopes))
+            if len(self.knowledge_space_ids) > 50:
+                raise ValueError("Can only be used up to 50 knowledge space")
+            self.organization_knowledge_ids = []
+            self.personal_knowledge_enabled = False
         if not set(self.knowledge_space_tag_filters).issubset(self.knowledge_space_ids or []):
             raise ValueError("Tag filters must belong to selected knowledge spaces")
         return self

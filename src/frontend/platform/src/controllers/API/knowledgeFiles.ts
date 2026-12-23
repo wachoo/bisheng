@@ -29,6 +29,7 @@ export interface SpaceSearchQuery {
   page_size: number;
   order_field?: KnowledgeChildrenQuery["order_field"];
   order_sort?: KnowledgeChildrenQuery["order_sort"];
+  include_path?: boolean;
 }
 export interface SpaceSearchPage {
   data: KnowledgeSpaceChild[];
@@ -120,6 +121,7 @@ export async function searchSpaceChildren(
     "file_status",
     "order_field",
     "order_sort",
+    "include_path",
   ] as const) {
     const value = query[key];
     if (value !== undefined)

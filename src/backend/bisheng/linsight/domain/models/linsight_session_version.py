@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime
 from enum import Enum
+from typing import Any
 
 from sqlalchemy import CHAR, Boolean, Column, DateTime, ForeignKey, Integer, Text, text
 from sqlalchemy import Enum as SQLEnum
@@ -20,6 +21,13 @@ logger = logging.getLogger(__name__)
 # next to the Open API keys; ``is_unattended_run`` only looks at ``channel``, so a
 # workbench run that carries just this key stays an attended run.
 RUN_THREAD_ID_KEY = "thread_id"
+KNOWLEDGE_SPACE_SCOPES_KEY = "knowledge_space_scopes"
+
+
+def get_knowledge_space_scopes(version) -> list[dict[str, Any]] | None:
+    """Return the stored selection, keeping [] distinct from legacy runs."""
+    meta = getattr(version, "api_meta", None)
+    return meta.get(KNOWLEDGE_SPACE_SCOPES_KEY) if isinstance(meta, dict) else None
 
 
 def get_run_thread_id(version) -> str:

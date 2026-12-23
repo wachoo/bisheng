@@ -20,6 +20,8 @@ from loguru import logger
 from pydantic import Field
 
 from bisheng.common.dependencies.user_deps import UserPayload
+from bisheng.knowledge.domain.schemas.knowledge_scope import KnowledgeScope
+from bisheng.knowledge.domain.services.knowledge_scope import resolve_scope
 from bisheng.permission.application.data_scope import DATA_SCOPE_ALL
 from bisheng.permission.application.identity import (
     get_current_permission_actor,
@@ -108,6 +110,8 @@ async def _aretrieve_one_space(
     sort_by_source_and_index: bool,
     version_repo: Any,
     request: Any,
+    knowledge_space_scopes: list[KnowledgeScope] | None = None,
+    unavailable: set[int] | None = None,
     retrieval_multipliers: tuple[int, ...] | None = None,
 ) -> list[Document]:
     """Retrieve with current file permissions before and after vector search."""
@@ -119,7 +123,10 @@ async def _aretrieve_one_space(
     visibility = KnowledgeFileVisibilityService(request, identity_user)
     visibility.version_repo = version_repo
     with knowledge_permission_scope(access_scope):
-        index_filter = await visibility.build_index_prefilter(space.id, None)
+        candidates = await resolve_scope(space.id, knowledge_space_scopes, identity_user, unavailable=unavailable)
+        if candidates == set():
+            return []
+        index_filter = await visibility.build_index_prefilter(space.id, sorted(candidates) if candidates is not None else None)
     identity_label = identity_user.user_id
 
     if index_filter.is_empty:
@@ -173,6 +180,8 @@ async def _aretrieve_one_space(
             permitted = await visibility.post_filter_retrievable_files(space.id, unique_file_ids)
         if access_scope == "shared" and has_narrowed_knowledge_actor():
             permitted &= await visibility.post_filter_retrievable_files(space.id, unique_file_ids)
+        if candidates is not None:
+            permitted = set(permitted).intersection(candidates)
         survivors = [d for d in docs if int(d.metadata.get("document_id", -1)) in permitted]
 
         logger.info(
@@ -203,6 +212,8 @@ async def aretrieve_space_documents(
     sort_by_source_and_index: bool = True,
     version_repo: Any = None,
     request: Any = None,
+    knowledge_space_scopes: list[KnowledgeScope] | None = None,
+    unavailable: set[int] | None = None,
     access_scope: str = "per_user",
     retrieval_multipliers: tuple[int, ...] | None = None,
 ) -> list[Document]:
@@ -239,6 +250,8 @@ async def aretrieve_space_documents(
                 sort_by_source_and_index=sort_by_source_and_index,
                 version_repo=version_repo,
                 request=request,
+                knowledge_space_scopes=knowledge_space_scopes,
+                unavailable=unavailable,
                 **({"retrieval_multipliers": retrieval_multipliers} if retrieval_multipliers is not None else {}),
             )
         )
@@ -261,6 +274,7 @@ async def _aretrieve_space_with_session(
     rrf_weights: list | None,
     rerank: Any,
     access_scope: str = "per_user",
+    knowledge_space_scopes: list[KnowledgeScope] | None = None,
 ) -> list[Document]:
     """Resolve identity + open a version-repo session, then retrieve. Shared by the
     tool-based entries (agent node / assistant)."""
@@ -284,6 +298,7 @@ async def _aretrieve_space_with_session(
             rerank=rerank,
             version_repo=version_repo,
             access_scope=access_scope,
+            knowledge_space_scopes=knowledge_space_scopes,
         )
 
 
@@ -300,6 +315,7 @@ class SpaceKnowledgeRetrieverTool(KnowledgeRetrieverTool):
     """
 
     space_ids: list = Field(default_factory=list)
+    knowledge_space_scopes: list[KnowledgeScope] | None = None
     identity_user_id: int | None = None
     invoke_user_id: int
     space_tenant_id: int | None = None
@@ -316,6 +332,7 @@ class SpaceKnowledgeRetrieverTool(KnowledgeRetrieverTool):
     async def _aretrieve(self, query: str) -> list[Document]:
         return await _aretrieve_space_with_session(
             space_ids=self.space_ids,
+            knowledge_space_scopes=self.knowledge_space_scopes,
             query=query,
             identity_user_id=self.identity_user_id,
             invoke_user_id=self.invoke_user_id,
@@ -340,6 +357,7 @@ def build_space_knowledge_tool(
     rrf_weights: list | None = None,
     rerank: Any = None,
     access_scope: str = "per_user",
+    knowledge_space_scopes: list[KnowledgeScope] | None = None,
 ) -> KnowledgeRagTool:
     """Build an LLM-facing knowledge tool backed by knowledge-space retrieval.
 
@@ -348,6 +366,7 @@ def build_space_knowledge_tool(
     """
     space_retriever = SpaceKnowledgeRetrieverTool(
         space_ids=list(space_ids),
+        knowledge_space_scopes=knowledge_space_scopes,
         identity_user_id=identity_user_id,
         invoke_user_id=invoke_user_id,
         space_tenant_id=tenant_id,

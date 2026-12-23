@@ -350,3 +350,13 @@ test('hands the selected tag to its own space before sending', () => {
     ],
   });
 });
+
+test('hands off folder scope and custom multi-space scope with matching composer references', () => {
+  const folderScopes = [{ type: 'folder' as const, nodeId: '42', name: 'Finance', path: 'K1 / Finance' }];
+  parkChatAsk({ text: 'folder question', space: { ...space, scopes: folderScopes } });
+  const { result, sendMessage } = renderHandoff();
+  expect(result.current.selectedKbs).toEqual([{ ...space, type: 'space', scopes: folderScopes }]);
+  expect(sendMessage).toHaveBeenCalledWith('folder question', null, {
+    composerReferences: [{ kind: 'space', label: 'K1 / Finance', offset: 0 }],
+  });
+});

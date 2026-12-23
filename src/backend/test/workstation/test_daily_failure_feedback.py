@@ -71,7 +71,10 @@ def test_daily_tool_error_is_safe_structured_soft_failure():
     assert chat._extract_tool_error(message) == payload["error"]
 
 
-async def test_partial_knowledge_failure_preserves_docs_and_safe_source():
+async def test_partial_knowledge_failure_preserves_docs_and_safe_source(monkeypatch):
+    from bisheng.knowledge.domain.repositories.retrieval_file_repository import KnowledgeRetrievalFileRepository
+
+    monkeypatch.setattr(KnowledgeRetrievalFileRepository, "aload_actual_types", AsyncMock(return_value={1: 0, 2: 0}))
     namespace = _namespace()
     vectorstore = {"milvus": object(), "es": None, "knowledge": SimpleNamespace(name="visible")}
     namespace.update(
@@ -79,6 +82,10 @@ async def test_partial_knowledge_failure_preserves_docs_and_safe_source():
             get_multi_knowledge_vectorstore=AsyncMock(side_effect=[RedisConnectionError(SECRET), {2: vectorstore}])
         ),
         MultiRetriever=MagicMock(),
+        get_async_db_session=MagicMock(),
+        KnowledgePermissionService=MagicMock(
+            return_value=SimpleNamespace(filter_knowledge_ids_by_action_async=AsyncMock(return_value=[1, 2]))
+        ),
         UseKnowledgeBaseParam=object,
         UserPayload=object,
     )

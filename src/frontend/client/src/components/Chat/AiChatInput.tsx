@@ -750,6 +750,7 @@ const AiChatInput = memo(
                                     showKnowledgeSelection={knowledgeBase}
                                     disabled={!!disabled}
                                     value={selectedOrgKbs}
+                                    defaultSpaceIds={bsConfig?.orgKbs?.map(kb => String(kb.id))}
                                     onChange={(val) => {
                                         onSelectedOrgKbsChange(val);
                                         // Legacy mutex only; agent mode keeps concurrent selections.

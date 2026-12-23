@@ -22,8 +22,27 @@ let mockModels = [
 ];
 jest.mock('react-router-dom', () => ({ useNavigate: () => mockNavigate }));
 jest.mock('~/components/Chat/chatAskHandoff', () => ({ parkChatAsk: jest.fn() }));
+jest.mock('~/components/Chat/Input/KnowledgeSpaceDialog', () => ({
+  KnowledgeSpaceDialog: ({ value, onConfirm, onClose }: {
+    value: unknown[];
+    onConfirm: (next: unknown[]) => void;
+    onClose: () => void;
+  }) => (
+    <div role="dialog" data-testid="mock-scope-dialog">
+      <button type="button" onClick={() => {
+        onConfirm([{ id: '20', name: 'Adjusted', type: 'space', scopes: [{ type: 'file', nodeId: '99', name: 'Spec.pdf', path: 'Adjusted / Spec.pdf' }] }]);
+        onClose();
+      }}>apply-custom-scope</button>
+      <span>{JSON.stringify(value)}</span>
+    </div>
+  ),
+}));
 jest.mock('~/hooks', () => ({
-  useLocalize: () => (key: string) => key,
+  useLocalize: () => (key: string, args?: { scope?: string; count?: number }) => {
+    if (args?.scope !== undefined) return `${key}:${args.scope}`;
+    if (args?.count !== undefined) return `${key}:${args.count}`;
+    return key;
+  },
   useNewConvo: () => ({ newConversation: mockNewConversation }),
   usePrefersMobileLayout: () => mockMobile,
   useScrollRevealRef: () => () => {},
@@ -213,4 +232,45 @@ test('shows tag request failure and lets the user retry', async () => {
   jest.mocked(getSpaceTagsApi).mockResolvedValue([{ id: 7, name: 'Report' }]);
   fireEvent.click(screen.getByRole('button', { name: 'com_ui_retry' }));
   expect(await screen.findByRole('button', { name: /#\s*Report/ })).toBeInTheDocument();
+});
+
+test('defaults to current folder scope and lets the user adjust it before asking (AC-06)', () => {
+  render(
+    <KnowledgeAskBar
+      spaceId="12"
+      spaceName="Knowledge"
+      currentFolderId="42"
+      currentPath={[{ id: '42', name: 'Finance' }]}
+      modelValue={1}
+    />,
+  );
+  expect(screen.getByText('com_knowledge.ask_scope_label:Knowledge / Finance')).toBeInTheDocument();
+  fireEvent.change(screen.getByTestId('knowledge-ai-input'), { target: { value: 'Check rules' } });
+  fireEvent.click(screen.getByTestId('send-button'));
+  expect(parkChatAsk).toHaveBeenCalledWith({
+    text: 'Check rules',
+    modelId: 1,
+    space: {
+      id: '12',
+      name: 'Knowledge',
+      scopes: [{ type: 'folder', nodeId: '42', name: 'Finance', path: 'Knowledge / Finance' }],
+    },
+  });
+
+  // Adjusting scope before asking overrides the default folder scope.
+  fireEvent.click(screen.getByRole('button', { name: 'com_knowledge.adjust_ask_scope' }));
+  fireEvent.click(screen.getByText('apply-custom-scope'));
+  expect(screen.getByText('com_knowledge.ask_scope_label:Adjusted / Spec.pdf')).toBeInTheDocument();
+  fireEvent.change(screen.getByTestId('knowledge-ai-input'), { target: { value: 'Check spec' } });
+  fireEvent.click(screen.getByTestId('send-button'));
+  expect(parkChatAsk).toHaveBeenLastCalledWith({
+    text: 'Check spec',
+    modelId: 1,
+    spaces: [{
+      id: '20',
+      name: 'Adjusted',
+      type: 'space',
+      scopes: [{ type: 'file', nodeId: '99', name: 'Spec.pdf', path: 'Adjusted / Spec.pdf' }],
+    }],
+  });
 });

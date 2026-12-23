@@ -1564,8 +1564,11 @@ class WorkStationService(BaseService):
                             def metadata_filter(_space, scope=tag_scope):
                                 return scope.milvus_expr, scope.es_filter
 
+                        unavailable: set[int] = set()
                         kb_docs = await aretrieve_space_documents(
                             space_ids=[int(kb_id)],
+                            knowledge_space_scopes=getattr(use_knowledge_param, "knowledge_space_scopes", None),
+                            unavailable=unavailable,
                             query=question,
                             identity_user=login_user,
                             max_content=max_token,
@@ -1574,6 +1577,8 @@ class WorkStationService(BaseService):
                             access_scope="per_user",
                             retrieval_multipliers=(1,),
                         )
+                        if unavailable:
+                            failures.append({"id": kb_id, "name": "", "error": "Some selected items are unavailable"})
                         per_kb_docs.append(kb_docs)
                         if kb_docs:
                             kb_succeed.append(kb_id)

@@ -52,6 +52,7 @@ from bisheng.database.models.group_resource import ResourceTypeEnum
 from bisheng.database.models.session import MessageSessionDao
 from bisheng.database.models.tag import TagDao
 from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, KnowledgeTypeEnum
+from bisheng.knowledge.domain.schemas.knowledge_scope import normalize_knowledge_space_scopes, scope_space_ids
 from bisheng.llm.application.model_selection import require_new_models
 from bisheng.llm.domain.services import LLMService
 from bisheng.permission.application.access import get_f048_resource_adapter
@@ -191,8 +192,19 @@ class AssistantService(BaseService, AssistantUtils):
                     }
                 )
             )
-            kinds = await repository.alock_knowledge_kinds(session, added_knowledge_ids)
-            for knowledge_id, kind in kinds.items():
+            scopes = changes.get("knowledge_space_scopes", locked.knowledge_space_scopes)
+            scoped_ids = set()
+            if scopes and not deleting and (
+                "knowledge_space_scopes" in changes or knowledge_ids is not None or require_valid
+            ):
+                scoped_ids = set(scope_space_ids(scopes))
+                if not scoped_ids.issubset(selected_knowledge):
+                    raise ResourceReferenceInvalidError(reason="knowledge_space_scope_binding_conflict")
+            kinds = await repository.alock_knowledge_kinds(session, sorted(set(added_knowledge_ids) | scoped_ids))
+            if any(kinds[sid] != KnowledgeTypeEnum.SPACE.value for sid in scoped_ids):
+                raise ResourceReferenceInvalidError(reason="knowledge_space_scope_invalid_space")
+            for knowledge_id in added_knowledge_ids:
+                kind = kinds[knowledge_id]
                 await require_business_action(
                     user_payload,
                     resource_type="knowledge_space" if kind == KnowledgeTypeEnum.SPACE.value else "knowledge_library",
@@ -699,6 +711,9 @@ class AssistantService(BaseService, AssistantUtils):
             changes["name"] = req.name
         if req.logo:
             changes["logo"] = req.logo
+        # F125: explicit space/folder/file scopes (None = untouched for legacy clients, [] = no spaces)
+        if req.knowledge_space_scopes is not None:
+            changes["knowledge_space_scopes"] = normalize_knowledge_space_scopes(req.knowledge_space_scopes)
         # F041: persist the 用户知识库权限校验 toggle (None = untouched, keep current value)
         if req.knowledge_auth is not None:
             changes["knowledge_auth"] = req.knowledge_auth

@@ -3,7 +3,7 @@ from typing import Any, Literal
 
 from langchain_core.tools import BaseTool
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from bisheng.citation.domain.services.citation_prompt_helper import (
     annotate_rag_documents_with_citations,
@@ -54,6 +54,16 @@ class SearchKnowledgeBase(BaseTool):
     # The user of the task. Retrieval runs the daily-chat path as this user, so
     # knowledge spaces get the same view_space / view_file checks.
     login_user: Any | None = None
+    # F125: explicit knowledge space/folder/file scopes persisted on the task.
+    # None keeps legacy whole-space behavior; [] forbids all knowledge spaces.
+    knowledge_space_scopes: list[dict[str, Any]] | None = None
+
+    @field_validator("knowledge_space_scopes", mode="before")
+    @classmethod
+    def _validate_knowledge_space_scopes(cls, value: Any) -> list[dict[str, Any]] | None:
+        from bisheng.knowledge.domain.schemas.knowledge_scope import normalize_knowledge_space_scopes
+
+        return normalize_knowledge_space_scopes(value)
 
     def _run(self, query: str, knowledge_id: str | None = None, **kwargs) -> tuple[str, str]:
         """Use the tool."""
@@ -156,19 +166,28 @@ class SearchKnowledgeBase(BaseTool):
         if self.login_user is None:
             raise Exception("search_knowledge_base has no user identity")
         from bisheng.knowledge.domain.models.knowledge import KnowledgeDao, KnowledgeTypeEnum
+        from bisheng.knowledge.domain.schemas.knowledge_scope import scopes_for_space
         from bisheng.workstation.domain.schemas.chat import UseKnowledgeBaseParam
         from bisheng.workstation.domain.services.workstation_service import WorkStationService
 
         token = set_current_permission_actor(self.knowledge_actor) if self.knowledge_actor is not None else None
         knowledge = None
         try:
-            selection = UseKnowledgeBaseParam(organization_knowledge_ids=[knowledge_id])
+            space_scopes = scopes_for_space(self.knowledge_space_scopes, knowledge_id)
+            if space_scopes == []:
+                return json.dumps({"状态": "无权限", "错误信息": "该知识空间不在当前任务限定的检索范围内"}, ensure_ascii=False)
+            if self.knowledge_actor is not None or space_scopes:
+                knowledge = await KnowledgeDao.aquery_by_id(knowledge_id)
+            if space_scopes and getattr(knowledge, "type", None) != KnowledgeTypeEnum.SPACE.value:
+                return json.dumps({"状态": "无权限"}, ensure_ascii=False)
+            if getattr(knowledge, "type", None) == KnowledgeTypeEnum.SPACE.value:
+                selection = UseKnowledgeBaseParam(knowledge_space_ids=[knowledge_id], knowledge_space_scopes=space_scopes)
+            else:
+                selection = UseKnowledgeBaseParam(organization_knowledge_ids=[knowledge_id])
+
             if self.knowledge_actor is not None:
                 from bisheng.knowledge.domain.services.selected_knowledge import selected_knowledge
 
-                knowledge = await KnowledgeDao.aquery_by_id(knowledge_id)
-                if getattr(knowledge, "type", None) == KnowledgeTypeEnum.SPACE.value:
-                    selection = UseKnowledgeBaseParam(knowledge_space_ids=[knowledge_id])
                 await selected_knowledge(
                     self.login_user,
                     selection.organization_knowledge_ids,

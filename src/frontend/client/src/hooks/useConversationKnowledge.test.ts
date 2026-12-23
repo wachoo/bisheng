@@ -86,3 +86,16 @@ it('retains mounted selections when persistent storage is unavailable', () => {
   chat.rerender({ cid: 'c1' });
   expect(chat.result.current.selectedOrgKbs).toEqual(k1);
 });
+
+it('persists and promotes folder and file scopes across conversation history', () => {
+  const scoped = [{
+    id: '101',
+    name: 'Finance',
+    type: 'space',
+    scopes: [{ type: 'folder' as const, nodeId: '42', name: 'Rules', path: 'Finance / Rules' }],
+  }];
+  const chat = renderHook(() => useConversationKnowledge('u1', 'new'));
+  act(() => chat.result.current.setSelectedOrgKbs(scoped));
+  act(() => chat.result.current.promoteSelection('new', 'c-scoped', chat.result.current.selectedOrgKbs));
+  expect(renderHook(() => useConversationKnowledge('u1', 'c-scoped')).result.current.selectedOrgKbs).toEqual(scoped);
+});

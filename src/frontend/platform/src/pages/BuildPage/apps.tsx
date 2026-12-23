@@ -2,6 +2,7 @@
 import { Button, SearchInput, notification } from '@bisheng/ui';
 import CardComponent from "@/components/bs-comp/cardComponent";
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
+import { AssetHealth } from "@/components/AssetHealth";
 import LabelShow from "@/components/bs-comp/cardComponent/LabelShow";
 import { PermissionDialog } from "@/components/bs-comp/permission/PermissionDialog";
 import { useBuildAppActions } from "./useBuildAppActions";
@@ -492,7 +493,10 @@ export default function Apps() {
                                     key={item.flow_type + ':' + item.id}
                                     data={item}
                                     id={item.id}
-                                    logo={<AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />}
+                                    logo={<div className="flex items-center gap-2">
+                                        <AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />
+                                        {item.status === 2 && <AssetHealth assetKey={`${AppNumToType[item.flow_type]}:${item.id}`} />}
+                                    </div>}
                                     type={AppNumToType[item.flow_type]}
                                     edit={canEdit(item)}
                                     // edit={item.write}

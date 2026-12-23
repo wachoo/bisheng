@@ -2,31 +2,28 @@ import { useTranslation } from "react-i18next";
 import { useContext, type ReactNode } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { userContext } from "@/contexts/userContext";
-import type { MonitorScope, OperationalAsset, OperationalKind } from "@/controllers/API/companyMonitoring";
+import type { AssetKind } from "@/controllers/API/companyBoards";
+import { type LedgerAsset, usePulseText } from "../BoardHealth";
+import type { MonitorScope } from "@/controllers/API/companyMonitoring";
 import type { PrototypeViewProps } from "./types";
 
-export const healthStates = ["异常", "关注", "正常", "暂无执行", "未监测"] as const;
-export type Health = (typeof healthStates)[number];
+export type Health = NonNullable<LedgerAsset["entry_health"]>["status"];
 export const colors: Record<Health, string> = {
-  异常: "color-mix(in srgb, rgb(var(--danger)) 64%, rgb(var(--text-3)))",
-  关注: "color-mix(in srgb, rgb(var(--warning)) 64%, rgb(var(--text-3)))",
-  正常: "color-mix(in srgb, rgb(var(--success)) 64%, rgb(var(--text-3)))",
-  暂无执行: "rgb(var(--brand-muted))",
-  未监测: "rgb(var(--border-deep))",
+  abnormal: "color-mix(in srgb, rgb(var(--danger)) 64%, rgb(var(--text-3)))",
+  checking: "color-mix(in srgb, rgb(var(--warning)) 64%, rgb(var(--text-3)))",
+  normal: "color-mix(in srgb, rgb(var(--success)) 64%, rgb(var(--text-3)))",
+  unknown: "rgb(var(--border-deep))",
 };
-export const kindNames: Record<OperationalKind, string> = {
+export const kindNames: Record<AssetKind, string> = {
   employee: "数字员工",
   knowledge: "知识库",
   tool: "工具／MCP",
+  skill: "Skill",
 };
 export const fmt = (value: number) => value.toLocaleString("zh-CN");
 export const ratio = (num: number, den: number) => (den ? ((num / den) * 100).toFixed(1) + "%" : "—");
-export function health(row: OperationalAsset): Health {
-  if (!row.monitored) return "未监测";
-  const total = row.success + row.failed;
-  if (!total) return "暂无执行";
-  if (row.kind !== "employee") return 100 * row.failed > 5 * total ? "异常" : "正常";
-  return 100 * row.success >= 98 * total ? "正常" : 100 * row.success >= 95 * total ? "关注" : "异常";
+export function health(row: LedgerAsset): Health {
+  return row.entry_health?.status ?? "unknown";
 }
 export function assetTarget(id: string) {
   const query = new URLSearchParams({ window: "month" });
@@ -226,23 +223,11 @@ export function Filters({
 }
 
 export function HealthHelp() {
-  const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
+  const t = usePulseText();
   return (
     <details className="wr-help op-health-help">
-      <summary aria-label="查看三类资产健康判定规则" title="健康判定规则">
-        ?
-      </summary>
-      <div style={{ whiteSpace: "normal", width: "19em" }}>
-        <strong>数字员工</strong>按执行成功率分级，达到 98% 为正常，95% 至不足 98% 为关注，低于 95% 为异常。
-        <br />
-        <strong>知识库</strong>按检索失败率分级，超过 5% 为异常，其余为正常。检索成功返回空结果也计成功。
-        <br />
-        <strong>工具／MCP</strong>按调用失败率分级，超过 5% 为异常，其余为正常。超时和报错计为失败。
-        <br />
-        监测覆盖以截至日已有终态采集证据的资产计。当期无终态显示“暂无执行”，缺少接入证据显示“未监测”。
-        <br />
-        {t("coverageScope")}
-      </div>
+      <summary aria-label={t("rules")} title={t("rules")}>?</summary>
+      <div style={{ whiteSpace: "normal", width: "19em" }}>{t("definition")}<br />{t("coverage")}</div>
     </details>
   );
 }

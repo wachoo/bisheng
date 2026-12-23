@@ -17,6 +17,10 @@ vi.mock('@/controllers/API/finetune', () => ({ getAssistantModelConfig: vi.fn(),
 vi.mock('@/controllers/request', () => ({ default: api.board, showApiError: api.error }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => api.navigate }));
 vi.mock('@/components/Pro/security/AssistantSetting', () => ({ default: () => null }));
+vi.mock('@/pages/CompanyBoards/AssetDepartment', () => ({ AssetDepartmentSetting: () => null }));
+vi.mock('@/components/AssetHealth', () => ({
+    AssetHealth: ({ assetKey }: { assetKey: string }) => <span data-testid="health">{assetKey}</span>,
+}));
 vi.mock('@/components/bs-comp/cardComponent/avatar', () => ({ default: () => null }));
 vi.mock('@/components/bs-ui/input/avator', () => ({
     default: ({ disabled, onChange }: { disabled?: boolean; onChange: (file: File) => void }) =>
@@ -88,6 +92,7 @@ it.each([AppType.FLOW, AppType.ASSISTANT] as const)('changes only the topic of a
     });
     expect(screen.getByDisplayValue('Workflow')).toHaveAttribute('readonly');
     expect(screen.getByDisplayValue('Workflow description')).toHaveAttribute('readonly');
+    expect(screen.getByTestId('health')).toHaveTextContent(`${type}:existing`);
     expect(screen.getByLabelText('avatar')).toBeDisabled();
     const topic = await screen.findByRole('combobox', { name: 'assetContext.topic' });
     expect(topic).toHaveTextContent('General');
@@ -108,6 +113,7 @@ it('waits for the selected avatar before saving offline workflow details', async
     const ref = createRef<ComponentRef<typeof CreateApp>>();
     render(<CreateApp ref={ref} onSave={onSave} />);
     act(() => { ref.current!.edit(AppType.FLOW, { id: 'existing', name: 'Workflow', status: 1 }); });
+    expect(screen.queryByTestId('health')).toBeNull();
     fireEvent.change(screen.getByLabelText('avatar'), { target: { files: [new File(['avatar'], 'avatar.png')] } });
     expect(screen.getByRole('button', { name: 'save' })).toBeDisabled();
     await act(async () => { finishUpload({ relative_path: 'icon.png', file_path: '/preview/icon.png' }); });

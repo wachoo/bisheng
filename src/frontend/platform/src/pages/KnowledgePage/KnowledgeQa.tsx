@@ -1,3 +1,4 @@
+import { AssetHealth } from "@/components/AssetHealth";
 import { Button, Dropdown, DropdownItem, DropdownSeparator, SearchInput, notification } from '@bisheng/ui';
 import { QaLibraryDialog } from "./components/QaLibraryDialog";
 // @ts-strict-ignore
@@ -281,6 +282,7 @@ export default function KnowledgeQa({ toolbarTarget }: KnowledgeQaProps) {
                                             <div className="min-w-0">
                                                 <div className="flex w-[264px] max-w-full items-center gap-1 pt-2 text-[14px] font-medium">
                                                     <span className="min-w-0 truncate">{el.name}</span>
+                                                    <AssetHealth assetKey={`knowledge:${el.id}`} />
                                                     {el.description && <KnowledgeHint content={el.description} className="shrink-0" />}
                                                 </div>
                                                 <KnowledgeTooltip content={el.description || ''}>

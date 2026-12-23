@@ -74,7 +74,7 @@ async def test_remote_dify_http_lifecycle(publish_db, remote_release_app, monkey
     actor = applicant
     visible = True
     url_b = "http://workflow.example/workflow/approved"
-    url_c = "http://workflow.example/workflow/next"
+    url_c = "http://portal.example/docs?page=1#/desktop/doc"
 
     async def request_user():
         return actor
@@ -134,6 +134,7 @@ async def test_remote_dify_http_lifecycle(publish_db, remote_release_app, monkey
         assert (await client.post(management + "/publish")).json()["data"] == first
         assert (await client.get(management)).json()["data"]["publish_status"] is None
         online = await client.post(launch)
+        assert online.json()["data"]["open_mode"] == "embed"
         assert online.json().get("data", {}).get("webapp_url") == URL_A, online.json()
         assert online.headers["Cache-Control"] == "no-store"
         history.assert_awaited_once_with(applicant.user_id, APP_ID)
@@ -147,6 +148,10 @@ async def test_remote_dify_http_lifecycle(publish_db, remote_release_app, monkey
         assert iteration["release_id"] != first["release_id"]
         assert (await client.post(launch)).json()["data"]["webapp_url"] == url_b
         assert (await client.post(management + "/stop")).json()["data"]["app_state"] == "stopped"
+        monkeypatch.setattr(settings, "remote_dify", RemoteDifyConf())
+        preview = await client.post("/api/v1/remote-dify-apps/preview", json={"webapp_url": url_c})
+        assert preview.json()["data"] == {"open_mode": "redirect"}
+        assert preview.headers["Cache-Control"] == "no-store"
         remote_release_app.permissions.add("metadata_edit")
         assert (await client.patch(management, json={"webapp_url": url_c})).json()["status_code"] == 200
         staged = (await client.post(management + "/publish")).json()["data"]
@@ -156,7 +161,15 @@ async def test_remote_dify_http_lifecycle(publish_db, remote_release_app, monkey
         assert (await client.post(management + "/publish")).json()["data"] == staged
         assert "webapp_url" not in (await client.post(launch)).text
         assert (await client.post(management + "/resume")).json()["data"]["app_state"] == "online"
-        assert (await client.post(launch)).json()["data"]["webapp_url"] == url_c
+        assert "webapp_url" not in (await client.post(launch)).text
+        launch += "?supports_redirect=true"
+        opened = (await client.post(launch)).json()["data"]
+        assert opened["webapp_url"] == url_c
+        assert opened["open_mode"] == "redirect"
+        monkeypatch.setattr(settings, "remote_dify", RemoteDifyConf(disabled_hosts=["portal.example"]))
+        assert "webapp_url" not in (await client.post(launch)).text
+        assert (await client.post(management + "/publish")).json()["status_code"] == 16117
+        monkeypatch.setattr(settings, "remote_dify", RemoteDifyConf())
 
         visible = False
         denied = await client.post(launch)

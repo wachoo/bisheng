@@ -1,38 +1,14 @@
-import { useTranslation } from "react-i18next";
+import { HealthLabel, useAssetHealth } from "../BoardHealth";
+import { HealthHelp } from "./MonitorParts";
 import { useLayerPage } from "../BoardLayerContext";
 import { useState } from "react";
 import { StateView } from "@bisheng/ui";
-import { Outlined } from "bisheng-icons";
 import { isExecutionApplicable, type AssetKind, type BoardAsset } from "@/controllers/API/companyBoards";
 import type { TrendPeriod } from "@/controllers/API/activityTrends";
 import { aggregation, fmt, kindNames, pct } from "./ActivityData";
 import { Link, Panel, useText } from "./ActivityWidgets";
 import type { PrototypeViewProps } from "./types";
 
-const healthTone: Record<string, string> = { 正常: "ok", 关注: "watch", 异常: "error" };
-
-function HealthHelp() {
-  const t = useText();
-  const { t: boardText } = useTranslation("companyBoards");
-  return (
-    <details className="wr-help">
-      <summary title={t("健康程度口径")} aria-label={t("查看健康程度口径")}>
-        <Outlined.Info aria-hidden />
-      </summary>
-      <div>
-        {boardText("range.healthDefinition")}
-        <br />
-        {t("绿 · 正常 ≥ 98%")}
-        <br />
-        {t("黄 · 关注 95% 至不足 98%")}
-        <br />
-        {t("红 · 异常低于 95%")}
-        <br />
-        {t("灰 · 暂无执行或未接入监测")}
-      </div>
-    </details>
-  );
-}
 export function ActivityRanking({
   view,
   point,
@@ -47,11 +23,12 @@ export function ActivityRanking({
   full?: boolean;
 }) {
   const t = useText();
+  const pulse = useAssetHealth();
   const { data, open } = view;
   const employee = kind === "employee";
   const kindName = t(kindNames[kind]);
   const title = full ? t("数字员工排行") : employee ? t("数字员工使用详榜") : kindName + " · " + t("使用排行");
-  const columns = [["uses", "使用次数"], ["approvalRate", "好评率"], ...(employee ? [["health", "健康程度"]] : [])];
+  const columns = [["uses", "使用次数"], ["approvalRate", "好评率"], ["health", "健康程度"]];
   const [sort, setSort] = useState("uses"),
     [dir, setDir] = useState(-1),
     [search, setSearch] = useState(""),
@@ -61,13 +38,12 @@ export function ActivityRanking({
     .filter((a) => a.kind === kind && isExecutionApplicable(a))
     .map((a) => {
       const m = aggregation(point, a.id);
-      const attempts = (m.success || 0) + (m.failed || 0);
-      const rate = attempts ? (m.success || 0) / attempts : null;
+      const healthRank = pulse.rank(a.id);
       const dept = a.department_id == null ? undefined : departments.get(a.department_id);
-      return { a, m, uses: m.uses(kind), rate, dept: a.department_name ?? dept ?? "—" };
+      return { a, m, uses: m.uses(kind), healthRank, dept: a.department_name ?? dept ?? "—" };
     });
   const value = (r: (typeof entries)[number]) =>
-    sort === "uses" ? r.uses : sort === "approvalRate" ? r.m.rating : r.rate;
+    sort === "uses" ? r.uses : sort === "approvalRate" ? r.m.rating : r.healthRank;
   const compare = (a: (typeof entries)[number], b: (typeof entries)[number]) => {
     const v = value(a),
       w = value(b);
@@ -135,17 +111,7 @@ export function ActivityRanking({
               {full && <td className="wr-dept">{r.dept}</td>}
               <td className="wr-num">{fmt(r.uses)}</td>
               <td className="wr-num" title={fmt(r.m.ratings) + " " + t("条回复")}>{pct(r.m.rating)}</td>
-              {employee && <td className="wr-health">
-                <span
-                  className={
-                    "wr-status wr-" + (healthTone[r.m.health] ?? "idle")
-                  }
-                  title={pct(r.rate)}
-                >
-                  <i />
-                  {t(r.m.health)}
-                </span>
-              </td>}
+              <td className="wr-health"><HealthLabel id={r.a.id} /></td>
             </tr>
           ))}
           {!list.length && (
@@ -164,7 +130,7 @@ export function ActivityRanking({
       <small>
         {matches.length} {t(employee ? "名" : "项")}
       </small>
-      {employee && <HealthHelp />}
+      <HealthHelp />
       {!full && <Link open={(target) => open(target, kindName)} to={"activity-catalog:" + kind} title={t("展开详榜")} />}
     </span>
   );

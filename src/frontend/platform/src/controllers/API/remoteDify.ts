@@ -43,6 +43,10 @@ export interface RemoteDifyDetail extends RemoteDifySummary {
 const basePath = '/api/v1/remote-dify-apps';
 const detailPath = (appId: string) => `${basePath}/${encodeURIComponent(appId)}`;
 
+export async function previewRemoteLink(webapp_url: string, signal: AbortSignal): Promise<{ open_mode: 'embed' | 'redirect' }> {
+  return await request.post(`${basePath}/preview`, { webapp_url }, { signal, silent: true });
+}
+
 export async function createRemoteDify(draft: RemoteDifyDraft): Promise<RemoteDifySummary> {
   return await request.post(basePath, draft, { showError: false });
 }

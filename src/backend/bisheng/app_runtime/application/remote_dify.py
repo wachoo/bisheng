@@ -1,9 +1,11 @@
-"""Application boundary for approved Dify WebApp addresses."""
+"""Application boundary for external links and approved Dify embeds."""
 
+import ipaddress
 import re
 import unicodedata
 from datetime import datetime
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
+from uuid import uuid4
 
 from loguru import logger
 from sqlalchemy.exc import SQLAlchemyError
@@ -13,14 +15,13 @@ from bisheng.common.errcode.app_factory import (
     AppNotFoundError,
     AppStateConflictError,
     RemoteDifyInvalidUrlError,
-    RemoteDifySourcesUnavailableError,
 )
 from bisheng.common.errcode.permission import PermissionDeniedError
 from bisheng.core.config.remote_dify import (
     MAX_REMOTE_DIFY_URL_LENGTH,
+    credential_query_key,
     remote_dify_origin,
     remote_dify_path_segments,
-    remote_dify_url_is_clean,
 )
 from bisheng.core.context.tenant import get_admin_scope_tenant_id, tenant_execution_scope
 from bisheng.core.database import get_async_db_session
@@ -28,35 +29,74 @@ from bisheng.permission.application.business_authorization import check_business
 from bisheng.user.application.runtime_identity import read_current_person_facts
 
 
-def validate_remote_dify_url(url: str) -> str:
+def _query_keys(query: str) -> set[str]:
+    keys = [key for key, _ in parse_qsl(query, keep_blank_values=True, errors="strict")]
+    if ";" in query or len(set(keys)) != len(keys) or any(credential_query_key(key) for key in keys):
+        raise ValueError("Invalid query keys")
+    return set(keys)
+
+
+def _is_public_ip(host: str) -> bool:
+    # Classify literal addresses only. Never resolve user-provided hostnames here.
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return False
+
+
+def classify_remote_link(url: str) -> str:
+    """Validate a browser link without fetching it. Only opted-in publish routes may be framed."""
     from bisheng.common.services.config_service import settings
 
-    if not settings.remote_dify.sources:
-        raise RemoteDifySourcesUnavailableError()
-    if not isinstance(url, str) or len(url) > MAX_REMOTE_DIFY_URL_LENGTH or not remote_dify_url_is_clean(url):
+    if not isinstance(url, str) or not url or len(url) > MAX_REMOTE_DIFY_URL_LENGTH:
         raise RemoteDifyInvalidUrlError()
-    if "#" in url or url.endswith("?"):
-        raise RemoteDifyInvalidUrlError()
+    config = settings.remote_dify
     try:
+        if any(c.isspace() or unicodedata.category(c).startswith("C") for c in url):
+            raise ValueError()
         parts = urlsplit(url)
         origin = remote_dify_origin(parts)
-        remote_dify_path_segments(parts.path)
-        if re.search(r"%(?![0-9a-fA-F]{2})", parts.query) or ";" in parts.query:
-            raise ValueError("Ambiguous query encoding")
-        pairs = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True, errors="strict")
+        host = urlsplit(origin).hostname
+        if not host or any(host == blocked or host.endswith("." + blocked) for blocked in config.disabled_hosts):
+            raise ValueError()
+        decoded = unquote(url, errors="strict")
+        if (
+            re.search(r"%(?![0-9a-fA-F]{2})", url)
+            or re.search(r"%[0-9a-fA-F]{2}", decoded)
+            or re.search(r"(?i)[?&#;=]\s*(?:javascript|vbscript|data):", decoded)
+            or any(c in '<>"\\' or unicodedata.category(c).startswith("C") for c in decoded)
+            or re.search(r"%2f", parts.path, re.IGNORECASE)
+            or any(piece in {".", ".."} for piece in unquote(parts.path).split("/"))
+        ):
+            raise ValueError()
+        # Fragments can carry both SPA query strings and OAuth credentials.
+        if re.search(r"(?i)(?:^|[?&#;])[^?&#;=]*=(?:https?://)?[^/?&#\s]*:[^/?&#\s]*@", decoded):
+            raise ValueError()
+        query_keys = _query_keys(parts.query)
+        if "=" in parts.fragment:
+            _query_keys(parts.fragment.partition("?")[2] if "?" in parts.fragment else parts.fragment)
+        for key in re.findall(r"(?:[?&#;])([^?&#;=]+)=", decoded):
+            if credential_query_key(key):
+                raise ValueError()
     except ValueError:
-        # Parser errors can contain the submitted address or query values.
+        # Parser errors may echo credentials. Keep the submitted URL out of logs and responses.
         raise RemoteDifyInvalidUrlError() from None
-    source = next((source for source in settings.remote_dify.sources if source.origin == origin), None)
-    if source is None or not any(
-        parts.path.rstrip("/").startswith(prefix + "/") for prefix in source.webapp_path_prefixes
-    ):
-        raise RemoteDifyInvalidUrlError()
-    keys = {key for key, _ in pairs}
-    if len(keys) != len(pairs) or keys.difference(source.allowed_query_keys):
-        raise RemoteDifyInvalidUrlError()
-    if any(char == "\\" or unicodedata.category(char).startswith("C") for _, value in pairs for char in value):
-        raise RemoteDifyInvalidUrlError()
+
+    source = next((item for item in config.sources if item.origin == origin), None)
+    if not source or parts.fragment or query_keys.difference(source.allowed_query_keys):
+        return "redirect"
+    # HTTPS workbenches cannot frame public HTTP IPs, even for a trusted Dify source.
+    if parts.scheme == "http" and _is_public_ip(host):
+        return "redirect"
+    try:
+        segments = remote_dify_path_segments(parts.path)
+    except ValueError:
+        return "redirect"
+    return "embed" if "/" + "/".join(segments[:-1]) in source.webapp_path_prefixes else "redirect"
+
+
+def validate_remote_dify_url(url: str) -> str:
+    classify_remote_link(url)
     return url
 
 
@@ -109,7 +149,7 @@ class RemoteDifyAppService:
             return None
         try:
             return validate_remote_dify_url(release.webapp_url)
-        except (RemoteDifyInvalidUrlError, RemoteDifySourcesUnavailableError):
+        except RemoteDifyInvalidUrlError:
             # The editor can repair the draft even when the saved release origin is disabled.
             return None
 
@@ -147,6 +187,7 @@ class RemoteDifyAppService:
                     raise AppStateConflictError(reason="no_approved_release")
                 validate_remote_dify_url(release.webapp_url)
                 config.current_release_id = release.id
+                config.resume_token = uuid4().hex
                 config.staged_release_id = None
             if not await AppStateService.transition_remote_dify(
                 session, app_id, from_state=source_state, to_state=target_state
@@ -176,7 +217,7 @@ class RemoteDifyAppService:
         return app, config
 
     @classmethod
-    async def launch(cls, app_id: str, login_user, *, record_open) -> dict:
+    async def launch(cls, app_id: str, login_user, *, record_open, supports_redirect: bool = False) -> dict:
         from fastapi import HTTPException
 
         from bisheng.common.errcode.http_error import UnAuthorizedError
@@ -207,10 +248,18 @@ class RemoteDifyAppService:
                 release = await RemoteDifyRepository.get_release(session, app, config.current_release_id)
                 if release is None or release.outcome not in {"activated", "staged"}:
                     raise AppNotFoundError()
-                url = cls._effective_url(release)
-                if url is None:
+                try:
+                    mode = classify_remote_link(release.webapp_url)
+                except RemoteDifyInvalidUrlError:
+                    raise AppNotFoundError() from None
+                if mode == "redirect" and not supports_redirect:
                     raise AppNotFoundError()
-                result = {"name": app.name, "webapp_url": url, "release_id": release.id}
+                result = {
+                    "name": app.name,
+                    "webapp_url": release.webapp_url,
+                    "release_id": release.id,
+                    "open_mode": mode,
+                }
             try:
                 await record_open(login_user.user_id, app_id)
             except SQLAlchemyError as exc:

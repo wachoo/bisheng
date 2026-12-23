@@ -31,12 +31,12 @@ start_linsight(){
 }
 start_default(){
     # 默认其他任务的执行worker，目前是定时统计埋点数据
-    celery -A bisheng.worker.main worker -l info -c 100 -P threads -Q celery -n celery@%h
+    celery -A bisheng.worker.main worker -l info -c 100 -P threads -Q celery,asset_heartbeat -n celery@%h
 }
 
 start_min_worker(){
     # 最小化worker进程数，减少资源占用
-    celery -A bisheng.worker.main worker -l info -c 100 -P threads -Q knowledge_celery,ocr_celery,workflow_celery,celery -n min_worker@%h
+    celery -A bisheng.worker.main worker -l info -c 100 -P threads -Q knowledge_celery,ocr_celery,workflow_celery,celery,asset_heartbeat -n min_worker@%h
 }
 
 if [ "$start_mode" = "api" ]; then

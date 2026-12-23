@@ -140,3 +140,11 @@
     & .omt-empty-state .size-20 { display: none; }
   }
 }
+
+#ai-leader .op-outages {
+  margin-bottom: 12px; padding: 12px 16px; max-height: 18rem; overflow: auto;
+  background: var(--al-paper); border: 1px solid var(--al-line); border-radius: 12px;
+  & h3 { margin: 0 0 6px; font-weight: 600; }
+  & summary { cursor: pointer; padding: 4px 0; }
+  & ul { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 4px 0 8px 16px; list-style: none; }
+}

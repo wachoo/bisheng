@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { RemoteDifyDialog } from './RemoteDifyDialog';
 
 const mocks = vi.hoisted(() => ({
+  preview: vi.fn(),
   create: vi.fn(),
   get: vi.fn(),
   update: vi.fn(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/controllers/API/remoteDify', () => ({
+  previewRemoteLink: mocks.preview,
   createRemoteDify: mocks.create,
   getRemoteDify: mocks.get,
   updateRemoteDify: mocks.update,
@@ -25,6 +27,7 @@ vi.mock('@/controllers/API/remoteDify', () => ({
 }));
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('@/components/AssetHealth', () => ({ AssetHealth: ({ assetKey }: { assetKey: string }) => <span>{assetKey}</span> }));
 vi.mock('@/modals/UploadModal/upload', () => ({ uploadFileWithProgress: mocks.upload }));
 vi.mock('@/contexts/userContext', async () => {
   const { createContext } = await import('react');
@@ -48,7 +51,22 @@ const base = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.preview.mockResolvedValue({ open_mode: 'embed' });
   mocks.user.is_global_super = false;
+});
+
+it('previews external redirects and flags studio management links', async () => {
+  mocks.preview.mockResolvedValue({ open_mode: 'redirect' });
+  const user = userEvent.setup();
+  render(<RemoteDifyDialog canPublish={false} onClose={vi.fn()} onChange={vi.fn()} />);
+  const field = screen.getByLabelText('remoteDify.draftUrl');
+  await user.click(field);
+  await user.paste('https://example.com/#/docs');
+  expect(await screen.findByText('remoteDify.preview.redirect')).toBeInTheDocument();
+  await user.clear(field);
+  await user.paste('https://dify.example/app/123/configuration');
+  expect(await screen.findByText('remoteDify.preview.studio')).toBeInTheDocument();
+  expect(screen.queryByText('remoteDify.preview.redirect')).toBeNull();
 });
 
 it('shows a URL example without filling the field and saves the supplied HTTP address', async () => {
@@ -81,6 +99,7 @@ it('keeps the old address until the saved draft is published directly', async ()
   const user = userEvent.setup();
   render(<RemoteDifyDialog appId="dify-app" canPublish onClose={vi.fn()} onChange={vi.fn()} />);
   const field = await screen.findByLabelText('remoteDify.draftUrl');
+  expect(screen.getByText('app:dify-app')).toBeInTheDocument();
   const publishButton = screen.getByRole('button', { name: 'remoteDify.publish' });
   await user.clear(field);
   expect(screen.queryByText('remoteDify.approvalTitle')).not.toBeInTheDocument();

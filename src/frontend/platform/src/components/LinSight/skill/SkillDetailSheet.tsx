@@ -1,3 +1,4 @@
+import { AssetHealth } from "@/components/AssetHealth";
 import { Button } from '@bisheng/ui';
 import { Segmented, Tag } from "@bisheng/ui";
 // F035: skill detail — bundle file tree on the left, file content on the
@@ -162,6 +163,7 @@ export function SkillDetailSheet({ detail, onOpenChange, onEdit, onDelete }: Ski
                         >
                             ID: {detail.name}
                         </span>
+                        {detail.enabled && <AssetHealth assetKey={`skill:${detail.id}`} />}
                         <Tag color={detail.enabled ? "brand" : "default"}>
                             {detail.enabled ? t("skillManage.statusEnabled") : t("skillManage.statusDisabled")}
                         </Tag>

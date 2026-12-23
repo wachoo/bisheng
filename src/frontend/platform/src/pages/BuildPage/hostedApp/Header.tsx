@@ -6,6 +6,7 @@
  * the knowledge-base detail page, hence the explicit back link here.
  */
 import AppAvator from "@/components/bs-comp/cardComponent/avatar"
+import { AssetHealth } from "@/components/AssetHealth"
 import { Button } from "@bisheng/ui"
 import type { HostedAppDetail } from "@/controllers/API/hostedApp"
 import { AppNumType } from "@/types/app"
@@ -47,6 +48,7 @@ export function HostedAppHeader({ app }: HostedAppHeaderProps) {
           >
             {t(stateI18nKey(app.state))}
           </span>
+          {app.state === "online" && <AssetHealth assetKey={`app:${app.app_id}`} />}
         </div>
         <p className="mt-1 max-w-3xl break-all text-sm text-muted-foreground">
           {app.description}

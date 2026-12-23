@@ -1,8 +1,8 @@
 {
   "remoteDify": {
-    "typeName": "远端 Dify 应用",
-    "createTitle": "添加远端 Dify 应用",
-    "editTitle": "配置 Dify 应用",
+    "typeName": "远端链接",
+    "createTitle": "添加远端链接",
+    "editTitle": "配置远端链接",
     "configure": "配置",
     "name": "应用名称",
     "logo": "应用图标",
@@ -10,9 +10,15 @@
     "uploadingLogo": "正在上传图标…",
     "removeLogo": "移除图标",
     "description": "应用描述",
-    "draftUrl": "Dify WebApp URL",
-    "urlHint": "请粘贴已发布 WebApp 的访问链接，或从 Dify 嵌入代码中复制 URL。",
-    "urlExample": "例如 http://dify.example.com/chat/example-app",
+    "draftUrl": "访问地址",
+    "urlHint": "请填写 HTTP 或 HTTPS 链接，查看员工点击应用卡片时的打开方式。",
+    "urlExample": "例如 https://example.com/app",
+    "preview": {
+      "embed": "将在工作台内打开",
+      "redirect": "将在新标签页中打开",
+      "studio": "将跳转到 Dify 工作室。供员工使用时，请改填正式发布地址。",
+      "invalid": "暂时无法确认打开方式，请检查地址后重试。"
+    },
     "effectiveUrl": "当前版本地址",
     "noEffectiveUrl": "尚未发布",
     "nextOpen": "恢复上线",
@@ -24,9 +30,9 @@
     "resume": "恢复上线",
     "withdraw": "撤回申请",
     "refresh": "重新加载",
-    "loadFailed": "暂时无法读取 Dify 应用，请重试。",
+    "loadFailed": "暂时无法读取远端链接，请重试。",
     "approvalTitle": "发布审批",
-    "reviewTitle": "Dify WebApp 地址",
+    "reviewTitle": "远端链接",
     "submittedUrl": "本次申请地址",
     "previousUrl": "提交时的生效地址",
     "state": {

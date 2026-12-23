@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
 from bisheng.app_publish.application.remote_dify import get_remote_dify_publish_status
-from bisheng.app_runtime.application.remote_dify import RemoteDifyAppService
+from bisheng.app_runtime.application.remote_dify import RemoteDifyAppService, classify_remote_link
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.schemas.api import UnifiedResponseModel, resp_200
 
@@ -15,6 +15,15 @@ router = APIRouter(prefix="/remote-dify-apps", tags=["RemoteDifyApp"])
 AppName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 AppDescription = Annotated[str, StringConstraints(max_length=1000)]
 AppLogo = Annotated[str, StringConstraints(max_length=512)]
+
+
+class RemoteLinkPreview(BaseModel):
+    webapp_url: str
+
+
+@router.post("/preview", response_model=UnifiedResponseModel[dict])
+async def preview_remote_link(body: RemoteLinkPreview, user: UserPayload = Depends(UserPayload.get_login_user)):
+    return resp_200(data={"open_mode": classify_remote_link(body.webapp_url)})
 
 
 class RemoteDifyCreate(BaseModel):

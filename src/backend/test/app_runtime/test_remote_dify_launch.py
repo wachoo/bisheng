@@ -10,7 +10,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 
 @pytest.fixture
-async def launch_case(monkeypatch):
+async def launch_case(monkeypatch, request):
     from bisheng.app_runtime.application import remote_dify
     from bisheng.app_runtime.domain.models.remote_dify import RemoteDifyConfig, RemoteDifyRelease
     from bisheng.common.services.config_service import settings
@@ -31,7 +31,7 @@ async def launch_case(monkeypatch):
         async with AsyncSession(engine, expire_on_commit=False) as session:
             yield session
 
-    origin = "https://dify.example.test:8443"
+    origin = getattr(request, "param", "https://dify.example.test:8443")
     published_url = f"{origin}/chat/approved"
     monkeypatch.setitem(
         settings.__dict__,
@@ -131,7 +131,25 @@ async def test_launch_uses_frozen_release_in_active_tenant(launch_case):
             "name": "Dify",
             "webapp_url": published_url,
             "release_id": "release",
+            "open_mode": "embed",
         }
+    assert recent == [(7, "remote")]
+
+
+@pytest.mark.parametrize("launch_case", ["http://114.252.44.146:12345"], indirect=True)
+async def test_public_http_release_requires_redirect_support_and_access(launch_case):
+    from bisheng.common.errcode.app_factory import AppNotFoundError
+
+    service, user, record, published_url, recent, revoke = launch_case
+    with pytest.raises(AppNotFoundError):
+        await service.launch("remote", user, record_open=record)
+    assert recent == []
+    result = await service.launch("remote", user, record_open=record, supports_redirect=True)
+    assert result["open_mode"] == "redirect"
+    assert result["webapp_url"] == published_url
+    revoke()
+    with pytest.raises(AppNotFoundError):
+        await service.launch("remote", user, record_open=record, supports_redirect=True)
     assert recent == [(7, "remote")]
 
 

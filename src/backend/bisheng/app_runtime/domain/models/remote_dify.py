@@ -18,6 +18,7 @@ class RemoteDifyConfig(SQLModelSerializable, table=True):
     draft_url: str = Field(sa_column=Column(String(MAX_REMOTE_DIFY_URL_LENGTH), nullable=False))
     inflight_release_id: str | None = Field(default=None, max_length=36)
     current_release_id: str | None = Field(default=None, max_length=36)
+    resume_token: str | None = Field(default=None, max_length=32)
     staged_release_id: str | None = Field(default=None, max_length=36)
 
 

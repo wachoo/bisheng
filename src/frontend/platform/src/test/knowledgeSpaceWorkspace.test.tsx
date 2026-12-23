@@ -20,6 +20,7 @@ const mock = vi.hoisted(() => ({ get: vi.fn(), permissions: vi.fn(), scope: vi.f
 vi.mock("@/contexts/userContext", async () => ({ userContext: (await import("react")).createContext({ user: {} }) }));
 vi.mock("@/hooks/useKnowledgePageScope", () => ({ useKnowledgePageScope: mock.scope }));
 vi.mock("@/controllers/API/permission", () => ({ getMyResourcePermissionsApi: mock.permissions }));
+vi.mock("@/components/AssetHealth", () => ({ AssetHealth: () => null }));
 vi.mock("@/controllers/request", () => ({ default: { get: mock.get }, showApiError: vi.fn() }));
 vi.mock("@/pages/KnowledgePage/KnowledgeQa", () => ({ default: () => <p>qa-list</p> }));
 vi.mock("@/pages/KnowledgePage/components/SpaceSettingsEditor", () => ({

@@ -1,16 +1,18 @@
 import { Button } from '@bisheng/ui';
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigationType, useParams } from 'react-router-dom';
 import { launchRemoteDify, type RemoteDifyRelease } from '~/api/remoteDify';
 import useLocalize from '~/hooks/useLocalize';
 import { normalizeAppChatReturn } from '~/pages/appChat/appChatOrigin';
+import { navigateRemoteLink } from './remoteDifyPaths';
 
-function safeFrameUrl(value: string): string | null {
+function safeRemoteUrl(value: string, redirect: boolean): string | null {
   try {
     const url = new URL(value);
     if (
       !['http:', 'https:'].includes(url.protocol) ||
-      url.hostname === window.location.hostname ||
+      (!redirect && url.hostname === window.location.hostname) ||
+      (url.origin === window.location.origin && /\/apps\/remote-dify\//i.test(decodeURIComponent(url.pathname))) ||
       url.username ||
       url.password
     ) return null;
@@ -28,7 +30,8 @@ function RemoteDifyFrame({ appId }: RemoteDifyFrameProps) {
   const localize = useLocalize();
   const location = useLocation();
   const returnPath = (location.state as { appSurfaceReturn?: unknown } | null)?.appSurfaceReturn;
-  const backTo = (typeof returnPath === 'string' && normalizeAppChatReturn(returnPath)) || '/apps';
+  const backTo = typeof returnPath === 'string' ? normalizeAppChatReturn(returnPath) : null;
+  const navigationType = useNavigationType();
   const [attempt, setAttempt] = useState(0);
   const [release, setRelease] = useState<RemoteDifyRelease | 'unavailable' | 'stopped' | null>(null);
 
@@ -40,13 +43,33 @@ function RemoteDifyFrame({ appId }: RemoteDifyFrameProps) {
         setRelease(result);
         return;
       }
-      const url = safeFrameUrl(result.webapp_url);
-      setRelease(url ? { ...result, webapp_url: url } : 'unavailable');
+      // Older servers only issue approved embed links.
+      const mode = result.open_mode ?? 'embed';
+      const url = safeRemoteUrl(result.webapp_url, mode === 'redirect');
+      if (!url || (mode !== 'embed' && mode !== 'redirect')) {
+        setRelease('unavailable');
+      } else if (mode === 'redirect' && !backTo) {
+        navigateRemoteLink(url);
+      } else {
+        setRelease({ ...result, webapp_url: url });
+        // Restoring a history entry must not open another tab. Keep a link if popups are blocked.
+        if (mode === 'redirect' && (navigationType === 'PUSH' || attempt > 0)) {
+          navigateRemoteLink(url, '_blank');
+        }
+      }
     });
     return () => controller.abort();
-  }, [appId, attempt]);
+  }, [appId, attempt, backTo, navigationType]);
 
   const activeRelease = release && typeof release === 'object' ? release : null;
+  const external = activeRelease?.open_mode === 'redirect';
+  const externalLink = activeRelease && (
+    <Button asChild variant={external ? 'solid' : 'link'}>
+      <a href={activeRelease.webapp_url} target="_blank" rel="noopener noreferrer">
+        {localize('apps.remote_dify.open_external')}
+      </a>
+    </Button>
+  );
 
   function handleRetry() {
     setRelease(null);
@@ -57,14 +80,20 @@ function RemoteDifyFrame({ appId }: RemoteDifyFrameProps) {
     <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-fill-1">
       <header className="flex shrink-0 items-center gap-3 border-b border-border-base px-4 py-2">
         <Button asChild variant="link">
-          <Link to={backTo}>{localize('apps.remote_dify.back')}</Link>
+          <Link to={backTo ?? '/apps'}>{localize('apps.remote_dify.back')}</Link>
         </Button>
         {activeRelease && <h1 className="min-w-0 flex-1 truncate text-body font-medium">{activeRelease.name}</h1>}
-        <Button className="ml-auto" color="default" variant="outlined" onClick={handleRetry} disabled={release === null}>
+        {!external && externalLink}
+        <Button className="ml-auto shrink-0" color="default" variant="outlined" onClick={handleRetry} disabled={release === null}>
           {localize('apps.remote_dify.retry')}
         </Button>
       </header>
-      {activeRelease ? (
+      {external ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 text-center text-body text-text-2">
+          <p role="status">{localize('apps.remote_dify.external_hint')}</p>
+          {externalLink}
+        </div>
+      ) : activeRelease ? (
         <iframe
           key={activeRelease.release_id}
           className="min-h-0 w-full flex-1 border-0"

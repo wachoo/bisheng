@@ -1,8 +1,8 @@
 {
   "remoteDify": {
-    "typeName": "Remote Dify app",
-    "createTitle": "Add a remote Dify app",
-    "editTitle": "Configure Dify app",
+    "typeName": "Remote link",
+    "createTitle": "Add a remote link",
+    "editTitle": "Edit remote link",
     "configure": "Configure",
     "name": "App name",
     "logo": "App icon",
@@ -10,9 +10,15 @@
     "uploadingLogo": "Uploading icon…",
     "removeLogo": "Remove icon",
     "description": "Description",
-    "draftUrl": "Dify WebApp URL",
-    "urlHint": "Paste the link to a published WebApp or copy its URL from the Dify embed code.",
-    "urlExample": "For example, http://dify.example.com/chat/example-app",
+    "draftUrl": "Web address",
+    "urlHint": "Enter an HTTP or HTTPS link to see how the app opens when employees click its card.",
+    "urlExample": "For example https://example.com/app",
+    "preview": {
+      "embed": "Opens in the workbench",
+      "redirect": "Opens in a new tab",
+      "studio": "Opens Dify Studio. For employees, use the published app link instead.",
+      "invalid": "Unable to preview. Check the address and try again."
+    },
     "effectiveUrl": "Current release URL",
     "noEffectiveUrl": "No release yet",
     "nextOpen": "Next time the app comes online",
@@ -24,9 +30,9 @@
     "resume": "Bring online",
     "withdraw": "Withdraw request",
     "refresh": "Reload",
-    "loadFailed": "Could not load the Dify app. Try again.",
+    "loadFailed": "Unable to load this remote link. Try again.",
     "approvalTitle": "Release approval",
-    "reviewTitle": "Dify WebApp URLs",
+    "reviewTitle": "Remote link",
     "submittedUrl": "Submitted URL",
     "previousUrl": "URL in use at submission",
     "state": {

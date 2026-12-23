@@ -31,7 +31,8 @@ export function MonitorTrend({
     fail = dates.reduce((n, d) => n + d.failed, 0);
   const eligible = snapshot.assets.filter(isExecutionApplicable);
   const observed = eligible.filter((row) => row.monitored).length;
-  const missing = eligible.length - observed;
+  const missing = snapshot.assets.length - observed;
+  const viewMissing = () => open("monitor:ledger:unobserved", boardText("operationalLedger"));
   const total = (v: number) => (observed ? fmt(v) + " 次" : "—");
   const plot = (key: "success" | "failed", label: string) => {
     const name = key === "failed" ? "fail" : "success";
@@ -86,7 +87,7 @@ export function MonitorTrend({
       <header className="omt-header">
         <div>
           <h2>{ranged ? boardText("trend") : t("dailyTrend")}</h2>
-          {observed > 0 && missing > 0 && <p>{fmt(missing)} 项未监测</p>}
+          {observed > 0 && missing > 0 && <button type="button" className="al-link" onClick={viewMissing}>{t("unmonitoredCount", { total: fmt(missing) })}</button>}
         </div>
         <div className="omt-legend" aria-label="期间合计">
           <span>
@@ -113,7 +114,7 @@ export function MonitorTrend({
         <StateView size="panel" className="omt-empty-state" image={<EmptyStateIllustration grey />}
           title={missing ? t("noTrend") : t("noAssets")}
           description={missing > 0 && <>{t("unmonitoredCount", { total: fmt(missing) })}{" "}
-            <button type="button" className="al-link" onClick={() => open("monitor:ledger:未监测", "资产运行台账")}>
+            <button type="button" className="al-link" onClick={viewMissing}>
               {t("viewUnmonitored")}
             </button></>} />
       )}

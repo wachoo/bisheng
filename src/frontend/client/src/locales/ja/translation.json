@@ -6,7 +6,9 @@
       "loading": "アプリを開いています…",
       "unavailable": "このアプリは利用できません。",
       "stopped": "このアプリは公開停止中です。",
-      "review_title": "Dify WebApp の URL",
+      "review_title": "外部リンク",
+      "open_external": "ブラウザーで開く",
+      "external_hint": "このアプリは新しいタブで開きます。自動で開かない場合は、下のボタンを押してください。",
       "submitted_url": "申請された URL",
       "previous_url": "申請時の有効な URL"
     }

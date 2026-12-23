@@ -152,7 +152,6 @@ export function aggregation(period?: TrendPeriod, asset?: string, department = "
     return assets.reduce((total, row) => total + (row.kind === "skill" ? row.entered : row.successful), 0);
   };
   const attempts = success + failed;
-  const healthy = attempts ? success / attempts : null;
   const metered = rows.filter((r) => r.tokens !== null);
   const tokens = metered.length ? metered.reduce((sum, r) => sum + (r.tokens ?? 0), 0) : null;
   const rounds = employees.length ? employees.reduce((sum, r) => sum + r.rounds, 0) : null;
@@ -179,7 +178,6 @@ export function aggregation(period?: TrendPeriod, asset?: string, department = "
     explicitPositive,
     defaultPositive: ratings - explicitPositive - negativeRatings,
     negativeRatings,
-    health: healthy === null ? "未监测" : healthy >= 0.98 ? "正常" : healthy >= 0.95 ? "关注" : "异常",
   };
 }
 export function replyApprovalRate(eligibleReplies: number, negatives: number) {

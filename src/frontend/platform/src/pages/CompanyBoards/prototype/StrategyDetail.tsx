@@ -1,3 +1,4 @@
+import { HealthLabel } from "../BoardHealth";
 import { rangeDays } from "../drilldownRange";
 import { useLayerPage } from "../BoardLayerContext";
 import { useTranslation } from "react-i18next";
@@ -383,10 +384,11 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
         )}
         <Panel name="关联 AI 资产">
           <Table
-            heads={["资产名称", "类型"]}
+            heads={["资产名称", "类型", boardText("pulse.title")]}
             rows={assetIds(s.id).map((id) => [
               asset(id) ? link("asset:" + id, assetName(id)) : id,
               kindLabel(id),
+              <HealthLabel id={id} />,
             ])}
           />
         </Panel>
@@ -449,7 +451,7 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
                       dept(asset(r.id)?.department_id ?? null),
                       r.count,
                       pct(aggregation(trend, r.id).rating),
-                      aggregation(trend, r.id).health,
+                      <HealthLabel id={r.id} />,
                     ])
                 : depRanks
                     .filter((r) => match(r.name))
@@ -485,7 +487,7 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
         </div>
         <Panel name={"资产清单 · " + subset.length + " 项"}>
           <Table
-            heads={["资产名称", "类型", "归属部门", "首次投产 / 发布", "关联专题"]}
+            heads={["资产名称", "类型", "归属部门", "首次投产 / 发布", "关联专题", boardText("pulse.title")]}
             rows={subset.map((r) => [
               link(
                 constructionAssetTarget(r.asset_key!, route === "month" ? arg : undefined),
@@ -495,6 +497,7 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
               dept(r.department_id),
               r.effective_date,
               top(scenes.find((s) => s.id === r.parent_id)?.parent_id || null),
+              <HealthLabel id={r.asset_key!} />,
             ])}
           />
         </Panel>
@@ -535,13 +538,14 @@ function DetailBody({ data, registers, target, period, open, board, range }: Pro
   const table = (
     <Table
       heads={["资产名称", "资产类型", "归属部门", "首次正式发布日期",
-        ...(type?.kind === "skill" ? [boardText("skillUses")] : [])]}
+        ...(type?.kind === "skill" ? [boardText("skillUses")] : []), boardText("pulse.title")]}
       rows={rows.map((a) => [
         link("asset:" + a.id, a.name),
         kindLabel(a.id),
         a.department_id ? link("department:" + a.department_id + "?view=published", dept(a.department_id)) : dept(null),
         a.published_at || published.find((r) => r.asset_key === a.id)?.effective_date || "—",
         ...(type?.kind === "skill" ? [fmt(totals(a.id))] : []),
+        <HealthLabel id={a.id} />,
       ])}
     />
   );

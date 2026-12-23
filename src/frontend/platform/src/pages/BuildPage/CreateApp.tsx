@@ -1,6 +1,7 @@
 // @ts-strict-ignore
 import { AssetContextFields, type AssetContextHandle } from "@/pages/CompanyBoards/AssetContextFields";
 import { AssetDepartmentSetting } from "@/pages/CompanyBoards/AssetDepartment";
+import { AssetHealth } from "@/components/AssetHealth";
 import { Button, Input, Textarea } from '@bisheng/ui';
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
 
@@ -48,6 +49,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps>(
         const [appType, setType] = useState<BuildAppType>(AppType.ASSISTANT);
         const [isEditMode, setIsEditMode] = useState(false); // edit mode
         const [detailsReadOnly, setDetailsReadOnly] = useState(false);
+        const [online, setOnline] = useState(false);
         const [runtimeDriver, setRuntimeDriver] = useState<AssistantRuntimeDriver>('legacy');
         const [loading, setLoading] = useState(false);
         const [templateLoading, setTemplateLoading] = useState(false);
@@ -97,6 +99,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps>(
                 setType(type);
                 setIsEditMode(true);
                 setDetailsReadOnly(type !== AppType.HOSTED_APP && asset.status === 2);
+                setOnline(asset.status === 2);
                 const details = { url: asset.logo ?? '', viewUrl: asset.viewUrl, name: asset.name, desc: asset.description ?? '' };
                 initialEditForm.current = details;
                 setFormData(details);
@@ -307,6 +310,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps>(
                         </div>
                         <AssetContextFields ref={assetContext} assetKey={isEditMode ? appType + ":" + appId : undefined} />
                         {isEditMode && appId && <AssetDepartmentSetting assetId={appType + ":" + appId} assetName={initial.name} />}
+                        {isEditMode && appId && online && <AssetHealth assetKey={`${appType}:${appId}`} />}
                     </div>
                     {/* Workflow Security Review */}
                     <div className={isEditMode ? '' : 'hidden'}>

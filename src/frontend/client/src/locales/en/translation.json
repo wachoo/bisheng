@@ -6,7 +6,9 @@
       "loading": "Opening app…",
       "unavailable": "This app is unavailable.",
       "stopped": "This app is offline.",
-      "review_title": "Dify WebApp URLs",
+      "review_title": "Remote link",
+      "open_external": "Open in browser",
+      "external_hint": "This app opens in a new tab. If it didn’t open automatically, use the button below.",
       "submitted_url": "Submitted URL",
       "previous_url": "URL in use at submission"
     }

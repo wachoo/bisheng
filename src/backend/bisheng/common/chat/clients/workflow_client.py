@@ -278,6 +278,13 @@ class WorkflowClient(BaseClient):
             await self.workflow.async_set_workflow_status(WorkflowStatus.WAITING.value)
             # Start asynchronous task
 
+            task_options = {}
+            if not self.chat_id and self.execution_snapshot is None:
+                task_options["memory_debug"] = True
+            elif message.get("execution_mode") == "preview" or message.get("version_id") is not None:
+                # A pinned historical version can have the same graph as the live
+                # one. Only the default published execution can prove liveness.
+                task_options["skip_run_evidence"] = True
             execute_workflow.apply_async(
                 [
                     unique_id,
@@ -287,8 +294,7 @@ class WorkflowClient(BaseClient):
                     "api" if self.execution_snapshot is not None else "platform",
                     self.execution_snapshot,
                 ],
-                # canvas debug (no session, not open API) reads the debugger's own memory (AC-109)
-                kwargs={"memory_debug": True} if not self.chat_id and self.execution_snapshot is None else None,
+                kwargs=task_options or None,
                 queue=await self.get_execute_worker(),
             )
             await self.send_response("processing", "begin", "")

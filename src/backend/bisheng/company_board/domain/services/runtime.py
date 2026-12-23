@@ -105,6 +105,7 @@ async def save_observation(observation, outcome, message_id, *, require_saved_fi
                 asset_id=asset_id,
                 status=status,
                 occurred_at=at,
+                started_at=observation.started_at if kind in ("tool", "knowledge", "skill") else None,
                 **common,
             )
         )

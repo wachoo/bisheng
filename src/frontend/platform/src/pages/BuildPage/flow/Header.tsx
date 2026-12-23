@@ -3,6 +3,7 @@ import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
 import { Button, toast, notification } from '@bisheng/ui';
 import TipPng from "@/assets/tip.jpg";
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
+import { AssetHealth } from "@/components/AssetHealth";
 import { PermissionDialog } from "@/components/bs-comp/permission/PermissionDialog";
 import { hasResourceAction,useResourceActions } from "@/components/bs-comp/permission/useResourceActions";
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
@@ -270,6 +271,7 @@ const Header = ({ flow, nodes, onTabChange, preFlow, onPreFlowChange, onImportFl
                     <div className="pl-3">
                         <h1 className="font-medium text-sm flex gap-2">
                             <span id="app-title" className="truncate max-w-48 font-bold">{flow.name}</span>
+                            {isOnlineVersion && flow.id && <AssetHealth assetKey={`flow:${flow.id}`} />}
                             <Button size="medium" variant="text" className="size-6" disabled={!canEdit} onClick={() => updateAppModalRef.current?.edit(AppType.FLOW, flow)} color="default" iconOnly>
                                 <Outlined.Edit className="size-4 text-gray-500"></Outlined.Edit>
                             </Button>

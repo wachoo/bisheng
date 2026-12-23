@@ -4,6 +4,7 @@ export interface RemoteDifyRelease {
   name: string;
   webapp_url: string;
   release_id: string;
+  open_mode?: 'embed' | 'redirect';
 }
 
 interface LaunchResponse {
@@ -19,7 +20,7 @@ export async function launchRemoteDify(
     const response: LaunchResponse = await request.post(
       `/api/v1/workbench/remote-dify/${encodeURIComponent(appId)}/launch`,
       undefined,
-      { signal, showError: false, skip403Redirect: true, skipMaintenance: true },
+      { params: { supports_redirect: true }, signal, showError: false, skip403Redirect: true, skipMaintenance: true },
     );
     if (response.status_code === 200 && response.data) return response.data;
     return response.status_code === 16102 ? 'stopped' : 'unavailable';

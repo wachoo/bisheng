@@ -45,7 +45,7 @@ spec:
           command: [sh, entrypoint.sh, api-managed]
           ports: [{name: http, containerPort: {{ $root.Values.backend.service.port }}}]
 {{- else if eq $name "worker" }}
-          command: [celery, -A, bisheng.worker.main, worker, -l, info, -P, threads, -c, {{ $value.concurrency | quote }}, -Q, "knowledge_celery,ocr_celery,workflow_celery,celery", -n, "worker@%h"]
+          command: [celery, -A, bisheng.worker.main, worker, -l, info, -P, threads, -c, {{ $value.concurrency | quote }}, -Q, "knowledge_celery,ocr_celery,workflow_celery,celery,asset_heartbeat", -n, "worker@%h"]
 {{- else if eq $name "linsight" }}
           command: [python, bisheng/linsight/worker.py, --worker_num, {{ $value.workerCount | quote }}, --max_concurrency, {{ $value.maxConcurrency | quote }}]
 {{- else }}
@@ -53,6 +53,7 @@ spec:
 {{- end }}
           env:
             {{- include "bisheng.backendEnv" $root | nindent 12 }}
+            - {name: BS_HEARTBEAT_SERVICE_ORIGIN, value: "http://{{ include "bisheng.backendService" $root }}:{{ $root.Values.backend.service.port }}"}
 {{- if eq $name "backend" }}
             - {name: BISHENG_API_PORT, value: {{ $root.Values.backend.service.port | quote }}}
             - {name: BISHENG_API_WORKERS, value: {{ $root.Values.backend.workers | quote }}}

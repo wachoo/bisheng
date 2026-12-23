@@ -36,7 +36,9 @@ function useIssues(
   const { active, range } = useContext(BoardLayerContext);
   return useQuery({
     queryKey: ["monitor-issues", ...user, props.period, range, scope, stage, page, limit, search, id],
-    queryFn: () => getMonitorIssues(props.period, scope, stage, (page - 1) * limit, limit, search, id, range),
+    queryFn: () => scope.kind === "skill"
+      ? Promise.resolve({ pending: 0, closed: 0, details: false, rows: [] })
+      : getMonitorIssues(props.period, scope, stage, (page - 1) * limit, limit, search, id, range),
     enabled: active && props.access.monitor,
   });
 }

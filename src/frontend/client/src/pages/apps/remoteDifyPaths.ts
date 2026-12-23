@@ -10,3 +10,12 @@ export function isRemoteDifyApp(app: Pick<AppItem, 'app_kind'> & { flow_type?: n
 export function remoteDifyPath(appId: string): string {
   return `/apps/remote-dify/${encodeURIComponent(appId)}`;
 }
+
+export function navigateRemoteLink(url: string, target: '_self' | '_blank' = '_self') {
+  if (target === '_blank') {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  // The launch route must not re-open the destination on browser Back.
+  window.location.replace(url);
+}

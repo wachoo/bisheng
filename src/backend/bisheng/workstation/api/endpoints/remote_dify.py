@@ -10,5 +10,7 @@ router = APIRouter(prefix="/workbench/remote-dify", tags=["WorkbenchRemoteDify"]
 
 
 @router.post("/{app_id}/launch", response_model=UnifiedResponseModel[dict])
-async def launch_remote_dify_app(app_id: str, user: UserPayload = Depends(UserPayload.get_login_user)):
-    return resp_200(data=await launch_remote_dify(app_id, user))
+async def launch_remote_dify_app(
+    app_id: str, supports_redirect: bool = False, user: UserPayload = Depends(UserPayload.get_login_user)
+):
+    return resp_200(data=await launch_remote_dify(app_id, user, supports_redirect=supports_redirect))

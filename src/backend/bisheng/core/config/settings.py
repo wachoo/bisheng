@@ -1371,6 +1371,7 @@ class Settings(BaseModel):
         if not origins:
             return config
         ingress_config = RemoteDifyConf(
+            disabled_hosts=config.disabled_hosts,
             sources=tuple(
                 RemoteDifySource(origin=origin, webapp_path_prefixes=DEFAULT_REMOTE_DIFY_PATH_PREFIXES)
                 for origin in origins

@@ -1,3 +1,4 @@
+import { HealthProvider } from "./BoardHealth";
 import { useQuery } from "@tanstack/react-query";
 import { Segmented } from "@bisheng/ui";
 import { Outlined } from "bisheng-icons";
@@ -237,6 +238,12 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
     saveScroll();
     const next = routeParams(steps.length);
     const kind = target.split(/[?:]/)[0];
+    if (kind === "topic-operations" || target.startsWith("monitor:ledger:")) {
+      for (const name of ["om-page", "om-ledger-entry", "om-ledger-health"]) next.delete(name);
+      if (kind === "topic-operations") {
+        for (const name of ["om-topic", "om-scene", "om-kind", "om-department"]) next.delete(name);
+      }
+    }
     next.delete(kind + "-range");
     next.delete(kind + "-page");
     const inherit = /^monitor:(run|issue):/.test(target) ||
@@ -298,7 +305,7 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
         {access.isError ? <p role="alert" className="al-empty">{t("loadFailed")}{" "}
           <button className="al-link" onClick={() => void access.refetch()}>{t("retry")}</button></p>
           : !access.data?.[board] ? <p role="status" className="al-empty">{t(access.data ? "denied" : "loading")}</p>
-          : <>
+          : <HealthProvider board={board}>
             <div id="al-home" hidden={!!active}>
               <BoardLayerContext.Provider value={{ active: !active }}>
                 <BoardLayer key={[user?.user_id, user?.tenant_id, board, current.view, period].join("/")}
@@ -328,7 +335,7 @@ export function CompanyBoardPage({ board }: { board: CompanyBoard }) {
                 </div>;
               })}
             </section>
-          </>}
+          </HealthProvider>}
       </main>
     </div>
   </div>;

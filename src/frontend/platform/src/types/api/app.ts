@@ -7,6 +7,7 @@ export type AppConfig = {
     websocket_url: string;
     pro: boolean;
     commercial_controls?: boolean;
+    workbench_controls?: boolean;
     dashboard_pro: boolean;
     sso: boolean;
     application_usage_tips: boolean;

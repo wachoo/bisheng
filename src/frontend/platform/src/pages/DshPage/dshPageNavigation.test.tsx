@@ -8,7 +8,7 @@ import DshPage from '.'
 import { resolveDshSection } from './sections'
 
 const browserConfig = vi.hoisted(() => ({
-    enabled: true, managementEnabled: true, isPro: true as boolean | undefined,
+    enabled: true, managementEnabled: true, workbenchControls: true, isPro: true as boolean | undefined,
 }))
 
 const management = vi.hoisted(() => ({

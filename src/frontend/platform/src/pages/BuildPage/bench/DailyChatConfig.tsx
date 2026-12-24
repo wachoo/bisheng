@@ -37,6 +37,8 @@ export function DailyChatConfig({ scopeVersion = 0 }: DailyChatConfigProps) {
 
     const { t } = useTranslation();
     const { appConfig } = useContext(locationContext);
+    const { user } = useContext(userContext);
+    const canManagePolicy = canManageWorkbenchConfig(user) && appConfig.workbenchControls === true;
     const sensitivePolicyRef = useRef<WorkbenchSensitivePolicyHandle>(null);
     const {
         formData,
@@ -62,7 +64,7 @@ export function DailyChatConfig({ scopeVersion = 0 }: DailyChatConfigProps) {
         },
         scopeVersion,
         async () => {
-            if (!(appConfig.commercialControls ?? appConfig.isPro)) return true;
+            if (!canManagePolicy) return true;
             return (await sensitivePolicyRef.current?.save()) !== false;
         },
     );
@@ -71,7 +73,6 @@ export function DailyChatConfig({ scopeVersion = 0 }: DailyChatConfigProps) {
         modelRefs.current = modelRefs.current.slice(0, formData.models.length);
     }, [formData.models]);
     // Redirect users who cannot manage workstation settings
-    const { user } = useContext(userContext);
     const navigate = useNavigate();
     useEffect(() => {
         if (user.user_id && !canManageWorkbenchConfig(user)) {
@@ -251,7 +252,7 @@ export function DailyChatConfig({ scopeVersion = 0 }: DailyChatConfigProps) {
                             selectedAppIds={formData.recommendedApps || []}
                             onSelectedAppsChange={(ids) => setFormData((prev) => ({ ...prev, recommendedApps: ids }))}
                         />
-                        {(appConfig.commercialControls ?? appConfig.isPro) ? <WorkbenchSensitivePolicy ref={sensitivePolicyRef} /> : null}
+                        {canManagePolicy ? <WorkbenchSensitivePolicy ref={sensitivePolicyRef} /> : null}
                     </div>
                     {/* Action Buttons */}
                     <div className="flex justify-end gap-4 absolute bottom-1 right-4">

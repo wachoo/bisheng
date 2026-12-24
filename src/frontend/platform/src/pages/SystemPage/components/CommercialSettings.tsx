@@ -23,7 +23,7 @@ export function CommercialSettings() {
       }
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [appConfig.commercialControls, appConfig.isDashboardPro, retry, saving]);
+  }, [appConfig.workbenchControls, appConfig.isDashboardPro, retry, saving]);
 
   const handleChange = async (key: FeatureKey, value: boolean) => {
     if (!details || saving || failed) return;
@@ -31,7 +31,11 @@ export function CommercialSettings() {
     try {
       const result = await saveCommercialFeature(details.revision, key, value);
       setDetails(result);
-      applyCommercialStatus({ commercial_controls: result.enabled.controls, dashboard_pro: result.enabled.dashboard });
+      applyCommercialStatus({
+        commercial_controls: result.enabled.controls && (result.gateway_supported ?? !!appConfig.isPro),
+        workbench_controls: result.enabled.controls,
+        dashboard_pro: result.enabled.dashboard,
+      });
     } catch (error) {
       setFailed(true);
       showApiError(error);
@@ -40,6 +44,7 @@ export function CommercialSettings() {
     }
   };
 
+  const localOnly = !(details?.gateway_supported ?? appConfig.isPro);
   return <section className="mb-5 shrink-0">
     <h2 className="mb-1 font-bold">{t("commercial.title")}</h2>
     {failed && <div role="alert" className="flex items-center gap-2">
@@ -51,7 +56,9 @@ export function CommercialSettings() {
         <div>
           <div id={key + "-label"} className="text-sm font-medium">{t("commercial." + key)}</div>
           <p id={key + "-hint"} className="text-xs text-muted-foreground">
-            {details.supported[key] ? t("commercial." + key + "Hint") : t("commercial.unsupported")}
+            {!details.supported[key] ? t("commercial.unsupported")
+              : key === "controls" && localOnly ? t("commercial.localControlsHint")
+              : t("commercial." + key + "Hint")}
           </p>
         </div>
         <Switch aria-labelledby={key + "-label"} aria-describedby={key + "-hint"}

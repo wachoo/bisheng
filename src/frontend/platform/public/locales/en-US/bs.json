@@ -2,7 +2,8 @@
   "commercial": {
     "title": "Commercial features",
     "controls": "Commercial settings",
-    "controlsHint": "Hiding these settings keeps existing content checks and rate limits active.",
+    "controlsHint": "Manage content checks for the workbench, workflows, assistants and enterprise clients, plus department rate limits. Hiding these settings keeps active checks and limits running.",
+    "localControlsHint": "Manage workbench content checks only. Workflow, assistant and enterprise client checks and department rate limits require the commercial gateway. Hiding these settings keeps active checks running.",
     "dashboard": "Advanced dashboards",
     "dashboardHint": "When off, only the basic dashboard is available. Data and permissions are preserved.",
     "unsupported": "Unavailable in this deployment. Contact your operator.",

@@ -3,12 +3,14 @@ import request from "@/controllers/request";
 export type FeatureKey = "controls" | "dashboard";
 export interface CommercialFeatures {
   revision: number;
+  gateway_supported?: boolean;
   supported: Record<FeatureKey, boolean>;
   enabled: Record<FeatureKey, boolean>;
 }
 
 export interface CommercialStatus {
   commercial_controls: boolean;
+  workbench_controls?: boolean;
   dashboard_pro: boolean;
 }
 

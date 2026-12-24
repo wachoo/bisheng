@@ -43,7 +43,7 @@ def _policy(
 
 
 def _login_user():
-    user = SimpleNamespace(user_id=7, tenant_id=1)
+    user = SimpleNamespace(user_id=7, user_name="policy-admin", tenant_id=1)
     return user
 
 
@@ -123,6 +123,7 @@ async def test_upsert_enabled_rejects_auto_reply_over_500(monkeypatch):
 
 async def test_upsert_disabled_still_writes_words_and_reply(monkeypatch):
     monkeypatch.setattr(SensitiveWordPolicyService, "_current_tenant_id", staticmethod(lambda _user: 1))
+    monkeypatch.setattr("bisheng.api.services.audit_log.AuditLogService.record", lambda **kwargs: None)
     upsert = AsyncMock(
         return_value=_policy(
             enabled=False,
@@ -151,19 +152,13 @@ async def test_upsert_disabled_still_writes_words_and_reply(monkeypatch):
     assert resp.auto_reply == "保留回复"
 
 
-def test_inactive_when_not_pro_even_if_policy_enabled(monkeypatch):
-    monkeypatch.setattr(SensitiveWordPolicyService, "_is_bisheng_pro", classmethod(lambda cls: False))
-    monkeypatch.setattr(SensitiveWordPolicyService, "is_effective", classmethod(lambda cls, *a, **k: True))
-    assert SensitiveWordPolicyService.is_workbench_content_safety_active(1) is False
-
-
-def test_active_only_when_pro_and_effective(monkeypatch):
-    monkeypatch.setattr(SensitiveWordPolicyService, "_is_bisheng_pro", classmethod(lambda cls: True))
-    monkeypatch.setattr(SensitiveWordPolicyService, "is_effective", classmethod(lambda cls, *a, **k: True))
-    assert SensitiveWordPolicyService.is_workbench_content_safety_active(1) is True
-
-    monkeypatch.setattr(SensitiveWordPolicyService, "is_effective", classmethod(lambda cls, *a, **k: False))
-    assert SensitiveWordPolicyService.is_workbench_content_safety_active(1) is False
+@pytest.mark.parametrize("gateway,local", [(False, False), (False, True), (True, False), (True, True)])
+def test_workbench_execution_depends_on_deployment_and_tenant(monkeypatch, gateway, local):
+    monkeypatch.setenv("BISHENG_PRO", str(gateway).lower())
+    monkeypatch.setenv("BISHENG_WORKBENCH_CONTENT_SAFETY", str(local).lower())
+    monkeypatch.setattr(SensitiveWordPolicyService, "is_effective", staticmethod(lambda tenant, _: tenant == 1))
+    assert SensitiveWordPolicyService.is_workbench_content_safety_active(1) is (gateway or local)
+    assert not SensitiveWordPolicyService.is_workbench_content_safety_active(2)
 
 
 def test_evaluate_returns_none_when_inactive_or_no_hits(monkeypatch):

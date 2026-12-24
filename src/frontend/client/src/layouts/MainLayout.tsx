@@ -176,7 +176,7 @@ export default function MainLayout() {
   const releaseNotice =
     (config as { platform_release_note?: PlatformReleaseNotice | null } | undefined)
       ?.platform_release_note ?? null;
-  const releaseNoticeKey = releaseNotice ? platformReleaseNoticeKey(releaseNotice) : "";
+  const releaseNoticeKey = releaseNotice ? platformReleaseNoticeKey(releaseNotice, user?.id) : "";
   const [noticeDismissed, setNoticeDismissed] = useState(false);
   const [releaseNoticeDismissed, setReleaseNoticeDismissed] = useState("");
   let rememberedNotice = false;

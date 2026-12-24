@@ -10,6 +10,7 @@ export type PreparedAttachment = AssistantAttachment | { requires_choice: true; 
 type Draft = { id: string; name: string; file?: File; value?: AssistantAttachment; error?: string; needsOcr?: boolean; canProbe?: boolean; choice?: string; lastOcr?: boolean; lastProbe?: boolean };
 type Prepare = (file: File, ocr: boolean, checkVision: boolean) => Promise<PreparedAttachment>;
 const accept = '.pdf,.docx,.pptx,.xlsx,.txt,.md,.csv,.json,.py,.js,.ts,.sql,.yaml,.yml,.log,.png,.jpeg,.jpg,.webp';
+const MAX_ATTACHMENTS = 50;
 
 export function assistantAttachments(payload: unknown, includeUnavailableImages = false): AssistantAttachment[] {
   if (!payload || typeof payload !== 'object' || !('assistant_attachments' in payload)) return [];
@@ -108,7 +109,7 @@ export function useAssistantAttachments(scope: string | undefined, prepare: Prep
     }
   }
   function add(draft: Draft) {
-    if (active.current.length >= 4) { setNotice(t('countLimit')); return; }
+    if (active.current.length >= MAX_ATTACHMENTS) { setNotice(t('countLimit')); return; }
     setNotice('');
     update(items => [...items, draft]);
     if (draft.file) void load(draft);

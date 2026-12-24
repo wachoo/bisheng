@@ -203,7 +203,7 @@
       "ocrText": "OCR 文字",
       "parseFailed": "附件解析失败，请重试。",
       "uploadFailed": "上传或解析失败，请检查文件及网络后重试。",
-      "countLimit": "每条消息最多添加 4 项，请先移除一项。",
+      "countLimit": "每条消息最多添加 50 项，请先移除一项。",
       "pasteLimit": "粘贴内容过长，请分段粘贴，每段最多 58976 字符。",
       "pasteName": "粘贴的文本",
       "totalLimit": "本轮文字超过 60000 字符，请拆分发送。",

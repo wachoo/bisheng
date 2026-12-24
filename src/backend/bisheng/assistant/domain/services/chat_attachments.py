@@ -12,7 +12,7 @@ from typing import Literal
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel, ConfigDict, Field
 
-MAX_FILES = 4
+MAX_FILES = 50
 MAX_TEXT = 60000
 MAX_IMAGE = 2 * 1024 * 1024
 DEFAULT_ATTACHMENT_MAX_SIZE_MB = 10
@@ -42,7 +42,7 @@ def check_image(raw: bytes, mime: str):
 
 def model_input(question: str, raw: list):
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_FILES:
-        raise ValueError("每条消息可附带 1 至 4 项内容。")
+        raise ValueError(f"每条消息可附带 1 至 {MAX_FILES} 项内容。")
     text = [question]
     images = []
     for value in raw:

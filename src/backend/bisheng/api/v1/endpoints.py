@@ -3,12 +3,13 @@ import os
 import time
 
 import yaml
-from fastapi import APIRouter, Body, Depends, HTTPException, Path, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Request, Response, UploadFile
 from loguru import logger
 
 from bisheng.api.services.audit_log import AuditLogService
 from bisheng.api.v1.schemas import UploadFileResponse, resp_200
 from bisheng.common.dependencies.user_deps import UserPayload
+from bisheng.common.errcode.http_error import UnAuthorizedError
 from bisheng.common.errcode.server import (
     SystemConfigEmptyError,
     SystemConfigInvalidError,
@@ -16,6 +17,7 @@ from bisheng.common.errcode.server import (
     UploadFileExtError,
 )
 from bisheng.common.models.config import Config, ConfigDao, ConfigKeyEnum
+from bisheng.common.services import commercial_features
 from bisheng.common.services.config_service import settings as bisheng_settings
 from bisheng.core.cache.redis_manager import get_redis_client_sync
 from bisheng.core.cache.utils import save_uploaded_file, upload_file_to_minio
@@ -93,7 +95,7 @@ def get_env():
     # add env dict from settings
     env.update(bisheng_settings.get_from_db("env") or {})
     env["pro"] = bisheng_settings.get_system_login_method().bisheng_pro
-    env["dashboard_pro"] = bisheng_settings.get_system_login_method().dashboard_pro
+    env.update(commercial_features.runtime())
     env["version"] = __version__
     env["enable_etl4lm"] = image_parser_enabled
     env["multi_tenant_enabled"] = bisheng_settings.multi_tenant.enabled
@@ -168,6 +170,29 @@ def test_document_parse_config(
 ):
     """Probe the selected provider without saving anything."""
     return resp_200(DocumentParseSettingsService.test(data))
+
+
+@router.get("/env/commercial-features")
+def get_commercial_status(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return resp_200(commercial_features.runtime())
+
+
+@router.get("/settings/commercial-features")
+def get_commercial_features(response: Response, user: UserPayload = Depends(UserPayload.get_login_user)):
+    response.headers["Cache-Control"] = "no-store"
+    if not user.is_global_super:
+        raise UnAuthorizedError.http_exception()
+    return resp_200(commercial_features.read())
+
+
+@router.put("/settings/commercial-features")
+def save_commercial_features(data: dict, response: Response, user: UserPayload = Depends(UserPayload.get_login_user)):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return resp_200(commercial_features.save(user, data))
+    except UnAuthorizedError as exc:
+        raise exc.http_exception() from exc
 
 
 @router.get("/settings")

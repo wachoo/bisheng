@@ -1,3 +1,4 @@
+from asyncio import to_thread
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
@@ -94,6 +95,10 @@ class DashboardService(BaseModel):
         dashboard: Dashboard,
         action: str,
     ) -> None:
+        if not await to_thread(is_commercial) and (
+            action != "visible" or dashboard.dashboard_type != DashboardType.PRESET_OSS.value
+        ):
+            raise NotFoundError()
         await require_business_action(
             self.login_user,
             resource_type="dashboard",
@@ -137,7 +142,7 @@ class DashboardService(BaseModel):
         :return:
         """
         filter_types = [DashboardType.PRESET_OSS]
-        if is_commercial():
+        if await to_thread(is_commercial):
             filter_types = [DashboardType.PRESET_COMMERCIAL, DashboardType.CUSTOM]
         candidates = await DashboardDao.get_dashboards(
             keyword=keyword,
@@ -168,7 +173,7 @@ class DashboardService(BaseModel):
         :param data:
         :return:
         """
-        if not is_commercial():
+        if not await to_thread(is_commercial):
             raise UnAuthorizedError()
         actor = await resolve_permission_actor(self.login_user)
         if not await is_current_tenant_administrator(
@@ -286,6 +291,8 @@ class DashboardService(BaseModel):
         return True
 
     async def set_default_dashboard(self, dashboard_id: int) -> DashboardDefault:
+        if not await to_thread(is_commercial):
+            raise UnAuthorizedError()
         dashboard = await DashboardDao.get_one(dashboard_id)
         if dashboard is None:
             raise NotFoundError()
@@ -295,8 +302,6 @@ class DashboardService(BaseModel):
     async def get_dashboard_detail(self, dashboard_id: int, from_share: bool) -> DashboardRead:
         dashboard = await DashboardDao.get_one(dashboard_id)
         if not dashboard:
-            raise NotFoundError()
-        if not is_commercial() and dashboard.dashboard_type != DashboardType.PRESET_OSS.value:
             raise NotFoundError()
         try:
             await self._require_action(dashboard, "visible")
@@ -326,6 +331,8 @@ class DashboardService(BaseModel):
         return result
 
     async def copy_dashboard(self, dashboard_id: int, new_title: str) -> Dashboard:
+        if not await to_thread(is_commercial):
+            raise UnAuthorizedError()
         dashboard = await DashboardDao.get_one(dashboard_id)
         if not dashboard:
             raise NotFoundError()
@@ -445,6 +452,11 @@ class DashboardService(BaseModel):
             raise NotFoundError()
         if component.dashboard_id != dashboard_id:
             raise NotFoundError()
+        if not await to_thread(is_commercial):
+            async with get_async_db_session() as session:
+                dataset = await DashboardDatasetRepositoryImpl(session).find_one(dataset_code=component.dataset_code)
+                if not dataset or dataset.is_commercial_only:
+                    raise NotFoundError()
         data_config = ComponentDataConfig(**component.data_config)
         scope = await self._statistics_scope()
         res = await DataQueryService(
@@ -489,7 +501,7 @@ class DashboardService(BaseModel):
         await self._require_dataset_access()
         async with get_async_db_session() as session:
             dashboard_dataset_repository = DashboardDatasetRepositoryImpl(session)
-            if is_commercial():
+            if await to_thread(is_commercial):
                 datasets = await dashboard_dataset_repository.find_all()
             else:
                 datasets = await dashboard_dataset_repository.find_all(is_commercial_only=False)

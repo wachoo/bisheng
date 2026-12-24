@@ -1,3 +1,4 @@
+import { CommercialSettings } from "./CommercialSettings";
 import { Button, notification, toast } from '@bisheng/ui';
 import { useContext, useEffect, useRef, useState } from "react";
 import AceEditor from "react-ace";
@@ -38,7 +39,8 @@ export default function Config() {
     }
 
     const validataRef = useRef<Array<{ text?: string }>>([])
-    return <div className="flex h-full max-w-[80%] mx-auto flex-col pt-6 pb-4">
+    return <div className="flex h-full overflow-y-auto max-w-[80%] mx-auto flex-col pt-6 pb-4">
+        <CommercialSettings />
         <p className="font-bold mb-2 shrink-0">{t('system.parameterConfig')}</p>
         <AceEditor
             width="100%"
@@ -53,7 +55,7 @@ export default function Config() {
             name="CodeEditor"
             onChange={setConfig}
             onValidate={(e) => validataRef.current = e}
-            className="min-h-0 w-full flex-1 rounded-lg border-[1px] border-border custom-scroll"
+            className="min-h-48 w-full flex-1 rounded-lg border-[1px] border-border custom-scroll"
         />
         <div className="flex justify-center mt-4 shrink-0">
             <Button disabled={!loaded} onClick={handleSave}>{t('save')}</Button>

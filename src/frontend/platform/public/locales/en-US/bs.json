@@ -1,4 +1,15 @@
 {
+  "commercial": {
+    "title": "Commercial features",
+    "controls": "Commercial settings",
+    "controlsHint": "Hiding these settings keeps existing content checks and rate limits active.",
+    "dashboard": "Advanced dashboards",
+    "dashboardHint": "When off, only the basic dashboard is available. Data and permissions are preserved.",
+    "unsupported": "Unavailable in this deployment. Contact your operator.",
+    "unavailable": "Could not verify the current settings. Reload to check.",
+    "retry": "Reload",
+    "closed": "Advanced dashboards are disabled. Existing data is preserved."
+  },
   "remoteDify": {
     "typeName": "Remote Dify app",
     "createTitle": "Add a remote Dify app",

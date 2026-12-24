@@ -11,6 +11,28 @@
     "retry": "Reload",
     "closed": "Advanced dashboards are disabled. Existing data is preserved."
   },
+  "releaseNote": {
+    "title": "Version update log",
+    "description": "Edit and publish the platform version update note. Users receive a popup when it is published.",
+    "version": "Version",
+    "titleField": "Notice title",
+    "titlePlaceholder": "Leave empty to use the default title",
+    "content": "Update content",
+    "contentPlaceholder": "Enter the version update log...",
+    "publishNotice": "Publish notice",
+    "publishedAt": "Published at: {{time}}",
+    "draftHint": "Saving as a draft does not notify users. Publishing shows the notice to users.",
+    "saveDraft": "Save draft",
+    "saveAndPublish": "Save and publish",
+    "saved": "Version update log saved",
+    "versionRequired": "Enter a version",
+    "contentRequired": "Enter update content before publishing",
+    "unavailable": "Could not load the version update log",
+    "retry": "Retry",
+    "noticeTitle": "Platform update",
+    "gotIt": "Got it",
+    "close": "Close"
+  },
   "remoteDify": {
     "typeName": "Remote Dify app",
     "createTitle": "Add a remote Dify app",

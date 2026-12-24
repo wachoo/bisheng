@@ -101,6 +101,14 @@ export interface RunningStatus {
   showReRun?: boolean;
 }
 
+export interface PlatformReleaseNotice {
+  revision: number;
+  version: string;
+  title?: string;
+  content: string;
+  published_at?: string | null;
+}
+
 // 毕昇配置
 export type BishengConfig = {
   env: string;
@@ -145,4 +153,6 @@ export type BishengConfig = {
   workflow?: {
     auto_rerun_on_open?: boolean;
   };
+  /** Published platform version release note, if any. */
+  platform_release_note?: PlatformReleaseNotice | null;
 };

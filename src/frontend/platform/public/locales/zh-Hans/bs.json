@@ -11,6 +11,28 @@
     "retry": "重新读取",
     "closed": "高级仪表盘已停用，原有数据已保留。"
   },
+  "releaseNote": {
+    "title": "版本更新日志",
+    "description": "编辑平台版本更新内容并发布，用户将在页面弹出通知。",
+    "version": "版本号",
+    "titleField": "通知标题",
+    "titlePlaceholder": "留空时显示默认标题",
+    "content": "更新内容",
+    "contentPlaceholder": "请输入本次版本更新日志...",
+    "publishNotice": "发布通知",
+    "publishedAt": "发布时间：{{time}}",
+    "draftHint": "保存后不会弹出通知，发布后用户将在页面看到提示。",
+    "saveDraft": "保存草稿",
+    "saveAndPublish": "保存并发布",
+    "saved": "版本更新日志已保存",
+    "versionRequired": "请输入版本号",
+    "contentRequired": "发布通知前请输入更新内容",
+    "unavailable": "无法读取版本更新日志",
+    "retry": "重试",
+    "noticeTitle": "平台版本更新",
+    "gotIt": "我知道了",
+    "close": "关闭"
+  },
   "remoteDify": {
     "typeName": "远端 Dify 应用",
     "createTitle": "添加远端 Dify 应用",

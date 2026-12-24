@@ -3086,6 +3086,9 @@
   "com_system_notice": {
     "title": "System notice"
   },
+  "com_platform_release_notice": {
+    "title": "Platform update"
+  },
   "dshChat": {
     "loadMoreKnowledge": "Load more",
     "uploadDescription": "Add local files to this conversation",

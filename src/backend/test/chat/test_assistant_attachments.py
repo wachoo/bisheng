@@ -94,7 +94,7 @@ class AssistantAttachmentTest(IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.prepare("run.exe", b"file")
         with self.assertRaises(ValueError):
-            files.model_input("read", [{"kind": "paste", "name": "test", "content": "a" * 60000}])
+            files.model_input("read", [{"kind": "paste", "name": "test", "content": "a" * files.MAX_TEXT}])
         with self.assertRaises(ValueError):
             files.model_input(
                 "read",

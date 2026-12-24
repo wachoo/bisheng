@@ -1,4 +1,5 @@
 import { CommercialSettings } from "./CommercialSettings";
+import { PlatformReleaseSettings } from "./PlatformReleaseSettings";
 import { Button, notification, toast } from '@bisheng/ui';
 import { useContext, useEffect, useRef, useState } from "react";
 import AceEditor from "react-ace";
@@ -41,6 +42,7 @@ export default function Config() {
     const validataRef = useRef<Array<{ text?: string }>>([])
     return <div className="flex h-full overflow-y-auto max-w-[80%] mx-auto flex-col pt-6 pb-4">
         <CommercialSettings />
+        <PlatformReleaseSettings />
         <p className="font-bold mb-2 shrink-0">{t('system.parameterConfig')}</p>
         <AceEditor
             width="100%"

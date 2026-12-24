@@ -47,4 +47,11 @@ export type AppConfig = {
             simhash_similarity_threshold?: number;
         };
     };
+    platform_release_note?: {
+        revision: number;
+        version: string;
+        title: string;
+        content: string;
+        published_at: string | null;
+    } | null;
 };

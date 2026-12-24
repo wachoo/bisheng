@@ -3025,6 +3025,9 @@
   "com_system_notice": {
     "title": "系统通知"
   },
+  "com_platform_release_notice": {
+    "title": "平台版本更新"
+  },
   "dshChat": {
     "loadMoreKnowledge": "加载更多",
     "uploadDescription": "添加本地文件到当前对话",

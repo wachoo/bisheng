@@ -1,4 +1,15 @@
 {
+  "commercial": {
+    "title": "商业功能",
+    "controls": "商业配置入口",
+    "controlsHint": "关闭后将隐藏相关配置入口，已启用的内容审查和流控仍会执行。",
+    "dashboard": "高级仪表盘",
+    "dashboardHint": "关闭后仅显示基础仪表盘，已有数据和权限将保留。",
+    "unsupported": "当前部署未启用此能力，请联系运维人员。",
+    "unavailable": "暂时无法确认开关状态，请重新读取。",
+    "retry": "重新读取",
+    "closed": "高级仪表盘已停用，原有数据已保留。"
+  },
   "remoteDify": {
     "typeName": "远端 Dify 应用",
     "createTitle": "添加远端 Dify 应用",

@@ -156,6 +156,7 @@ services:
       <<: *runtime-platform-env
       TZ: Asia/Shanghai
       BISHENG_PRO: ${BISHENG_PRO:-false}
+      BISHENG_DASHBOARD_PRO: ${BISHENG_DASHBOARD_PRO:-false}
       BIAM_CLIENT_ID: ${BIAM_CLIENT_ID:-}
       BIAM_CLIENT_SECRET: ${BIAM_CLIENT_SECRET:-}
       BIAM_REDIRECT_URI: ${BIAM_REDIRECT_URI:-}
@@ -221,6 +222,7 @@ services:
       <<: *runtime-platform-env
       TZ: Asia/Shanghai
       BISHENG_PRO: ${BISHENG_PRO:-false}
+      BISHENG_DASHBOARD_PRO: ${BISHENG_DASHBOARD_PRO:-false}
       BISHENG_GATEWAY_HMAC_SECRET: ${BISHENG_GATEWAY_HMAC_SECRET:-}
       BS_DATABASE_URL: ${BS_DATABASE_URL:?set BS_DATABASE_URL in docker/.env}
       BS_REMOTE_DIFY_ORIGINS: ${BS_REMOTE_DIFY_ORIGINS:-}

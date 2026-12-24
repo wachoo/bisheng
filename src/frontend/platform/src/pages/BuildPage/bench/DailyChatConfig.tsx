@@ -62,7 +62,7 @@ export function DailyChatConfig({ scopeVersion = 0 }: DailyChatConfigProps) {
         },
         scopeVersion,
         async () => {
-            if (!appConfig?.isPro) return true;
+            if (!(appConfig.commercialControls ?? appConfig.isPro)) return true;
             return (await sensitivePolicyRef.current?.save()) !== false;
         },
     );
@@ -251,7 +251,7 @@ export function DailyChatConfig({ scopeVersion = 0 }: DailyChatConfigProps) {
                             selectedAppIds={formData.recommendedApps || []}
                             onSelectedAppsChange={(ids) => setFormData((prev) => ({ ...prev, recommendedApps: ids }))}
                         />
-                        {appConfig?.isPro ? <WorkbenchSensitivePolicy ref={sensitivePolicyRef} /> : null}
+                        {(appConfig.commercialControls ?? appConfig.isPro) ? <WorkbenchSensitivePolicy ref={sensitivePolicyRef} /> : null}
                     </div>
                     {/* Action Buttons */}
                     <div className="flex justify-end gap-4 absolute bottom-1 right-4">

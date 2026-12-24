@@ -181,6 +181,11 @@ class SystemConfigInvalidError(BaseErrorCode):
     Msg: str = "The system configuration format is incorrect, please check the configuration content:{exception}"
 
 
+class CommercialFeaturesConflictError(BaseErrorCode):
+    Code: int = 10032
+    Msg: str = "Commercial settings changed. Review the latest settings and try again."
+
+
 class UploadFileEmptyError(BaseErrorCode):
     Code: int = 10040
     Msg: str = "Uploaded file cannot be empty"

@@ -1,4 +1,15 @@
 {
+  "commercial": {
+    "title": "商用機能",
+    "controls": "商用設定の表示",
+    "controlsHint": "非表示にしても、有効なコンテンツ審査と流量制御は継続されます。",
+    "dashboard": "高度なダッシュボード",
+    "dashboardHint": "オフにすると基本ダッシュボードのみ表示されます。データと権限は保持されます。",
+    "unsupported": "この環境では利用できません。運用担当者にお問い合わせください。",
+    "unavailable": "現在の設定を確認できません。再読み込みしてください。",
+    "retry": "再読み込み",
+    "closed": "高度なダッシュボードは無効です。データは保持されています。"
+  },
   "remoteDify": {
     "typeName": "外部 Dify アプリ",
     "createTitle": "外部 Dify アプリを追加",

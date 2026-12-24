@@ -1,4 +1,5 @@
 // @ts-strict-ignore
+import { DashboardGate } from "@/pages/Dashboard/DashboardGate";
 import { lazy, useEffect } from "react";
 import { Navigate, createBrowserRouter } from "react-router-dom";
 import MainLayout from "../layout/MainLayout";
@@ -154,14 +155,14 @@ const privateRouter = [
       { path: "board-ledger/:kind?", element: <RegisterCenter />, errorElement: <RouteErrorBoundary />, permission: "company_board_ledger" },
       { path: "leadboard", element: <CompanyBoardPage board="lead" />, errorElement: <RouteErrorBoundary />, permission: "company_leadboard" },
       { path: "monitorboard", element: <CompanyBoardPage board="monitor" />, errorElement: <RouteErrorBoundary />, permission: "company_monitorboard" },
-      { path: "dashboard", element: <Dashboard />, permission: 'board' },
+      { path: "dashboard", element: <DashboardGate><Dashboard /></DashboardGate>, permission: 'board' },
       { path: "tenant", element: <TenantPage />, permission: 'sys' },
       { path: "department", element: <Navigate to="/sys" replace /> },
       { path: "menu-pending", element: <MenuPermissionPlaceholder /> },
     ],
   },
-  { path: "dashboard/:id", element: <EditorPage />, errorElement: <RouteErrorBoundary />, permission: 'board', },
-  { path: "dashboard/share/:boardId", element: <SharePage />, errorElement: <RouteErrorBoundary /> },
+  { path: "dashboard/:id", element: <DashboardGate advanced><EditorPage /></DashboardGate>, errorElement: <RouteErrorBoundary />, permission: 'board', },
+  { path: "dashboard/share/:boardId", element: <DashboardGate advanced><SharePage /></DashboardGate>, errorElement: <RouteErrorBoundary /> },
   { path: "model/doc", element: <Doc />, errorElement: <RouteErrorBoundary /> },
   {
     path: "/flow/:id/",

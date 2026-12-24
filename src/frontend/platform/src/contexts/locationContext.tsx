@@ -1,5 +1,6 @@
 // @ts-strict-ignore
-import { createContext, ReactNode, useEffect, useState } from "react";
+import { getCommercialStatus, type CommercialStatus } from "@/controllers/API/commercialFeatures";
+import { createContext, ReactNode, useEffect, useState, useRef, useCallback } from "react";
 import { getAppConfig, getWorkstationConfigApi } from "../controllers/API";
 
 // Deployment-configurable help entry (`env.help_doc_url`); the fallback keeps
@@ -36,6 +37,7 @@ type locationContextType = {
   extraComponent: any;
   setExtraComponent: (newState: any) => void;
   appConfig: any;
+  applyCommercialStatus: (status: CommercialStatus) => void;
   reloadConfig: () => void
 };
 
@@ -56,6 +58,7 @@ const initialValue = {
   extraComponent: <></>,
   setExtraComponent: () => { },
   appConfig: { libAccepts: [], versionManagementEnabled: false, helpDocUrl: DEFAULT_HELP_DOC_URL },
+  applyCommercialStatus: () => {},
   reloadConfig: () => { }
 };
 
@@ -76,7 +79,40 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     helpDocUrl: DEFAULT_HELP_DOC_URL,
   })
 
+  const revision = useRef(0);
+  const applyCommercialStatus = useCallback((status: CommercialStatus) => {
+    revision.current++;
+    setAppConfig(prev => {
+      if (prev.commercialControls === status.commercial_controls && prev.isDashboardPro === status.dashboard_pro) return prev;
+      return { ...prev, commercialControls: status.commercial_controls, isDashboardPro: status.dashboard_pro };
+    });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const sync = async () => {
+      if (document.hidden || !navigator.onLine || !/\/(sys|build|assistant|flow|dashboard|dsh)(\/|$)/.test(location.pathname)) return;
+      const start = revision.current;
+      try {
+        const status = await getCommercialStatus();
+        if (active && start === revision.current) applyCommercialStatus(status);
+      } catch {
+        // A missed refresh retries on the next tick. The API enforces advanced access.
+      }
+    };
+    const timer = setInterval(sync, 3000);
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("online", sync);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("online", sync);
+    };
+  }, [applyCommercialStatus]);
+
   const loadConfig = () => {
+    const start = revision.current;
     getAppConfig()
       .then(res => {
         // Set all config values that come from getAppConfig
@@ -89,7 +125,10 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           dialogQuickSearch: res.dialog_quick_search,
           websocketHost: res.websocket_url,
           isPro: !!res.pro,
-          isDashboardPro: !!res.dashboard_pro,
+          ...(start === revision.current && {
+            commercialControls: res.commercial_controls ?? !!res.pro,
+            isDashboardPro: !!res.dashboard_pro,
+          }),
           chatPrompt: !!res.application_usage_tips,
           noFace: !res.show_github_and_help,
           helpDocUrl: res.help_doc_url ?? DEFAULT_HELP_DOC_URL,
@@ -169,6 +208,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         extraComponent,
         setExtraComponent,
         appConfig,
+        applyCommercialStatus,
         reloadConfig: loadConfig,
       }}
     >

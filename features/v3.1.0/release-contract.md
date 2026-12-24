@@ -24,6 +24,7 @@
 | 子租户系统模型五栏目的初始配置 | F005-tenant-model-share-snapshot（取代 F025 的整栏目继承） | 挂载时与升级时从 Root 快照生成，之后与 Root 不同步；写入仍走模型默认配置的既有保存路径 |
 | 工作台个人使用请求的执行租户 | F007-workbench-home-tenant | 工作台个人使用一律按账号主属租户执行；管理端继续按 F004 的管理选择；不做历史数据归位 |
 | G-WORK Desktop 客户端安装包（部署级） | 029-client-download-page | 管理员上传、发布/下线、删除；公开页只读取已发布项；不按租户区分 |
+| 实例级商业配置入口与高级仪表盘的启用偏好 | [F032-commercial-feature-switches](032-commercial-feature-switches/spec.md) | 仅超级管理员可改。每项受各自部署能力限制。F032 不写入策略、授权、登录配置或仪表盘内容。 |
 
 **规则**：
 - 非 Owner Feature 的 AC 中不得出现其他对象的「创建/修改/删除」行为，只能「读取」或「调用」Owner 的 Service。
@@ -48,6 +49,7 @@
 | INV-OFFLINE-1 | 下载固定版本与架构；隔离服务器安装不访问镜像仓库、Nexus 或公网包源。 | 离线交付 | F003 |
 | INV-OFFLINE-2 | 完整文件校验后发布下载清单；安装前重新校验全部已选交付文件。 | 离线交付 | F003 |
 | INV-OFFLINE-3 | Gateway 镜像由发行版本 Compose 配置决定，不拼接平台版本或猜测架构 tag。 | 离线交付 | F003 |
+| INV-7 | 后台只能在已部署的能力范围内启停。关闭商业配置入口保留已有审查与流控执行、日志、登录及许可提醒。关闭高级仪表盘保留数据与权限，继续提供基础仪表盘。 | 实例级偏好、工作台、网关、仪表盘 | F032 |
 
 ---
 
@@ -58,12 +60,14 @@
 | F003-offline-bundle-deploy | 现有 Docker/凭据安装器、发行镜像与 CI Secret | 同一 deploy.sh 下载并离线安装；Gateway 复用凭据安装器及许可校验 |
 | F001-credit-billing-extension | `v3.1.0-beta1/016-credit-pricing`（F016）、F062 统一额度账本、F051 模型网关、F054/F055 托管应用访问人令牌 | 复用 F016 租户积分设置、模型真实单价、微积分精度、`26121` 与 `ChatErrorCard`；复用 F051/F054 访问人令牌校验 |
 | F007-workbench-home-tenant | F004-browser-managed-tenant、v3.1.0-beta1 F009 | 修订 F009 AC-63 在工作台上的适用范围；不改 F004 的管理选择 |
+| F032-commercial-feature-switches | F063 工作台内容安全、F120 企业微信登录、F070 授权提醒、现有仪表盘权限 | 在 F063 AC-01 的入口展示条件中增加实例偏好，保留 AC-02 和原策略执行语义。保留 F120 AC-24 的登录分工及 F070 的授权判定。 |
 
 ---
 
 ## 已分配模块编码（MMMEE）
 
 > 沿用 [constitution.md](../../docs/constitution.md) C5 既有模块编码占用，本版本目前不新申请模块号：
+> - `100`：F032 商业功能设置版本冲突（10032）。
 > - `261`：`dsh`（积分与额度错误码，含 `26121` 本月积分已用完、`26130` 并发版本冲突等）
 > - `265`：`model_face`（模型协议面错误码，含 `26504` 访问人令牌拒绝；若为托管应用额度耗尽新增 OpenAI 映射码，须在 `265xx` 空闲子段登记并同步三语 i18n）
 
@@ -79,3 +83,4 @@
 | 2026-12-03 | 登记 F005：模型按指定子租户共享、子租户系统模型配置快照；取代 v3.1.0-beta1 F025 的 AC-01、AC-04 及 AC-12 中的共享覆盖查询。新增运维脚本，不新增表、列和错误码 | F005-tenant-model-share-snapshot |
 | 2026-12-04 | 按用户确认明确 Vibe 跨租户调用的执行租户与个人扣费账户边界，管理预览也扣预览人所属租户的个人积分 | F001-credit-billing-extension |
 | 2026-12-10 | 登记 F029：部署级 G-WORK Desktop 安装包上传、发布与公开下载；新增独立表，不引入租户维度 | 029-client-download-page |
+| 2026-12-24 | 登记 F032 需求范围与 INV-7，区分部署能力、配置入口和既有策略执行。 | F032-commercial-feature-switches |

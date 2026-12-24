@@ -17,7 +17,7 @@ from loguru import logger
 from minio.error import S3Error
 from urllib3.exceptions import HTTPError
 
-from bisheng.app_runtime.application.remote_dify import validate_remote_dify_url
+from bisheng.app_runtime.application.remote_dify import heartbeat_remote_link
 from bisheng.common.errcode.app_factory import RemoteDifyInvalidUrlError
 from bisheng.company_board.domain.repositories.heartbeat_targets import read_bindings
 from bisheng.company_board.domain.services.heartbeat_network import check_network, service_origin
@@ -112,8 +112,8 @@ def _target(tenant: int, asset: dict, row: dict | None) -> Target:
             )
         if prefix == "app":
             if "release_id" in row:
-                url = validate_remote_dify_url(row["webapp_url"])
-                return network("site", "HEAD", url.partition("#")[0], (row["release_id"], row.get("resume_token")))
+                url = heartbeat_remote_link(row["webapp_url"])
+                return network("site", "HEAD", url, (row["release_id"], row.get("resume_token")))
             address = ipaddress.ip_address(row["target"]["host"])
             host = f"[{address}]" if address.version == 6 else str(address)
             scheme = row["target"].get("scheme", "http")

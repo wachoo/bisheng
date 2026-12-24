@@ -157,9 +157,7 @@ async def remote_release_app(publish_db, monkeypatch):
     monkeypatch.setattr(publish, "resolve_current_person_in_tenant", applicant_identity)
     monkeypatch.setattr(publish.AppAuthorizationService, "authorize_loaded_app", authorize)
     monkeypatch.setattr(app_candidates, "administrator_ids", administrator_ids)
-    monkeypatch.setattr(
-        app_candidates.AppCandidateRepository, "eligible_ids", AsyncMock(return_value=[APPROVER_ID])
-    )
+    monkeypatch.setattr(app_candidates.AppCandidateRepository, "eligible_ids", AsyncMock(return_value=[APPROVER_ID]))
     monkeypatch.setattr(ApprovalNotificationService, "notify_users", quiet_notification)
     monkeypatch.setattr(ApprovalNotificationService, "notify_admins", quiet_notification)
     monkeypatch.setattr(approval_gate, "AuditLogDao", SimpleNamespace(ainsert_v2=quiet_notification))
@@ -252,6 +250,28 @@ async def _read_app(publish_db):
         current = await session.get(RemoteDifyRelease, config.current_release_id) if config.current_release_id else None
         staged = await session.get(RemoteDifyRelease, config.staged_release_id) if config.staged_release_id else None
         return app.state, config, current, staged
+
+
+async def test_approval_masks_trusted_share(publish_db, remote_release_app, monkeypatch):
+    from bisheng.app_publish.domain.services.remote_dify_publish_service import RemoteDifyPublishService
+    from bisheng.app_runtime.application.remote_dify import store_remote_link
+    from bisheng.app_runtime.domain.models.remote_dify import RemoteDifyConfig
+    from bisheng.approval.domain.repositories.approval_instance_repository import ApprovalInstanceRepository
+    from bisheng.common.services.config_service import settings
+    from bisheng.core.config.remote_dify import RemoteLinksConf
+
+    rule = {"origin": "https://portal.example", "path": "/share", "allowed_auth_params": ["auth"]}
+    monkeypatch.setattr(settings, "remote_links", RemoteLinksConf(trusted_share_sources=[rule]))
+    async with publish_db() as session:
+        config = await session.get(RemoteDifyConfig, APP_ID)
+        config.draft_url = store_remote_link("https://portal.example/share?auth=sample-only")
+        await session.commit()
+
+    one = await _submit_legacy(publish_db)
+    instance = await ApprovalInstanceRepository.get_instance(one["approval_instance_id"])
+    review = await RemoteDifyPublishService.read_review(instance)
+    assert review == {"submitted_url": "https://portal.example/share?auth=***", "previous_url": None}
+    assert "sample-only" not in repr(instance.payload_snapshot) + repr(instance.detail_snapshot)
 
 
 async def test_remote_outbox_executes_only_human_approved_frozen_url(publish_db, remote_release_app):

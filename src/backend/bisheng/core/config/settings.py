@@ -20,7 +20,12 @@ from bisheng.core.config.multi_tenant import MultiTenantConf
 from bisheng.core.config.open_platform import OpenApiConf, OpenMcpConf, OpenPlatformConf
 from bisheng.core.config.openfga import OpenFGAConf
 from bisheng.core.config.reconcile import ReconcileConf
-from bisheng.core.config.remote_dify import DEFAULT_REMOTE_DIFY_PATH_PREFIXES, RemoteDifyConf, RemoteDifySource
+from bisheng.core.config.remote_dify import (
+    DEFAULT_REMOTE_DIFY_PATH_PREFIXES,
+    RemoteDifyConf,
+    RemoteDifySource,
+    RemoteLinksConf,
+)
 from bisheng.core.config.secret_crypto import (  # noqa: F401
     CredentialConfigurationError,
     CredentialDecryptionError,
@@ -1354,6 +1359,7 @@ class Settings(BaseModel):
     # wiring. Sibling key of open_platform, never merged with it — any
     # combination of the two must boot (AC-61).
     app_runtime: AppRuntimeConf = AppRuntimeConf()
+    remote_links: RemoteLinksConf = Field(default_factory=RemoteLinksConf)
     remote_dify: RemoteDifyConf = Field(default_factory=RemoteDifyConf, validate_default=True)
     open_mcp: OpenMcpConf = OpenMcpConf()
     openfga: OpenFGAConf = OpenFGAConf()
@@ -1377,7 +1383,7 @@ class Settings(BaseModel):
             sources=tuple(
                 RemoteDifySource(origin=origin, webapp_path_prefixes=DEFAULT_REMOTE_DIFY_PATH_PREFIXES)
                 for origin in origins
-            )
+            ),
         )
         if config.sources:
             if {source.origin for source in config.sources} != {source.origin for source in ingress_config.sources}:

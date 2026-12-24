@@ -1,7 +1,7 @@
+import { HealthLabel, type LedgerAsset, checkTime, healthStates, outageGroups, usePulseText } from "../BoardHealth";
 import { MonitorTrend } from "./MonitorTrend";
 import type { MonitorScope } from "@/controllers/API/companyMonitoring";
 import { isExecutionApplicable } from "@/controllers/API/companyBoards";
-import { useTranslation } from "react-i18next";
 import { useMonitoring } from "./Monitor";
 import { fmt as metric, pct } from "./ActivityData";
 import { FeedbackItem, FeedbackQueue, FeedbackRun } from "./MonitorFeedback";
@@ -11,7 +11,6 @@ import {
   Filters,
   fmt,
   health,
-  healthStates,
   HealthHelp,
   kindNames,
   Pager,
@@ -21,12 +20,7 @@ import {
 } from "./MonitorParts";
 import type { PrototypeDetailProps } from "./types";
 
-const healthClass: Record<string, string> = {
-  异常: "al-health-alert",
-  关注: "v8-health-watch",
-  正常: "v8-health-ok",
-};
-const healthOrder = ["all", ...healthStates];
+const healthOrder = ["all", ...healthStates, "unobserved"];
 function TopicSummary({ props, topic }: { props: PrototypeDetailProps; topic: string }) {
   const scoped = props.data.scene_usage?.filter(s => s.topic === topic) || [];
   const count = scoped.reduce((n,s)=>n+s.month,0);
@@ -53,6 +47,27 @@ function TopicSummary({ props, topic }: { props: PrototypeDetailProps; topic: st
   );
 }
 
+export function OutageSummary({ assets, open }: { assets: LedgerAsset[]; open: PrototypeDetailProps["open"] }) {
+  const tr = usePulseText();
+  const groups = [...outageGroups(assets)].sort((a, b) => b[1].length - a[1].length);
+  if (!groups.length) return null;
+  return <section className="op-outages">
+    <h3>{tr("sources", { count: groups.length })} · {tr("affected", { count: groups.reduce((n, [, list]) => n + list.length, 0) })}</h3>
+    {groups.map(([key, members], index) => {
+      const item = members[0].entry_health!;
+      return <details key={key}>
+        <summary>
+          {tr("source", { number: index + 1 })} · {tr("proof." + item.evidence_type, { defaultValue: tr("unknown") })}
+          {" · "}{tr("reason." + item.reason, { defaultValue: tr("abnormal") })} · {tr("affected", { count: members.length })}
+        </summary>
+        <ul>{members.map(row => <li key={row.id}>
+          <button type="button" className="al-link" onClick={() => open(assetTarget(row.id), row.name)}>{row.name} ↗</button>
+        </li>)}</ul>
+      </details>;
+    })}
+  </section>;
+}
+
 function Ledger({
   props,
   topic,
@@ -64,7 +79,7 @@ function Ledger({
   initialHealth: string;
   initialKind?: string;
 }) {
-  const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
+  const tr = usePulseText();
   const controls = useMonitorFilters(topic);
   const page = Math.max(1, Number(controls.params.get("om-page")) || 1);
   const saved = controls.params.get("om-ledger-health");
@@ -93,9 +108,15 @@ function Ledger({
         )}
       </p>
     );
-  const scoped = snap.assets;
-  const filtered = scoped
-    .filter((a) => selected === "all" || (isExecutionApplicable(a) && health(a) === selected))
+  if (!query.pulse.data) return <p role="status">{tr(query.pulse.isError ? "error" : "loading")}</p>;
+  const scoped = query.ledger;
+  const unobserved = snap.assets.filter(a => !a.monitored || !isExecutionApplicable(a));
+  const label = (status: string) => status === "all" ? tr("managed") : tr(status);
+
+  const filtered: LedgerAsset[] = selected === "unobserved"
+    ? unobserved.map(row => ({ ...row, entry_health: query.pulse.assets.get(row.id)?.entry_health }))
+    : scoped
+    .filter((a) => selected === "all" || health(a) === selected)
     .sort(
       (a, b) =>
         healthOrder.indexOf(health(a)) - healthOrder.indexOf(health(b)) ||
@@ -147,19 +168,21 @@ function Ledger({
               aria-pressed={selected === status}
               onClick={() => controls.setHealth(props.target, status)}
             >
-              <span className="al-stat-label">{status === "all" ? "纳入管理" : status}</span>
+              <span className="al-stat-label">{label(status)}</span>
               <span className="al-stat-value">
-                {fmt(status === "all" ? scoped.length : scoped.filter((a) => isExecutionApplicable(a) && health(a) === status).length)}
+                {fmt(status === "all" ? scoped.length : status === "unobserved" ? unobserved.length
+                  : scoped.filter(a => health(a) === status).length)}
                 <small>项</small>
               </span>
             </button>
           ))}
         </div>
+        <OutageSummary assets={filtered} open={props.open} />
         <Panel
           title="资产运行台账"
           extra={
             <span className="al-caption">
-              {selected === "all" ? "全部状态" : selected} · {fmt(filtered.length)} 项
+              {tr("ownership")} · {tr("asOf")} {checkTime(query.pulse.data.as_of)} · {label(selected)} · {fmt(filtered.length)} {tr("unit")}
             </span>
           }
         >
@@ -171,14 +194,13 @@ function Ledger({
               <>
                 健康状态 <HealthHelp />
               </>,
-              "运行或调用总数",
+              tr("volume"),
               "成功数",
               "失败数",
               "最近运行",
             ]}
             rows={pageRows.map((row) => {
-              const label = isExecutionApplicable(row) ? health(row) : t("externalObservation"),
-                dept = depts.get(row.department_id ?? -1);
+              const dept = depts.get(row.department_id ?? -1);
               return [
                 <>
                   <button
@@ -204,29 +226,33 @@ function Ledger({
                 ) : (
                   "归属待核实"
                 ),
-                <span className={"al-tag " + (healthClass[label] || "muted")}>{label}</span>,
-                ...[row.success + row.failed, row.success, row.failed].map((v) => (row.monitored ? fmt(v) : "—")),
+                <HealthLabel id={row.id} details />,
+                row.kind === "skill" ? metric(row.uses ?? null)
+                  : !isExecutionApplicable(row) ? tr("unobserved") : row.monitored ? fmt(row.success + row.failed) : "—",
+                ...[row.success, row.failed].map(v => row.monitored ? fmt(v) : "—"),
                 stamp(row.last),
               ];
             })}
           />
           <Pager total={filtered.length} page={actualPage} setPage={setPage} />
         </Panel>
-        <MonitorTrend snapshot={snap} ranged period={props.period} cutoff={props.data.cutoff} open={props.open} />
+        {scope.kind === "skill" ? <p className="al-caption">{tr("skillHint")}</p> : <MonitorTrend snapshot={snap} ranged period={props.period} cutoff={props.data.cutoff} open={props.open} />}
       </div>
     </>
   );
 }
 
 function SceneAssets({props,id}:{props:PrototypeDetailProps;id:string}) {
-  const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
+  const tr = usePulseText();
   const query=useMonitoring(props,{topic:"",scene:id,department:"",kind:""});
   if(!query.data)return <p className="al-empty">{query.isError?<button onClick={()=>void query.refetch()}>数据读取失败 · 重试</button>:"正在读取…"}</p>;
+  if (!query.pulse.data) return <p role="status">{tr(query.pulse.isError ? "error" : "loading")}</p>;
   const scene=query.data.filters.scenes.find(s=>s.id===id);
   const topic=query.data.filters.topics.find(t=>t.id===scene?.topic_id);
   return <Panel title="场景运行资产" extra={topic&&<button className="al-link" onClick={()=>props.open("topic-operations:"+topic.id,topic.name)}>{topic.name} ↗</button>}>
-    <DataTable headers={["资产名称","类型","成功数","失败数","健康状态"]} rows={query.data.assets.map(a=>[
-      <button className="al-link" onClick={()=>props.open(assetTarget(a.id),a.name)}>{a.name} ↗</button>,kindNames[a.kind],a.monitored?a.success:"—",a.monitored?a.failed:"—",isExecutionApplicable(a) ? health(a) : t("externalObservation")])}/></Panel>;
+    <OutageSummary assets={query.ledger} open={props.open} />
+    <DataTable headers={["资产名称","类型","成功数","失败数","健康状态"]} rows={query.ledger.map(a=>[
+      <button className="al-link" onClick={()=>props.open(assetTarget(a.id),a.name)}>{a.name} ↗</button>,kindNames[a.kind],a.monitored?a.success:"—",a.monitored?a.failed:"—",<HealthLabel id={a.id} />])}/></Panel>;
 }
 
 export function MonitorDetail(props: PrototypeDetailProps) {

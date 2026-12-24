@@ -6,7 +6,9 @@
       "loading": "Opening app…",
       "unavailable": "This app is unavailable.",
       "stopped": "This app is offline.",
-      "review_title": "Dify WebApp URLs",
+      "review_title": "Remote link",
+      "open_external": "Open in browser",
+      "external_hint": "This app opens in a new tab. If it didn’t open automatically, use the button below.",
       "submitted_url": "Submitted URL",
       "previous_url": "URL in use at submission"
     }
@@ -1911,6 +1913,9 @@
     "breadcrumb_expand_hidden": "Show the {{0}} hidden levels",
     "ask_model_unavailable": "The selected model has changed. Choose a model and send your question again.",
     "ask_bar_placeholder": "Ask about this knowledge space — the answer opens in a new chat…",
+    "ask_scope_label": "Scope: {{scope}}",
+    "adjust_ask_scope": "Change scope",
+    "no_scope_selected": "No scope selected",
     "deletion": {
       "references": "References",
       "clear": "Clear space",
@@ -3110,6 +3115,11 @@
     "noKnowledgeMatch": "No matching knowledge spaces",
     "noKnowledge": "No knowledge spaces available",
     "knowledgeLimit": "Select up to 50 knowledge spaces",
+    "toggleSpaceExpand": "Expand or collapse {{name}}",
+    "toggleFolderExpand": "Expand or collapse folder {{name}}",
+    "emptyKnowledgeFolder": "No files in this folder",
+    "matchedFilesAndFolders": "Matching files and folders",
+    "removeKnowledgeScope": "Remove {{name}}",
     "followupPlaceholder": "Send a message",
     "conversationSection": "Conversation",
     "placeholder": "Send a message, or add files and knowledge spaces",

@@ -660,6 +660,11 @@ async def _build_knowledge_search_tool(
     if not knowledge_bases_info:
         return None
 
+    fixed_scopes = {
+        int(kb["id"]): kb["knowledge_space_scopes"]
+        for kb in knowledge_bases_info
+        if kb.get("knowledge_space_scopes") is not None
+    }
     selected_tag_filters = {
         int(kb["id"]): int(kb["selected_tag_id"])
         for kb in knowledge_bases_info
@@ -918,6 +923,10 @@ async def _build_knowledge_search_tool(
                 question=query,
                 use_knowledge_param=UseKnowledgeBaseParam(
                     knowledge_space_ids=space_bucket,
+                    knowledge_space_scopes=(
+                        [item for ident in space_bucket for item in fixed_scopes.get(ident, [])]
+                        if fixed_scopes else None
+                    ),
                     organization_knowledge_ids=org_bucket,
                     knowledge_space_tag_filters={
                         space_id: selected_tag_filters[space_id]
@@ -988,6 +997,8 @@ async def _build_knowledge_search_tool(
             )
             if info := FailureContextAdapter.validate(f.get("failure_info")):
                 failed.append({"error": "Knowledge retrieval failed.", "failure_info": info})
+        if fixed_scopes and not results:
+            results.append("No matching content in the selected scope. Report this to the user. Do not search elsewhere.")
         results = failed + results
 
         logger.info(
@@ -1046,6 +1057,9 @@ async def _resolve_user_kb_selection(data: APIChatCompletion, login_user: UserPa
         from bisheng.knowledge.domain.models.knowledge_file import KnowledgeFileDao
 
         for kb in kbs:
+            if any(item.space_id == kb.id and item.type != "space" for item in ukb.knowledge_space_scopes or []):
+                # Space-wide tag suggestions can disclose metadata outside the selection.
+                continue
             try:
                 files = await KnowledgeFileDao.aget_file_by_filters(
                     knowledge_id=kb.id,
@@ -1093,6 +1107,12 @@ async def _resolve_user_kb_selection(data: APIChatCompletion, login_user: UserPa
             "description": kb.description or "",
             "tags": tags_by_kb.get(kb.id, []),
             "source": "space" if kb.type == KnowledgeTypeEnum.SPACE.value else "organization",
+            **(
+                {"knowledge_space_scopes": [
+                    item.model_dump() for item in ukb.knowledge_space_scopes if item.space_id == kb.id
+                ]}
+                if ukb.knowledge_space_scopes is not None else {}
+            ),
             **(
                 {"selected_tag_id": ukb.knowledge_space_tag_filters[kb.id]}
                 if kb.id in ukb.knowledge_space_tag_filters
@@ -1482,6 +1502,7 @@ def _to_linsight_submit(data: APIChatCompletion):
         org_knowledge_enabled=bool(org_ids),
         organization_knowledge_ids=org_ids or None,
         knowledge_space_ids=space_ids or None,
+        knowledge_space_scopes=ukb.knowledge_space_scopes if ukb else None,
         model=data.model or None,
         files=submit_files,
         tools=submit_tools,

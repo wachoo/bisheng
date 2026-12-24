@@ -36,6 +36,7 @@ from bisheng.common.services import telemetry_service
 from bisheng.common.services.config_service import settings
 from bisheng.common.utils.title_generator import generate_conversation_title_async
 from bisheng.core.logger import trace_id_var
+from bisheng.core.storage.browser_object_path import rewrite_current_browser_object_text
 from bisheng.database.models.assistant import AssistantDao, AssistantStatus
 from bisheng.database.models.flow import FlowType
 from bisheng.database.models.message import ChatMessage as ChatMessageModel
@@ -252,6 +253,9 @@ class ChatClient:
         is_bot = 0 if msg_type == "human" else 1
         if citations is None:
             citations = citation_registry_items
+        if isinstance(message, str):
+            # Stored text keeps the bucket path form; browsers need the /object prefix.
+            message = rewrite_current_browser_object_text(message)
         await self.send_json(
             ChatResponse(
                 message_id=message_id,

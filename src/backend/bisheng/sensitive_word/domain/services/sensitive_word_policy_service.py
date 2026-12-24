@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from bisheng.common.services.commercial_features import workbench_supported
 from bisheng.sensitive_word.domain.models.sensitive_word_policy import (
     SensitiveWordPolicy,
     SensitiveWordPolicyDao,
@@ -363,15 +364,8 @@ class SensitiveWordPolicyService:
             raise ValueError(WORKBENCH_AUTO_REPLY_TOO_LONG)
 
     @classmethod
-    def _is_bisheng_pro(cls) -> bool:
-        import os
-
-        # Same source as `settings.get_system_login_method().bisheng_pro`.
-        return os.getenv("BISHENG_PRO") == "true"
-
-    @classmethod
     def is_workbench_content_safety_active(cls, tenant_id: int) -> bool:
-        if not cls._is_bisheng_pro():
+        if not workbench_supported():
             return False
         try:
             return cls.is_effective(tenant_id, SensitiveWordBusinessType.WORKBENCH_CHAT)

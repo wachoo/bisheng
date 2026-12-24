@@ -21,7 +21,9 @@ def asset_key(kind, identifier):
     return f"{'assistant' if kind == 'employee' else kind}:{identifier}"
 
 
-def monthly_scope(assets, records, ownership, cutoff, topic, scene, department, kind, reused=(), managed=None):
+def monthly_scope(
+    assets, records, ownership, cutoff, topic, scene, department, kind, reused=(), managed=None, *, include_skills=False
+):
     topics = {row["id"]: row["name"] for row in records if row["kind"] == "topic"}
     scenes = {row["id"]: row for row in records if row["kind"] == "scene" and row["parent_id"] in topics}
     connections = defaultdict(set)
@@ -46,7 +48,7 @@ def monthly_scope(assets, records, ownership, cutoff, topic, scene, department, 
                 connections[link["fields"]["asset"]].add(link["parent_id"])
     matches = []
     for asset in assets:
-        if asset["kind"] == "skill":
+        if asset["kind"] == "skill" and not include_skills:
             continue
         asset_scenes = sorted(connections[asset["id"]])
         topic_scenes = [key for key in asset_scenes if not topic or scenes[key]["parent_id"] == topic]

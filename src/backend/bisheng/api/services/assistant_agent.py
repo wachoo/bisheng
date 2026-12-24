@@ -536,6 +536,15 @@ class AssistantAgent(AssistantUtils):
                             access_scope="per_user" if self.assistant.knowledge_auth else "shared",
                         )
                     )
+        scopes = getattr(self.assistant, "knowledge_space_scopes", None)
+        if scopes is not None:
+            from bisheng.knowledge.domain.schemas.knowledge_scope import normalize_knowledge_space_scopes
+            from bisheng.tool.domain.langchain.work_knowledge import WorkKnowledgeSearch
+
+            scopes = [item for item in normalize_knowledge_space_scopes(scopes) if item["space_id"] in space_ids]
+            space_ids = list(dict.fromkeys(item["space_id"] for item in scopes))
+            # Only the bound retriever enforces the configured file selection.
+            tools = [tool for tool in tools if not isinstance(getattr(tool, "tool_instance", tool), WorkKnowledgeSearch)]
         if space_ids:
             # File authorization is refreshed on every tool retrieval.
             from bisheng.knowledge.domain.services.space_flow_retrieval import build_space_knowledge_tool
@@ -546,6 +555,7 @@ class AssistantAgent(AssistantUtils):
                     description="在知识空间中检索与查询相关的文档内容。",
                     llm=self.llm,
                     space_ids=space_ids,
+                    knowledge_space_scopes=scopes,
                     identity_user_id=self.invoke_user_id if self.assistant.knowledge_auth else self.assistant.user_id,
                     invoke_user_id=self.invoke_user_id,
                     tenant_id=self.assistant.tenant_id,

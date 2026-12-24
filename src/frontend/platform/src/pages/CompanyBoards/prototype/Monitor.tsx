@@ -1,3 +1,4 @@
+import { checkTime, healthStates, joinLedger, outageGroups, scopedAssets, useBoardHealth, usePulseText, type LedgerAsset } from "../BoardHealth";
 import { BoardLayerContext } from "../BoardLayerContext";
 import { useTranslation } from "react-i18next";
 import { Segmented, StateView } from "@bisheng/ui";
@@ -8,8 +9,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   getMonitoring,
   type MonitorScope,
-  type MonitorSnapshot,
-  type OperationalAsset,
 } from "@/controllers/API/companyMonitoring";
 import type { PrototypeViewProps } from "./types";
 import {
@@ -18,7 +17,6 @@ import {
   Filters,
   fmt,
   health,
-  healthStates,
   kindNames,
   ratio,
   useMonitorFilters,
@@ -30,29 +28,54 @@ import "./monitor.css";
 
 export { MonitorDetail } from "./MonitorDetail";
 
+function mergeOptions<T extends { id: string }>(period: T[], current: T[] = []) {
+  return [...new Map([...period, ...current].map(row => [row.id, row])).values()];
+}
+
 export function useMonitoring(props: PrototypeViewProps, scope: MonitorScope) {
   const user = useMonitorIdentity();
   const { active, range } = useContext(BoardLayerContext);
-  return useQuery({
-    queryKey: ["company-board-monitoring", ...user, props.board, props.period, range, scope],
-    queryFn: () => getMonitoring(props.board, props.period, scope, range),
+  const pulse = useBoardHealth();
+  const executionScope = scope.kind === "skill" ? { ...scope, kind: "" } : scope;
+  const query = useQuery({
+    queryKey: ["company-board-monitoring", ...user, props.board, props.period, range, executionScope],
+    queryFn: () => getMonitoring(props.board, props.period, executionScope, range),
     enabled: active,
   });
+  const available = pulse.data?.filters;
+  const period = query.data && {
+    assets: scope.kind === "skill" ? [] : query.data.assets,
+    days: scope.kind === "skill" ? [] : query.data.days,
+    filters: {
+      topics: mergeOptions(query.data.filters.topics, available?.topics),
+      scenes: mergeOptions(query.data.filters.scenes, available?.scenes)
+        .filter(row => !scope.topic || row.topic_id === scope.topic),
+    },
+  };
+  const current = scopedAssets(pulse.assets, scope);
+  const ledger = joinLedger(current, period?.assets ?? [], props.data.runtime.usage);
+  return { ...query, data: period, ledger, pulse };
 }
 
 export function ManagementCards({
   assets,
+  execution,
+  pending,
   open,
 }: {
-  assets: OperationalAsset[];
+  assets: LedgerAsset[];
+  execution: LedgerAsset[];
+  pending?: number;
   open: PrototypeViewProps["open"];
 }) {
   const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
-  const eligible = assets.filter(isExecutionApplicable);
+  const tr = usePulseText();
+  const eligible = execution.filter(isExecutionApplicable);
   const monitored = eligible.filter((a) => a.monitored),
     success = monitored.reduce((n, a) => n + a.success, 0),
     fail = monitored.reduce((n, a) => n + a.failed, 0);
-  const abnormal = monitored.filter(a => health(a) === "异常").length;
+  const abnormal = assets.filter(a => health(a) === "abnormal").length;
+  const checked = assets.filter(a => health(a) !== "unknown").length;
   const finished = success + fail;
   const metric = (label: string, value: string, unit: string, note: string, icon: ReactNode, tone: string, target?: string) => {
     const content = (
@@ -72,40 +95,41 @@ export function ManagementCards({
   };
   return (
     <div className="om-metrics">
-      {metric("纳入管理的资产", fmt(assets.length), "项", fmt(monitored.length) + " 项已监测",
+      {metric(tr("managed"), fmt(assets.length), tr("unit"), tr("checked", { count: checked }) + (pending ? " · " + tr("pending", { count: pending }) : ""),
         <Outlined.Dashboard />, "primary", "all")}
       {metric("运行成功率", ratio(success, finished), "",
         monitored.length ? fmt(finished) + " 次已结束运行" : t("successDefinition"), <Outlined.CheckCircle />, "neutral")}
       {metric("失败次数", monitored.length ? fmt(fail) : "—", monitored.length ? "次" : "",
         monitored.length ? fmt(monitored.filter(a => a.failed > 0).length) + " 项资产有失败记录" : t("noMonitoring"),
         <Outlined.FileSearch />, fail ? "danger" : "neutral")}
-      {metric("异常资产", monitored.length || !eligible.length ? fmt(abnormal) : "—",
-        monitored.length || !eligible.length ? "项" : "",
-        monitored.length ? fmt(monitored.filter(a => health(a) === "关注").length) + " 项处于关注状态" : t("unknownHealth"),
-        <Outlined.Info />, abnormal ? "danger" : "neutral", "异常")}
+      {metric(tr("alerts"), fmt(abnormal), tr("unit"),
+        tr("sources", { count: outageGroups(assets).size }) + " · " + tr("reviewing", { count: assets.filter(a => health(a) === "checking").length }),
+        <Outlined.Info />, abnormal ? "danger" : "neutral", "abnormal")}
     </div>
   );
 }
 
-export function HealthRing({ snapshot, open }: { snapshot: MonitorSnapshot; open: PrototypeViewProps["open"] }) {
+export function HealthRing({ assets, asOf, open }: { assets: LedgerAsset[]; asOf: string; open: PrototypeViewProps["open"] }) {
   const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
-  const assets = snapshot.assets.filter(isExecutionApplicable);
+  const tr = usePulseText();
   const total = assets.length;
-  const counts = healthStates.map((status) => assets.filter((a) => health(a) === status).length);
+  const counts = { abnormal: 0, checking: 0, normal: 0, unknown: 0 };
+  for (const asset of assets) counts[health(asset)]++;
   let angle = 0;
   const gradient = healthStates
-    .flatMap((status, i) => {
-      if (!counts[i]) return [];
+    .flatMap((status) => {
+      if (!counts[status]) return [];
       const start = angle;
-      angle += (counts[i] / total) * 100;
+      angle += (counts[status] / total) * 100;
       return colors[status] + " " + start + "% " + angle + "%";
     })
     .join(",");
   return (
     <section className="om-panel om-health-panel">
       <header>
-        <h2>资产健康分布</h2>
-        <span>{t("assetCount", { total: fmt(total) })}</span>
+        <h2 title={tr("definition")}>{tr("title")}</h2>
+        <span title={t("assetCount", { total: fmt(total) })}>{tr("ownership")} · {tr("asOf")} {checkTime(asOf)}</span>
+        {total > 0 && total === counts.unknown && <small>{tr("noEvidence")}</small>}
       </header>
       <div className="om-health">
         <div
@@ -113,23 +137,24 @@ export function HealthRing({ snapshot, open }: { snapshot: MonitorSnapshot; open
           style={{ background: gradient ? "conic-gradient(" + gradient + ")" : "var(--al-line)" }}
         >
           <div>
-            <strong>{ratio(total - counts[4], total)}</strong>
-            <span title={t("coverageScope")}>监测覆盖率</span>
+            <strong>{ratio(total - counts.unknown, total)}</strong>
+            <span title={tr("coverage")}>{tr("coverageRate")}</span>
+            <small>{tr("normalShare")} {ratio(counts.normal, total)}</small>
           </div>
         </div>
         <div className="om-legend">
-          {healthStates.map((s, i) => (
+          {healthStates.map((status) => (
             <button
-              key={s}
+              key={status}
               type="button"
               className="om-legend-row"
-              data-op-drill={s}
-              onClick={() => open("monitor:ledger:" + s, "资产运行台账")}
+              data-op-drill={status}
+              onClick={() => open("monitor:ledger:" + status, "资产运行台账")}
             >
-              <i style={{ background: colors[s] }} />
-              <span>{s}</span>
-              <strong>{fmt(counts[i])}</strong>
-              <small>{ratio(counts[i], total)}</small>
+              <i style={{ background: colors[status] }} />
+              <span>{tr(status)}</span>
+              <strong>{fmt(counts[status])}</strong>
+              <small>{ratio(counts[status], total)}</small>
             </button>
           ))}
         </div>
@@ -144,35 +169,28 @@ function Rankings({
   oneType,
 }: {
   props: PrototypeViewProps;
-  assets: OperationalAsset[];
+  assets: LedgerAsset[];
   oneType: boolean;
 }) {
   const { t } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
-  const { params, change, scope } = useMonitorFilters();
+  const tr = usePulseText();
+  const { params, change } = useMonitorFilters();
   const mode = params.get("om-list") === "leaders" ? "leaders" : "abnormal";
   const abnormal = mode === "abnormal";
+  const score = (row: LedgerAsset) => row.kind === "skill" ? row.uses ?? 0 : row.success;
   const rows = abnormal
-    ? assets
-        .filter((a) => health(a) === "异常")
-        .sort(
-          (a, b) =>
-            b.failed - a.failed ||
-            b.failed / (b.failed + b.success) - a.failed / (a.failed + a.success) ||
-            a.id.localeCompare(b.id),
-        )
-    : assets
-        .filter((a) => health(a) === "正常" && a.success > 0)
-        .sort((a, b) => b.success - a.success || a.id.localeCompare(b.id));
+    ? assets.filter(a => health(a) === "abnormal").sort((a,b) =>
+        (a.entry_health?.abnormal_since || "").localeCompare(b.entry_health?.abnormal_since || "") || a.id.localeCompare(b.id))
+    : assets.filter(a => health(a) === "normal" && score(a) > 0 && isExecutionApplicable(a))
+        .sort((a,b) => score(b) - score(a) || a.id.localeCompare(b.id));
   const selected =
     abnormal || oneType
       ? rows.slice(0, 5)
       : Object.keys(kindNames).flatMap((kind) => rows.find((a) => a.kind === kind) ?? []);
   function emptyMessage() {
     if (!assets.length) return t("noAssets");
-    const monitored = assets.filter(a => a.monitored);
-    if (!monitored.length) return t("notRanked");
-    if (monitored.every(a => a.success + a.failed === 0)) return t("noRuns");
-    return abnormal ? t("noAnomalies") : t("noLeaders");
+    if (assets.every(a => health(a) === "unknown")) return tr("noEvidence");
+    return abnormal ? tr("noAlerts") : t("noLeaders");
   }
   const depts = new Map(props.data.departments.map((d) => [d.id, d.name]));
   return (
@@ -188,16 +206,12 @@ function Rankings({
       </header>
       <div data-op-list={mode}>
         <p className="al-caption">
-          {abnormal
-            ? "按失败次数排序 · 最多 5 项"
-            : oneType
-              ? "健康正常 · 成功次数前 5"
-              : "健康正常 · 各类型成功次数第一"}
+          {tr(abnormal ? "alertOrder" : oneType ? "leaders" : "byKind")}
         </p>
         <div className="om-ranking">
           {selected.length ? (
             selected.map((row) => {
-              const num = abnormal ? row.failed : row.success;
+              const num = score(row);
               return (
                 <button
                   key={row.id}
@@ -211,15 +225,8 @@ function Rankings({
                     </small>
                   </span>
                   <strong>
-                    {fmt(num)}{" "}
-                    <small>
-                      次{row.kind === "employee" ? "执行" : row.kind === "knowledge" ? "检索" : "调用"}
-                      {abnormal ? "失败" : "成功"}
-                    </small>
-                    <small className="om-ratio">
-                      {abnormal ? "失败率 " : "成功率 "}
-                      {ratio(num, row.success + row.failed)}
-                    </small>
+                    {abnormal ? checkTime(row.entry_health?.abnormal_since ?? null) : fmt(num)}
+                    <small>{tr(abnormal ? "since" : row.kind === "skill" ? "uses" : "success")}</small>
                   </strong>
                 </button>
               );
@@ -271,7 +278,8 @@ export default function Monitor(props: PrototypeViewProps) {
   const { t } = useTranslation("companyBoards");
   const { scope, change } = useMonitorFilters();
   const query = useMonitoring(props, scope);
-  const snap = query.data;
+  const { pulse, ledger, data: snap } = query;
+  const tr = usePulseText();
   return (
     <>
       {!snap ? (
@@ -308,11 +316,13 @@ export default function Monitor(props: PrototypeViewProps) {
               </button>
             </div>
           </div>
-          <ManagementCards assets={snap.assets} open={props.open} />
+          {pulse.data ? <ManagementCards assets={ledger} execution={snap.assets}
+            pending={Object.values(scope).some(Boolean) ? 0 : pulse.data.pending_count} open={props.open} />
+            : <p role="status">{tr(pulse.isError ? "error" : "loading")}</p>}
           <div className="om-grid">
-            <MonitorTrend snapshot={snap} period={props.period} cutoff={props.data.cutoff} open={props.open} />
-            <HealthRing snapshot={snap} open={props.open} />
-            <Rankings props={props} assets={snap.assets.filter(isExecutionApplicable)} oneType={!!scope.kind} />
+            {scope.kind === "skill" ? <p className="al-caption">{tr("skillHint")}</p> : <MonitorTrend snapshot={snap} period={props.period} cutoff={props.data.cutoff} open={props.open} />}
+            {pulse.data && <HealthRing assets={ledger} asOf={pulse.data.as_of} open={props.open} />}
+            {pulse.data && <Rankings props={props} assets={ledger} oneType={!!scope.kind} />}
             <MonitorFeedback
               props={props}
               scope={scope}

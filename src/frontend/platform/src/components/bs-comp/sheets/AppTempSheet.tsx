@@ -1,5 +1,6 @@
 // @ts-strict-ignore
 import { SearchInput } from '@bisheng/ui';
+import { Link2 } from 'lucide-react';
 import { FlowIcon, HelperIcon } from "@/components/bs-icons/app";
 import { readTempsDatabase } from "@/controllers/API";
 import { showApiError } from "@/controllers/request";
@@ -19,15 +20,15 @@ interface AppTempSheetProps {
     enableRemoteDify?: boolean;
 }
 
-function DifyIcon() {
-    return <img src={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/icons/dify.png`} className="size-6 shrink-0" alt="" />;
+function RemoteLinkIcon() {
+    return <Link2 className="size-6 shrink-0" aria-hidden />;
 }
 
 const categories = [
     { value: AppType.FLOW, label: 'workflow', Icon: FlowIcon },
     { value: 'legacy', label: 'assistant', Icon: HelperIcon },
     { value: 'workstation', label: 'assistantV2', Icon: HelperIcon },
-    { value: AppType.REMOTE_DIFY, label: 'bs:remoteDify.typeName', Icon: DifyIcon },
+    { value: AppType.REMOTE_DIFY, label: 'bs:remoteDify.typeName', Icon: RemoteLinkIcon },
 ] as const;
 
 export default function AppTempSheet({ children, onSelect, enableRemoteDify = false }: AppTempSheetProps) {
@@ -136,7 +137,7 @@ export default function AppTempSheet({ children, onSelect, enableRemoteDify = fa
                         data={null}
                         title={createDesc.title}
                         description={createDesc.desc}
-                        logo={remoteDify ? <DifyIcon /> : undefined}
+                        logo={remoteDify ? <RemoteLinkIcon /> : undefined}
                         onClick={() => { onSelect(type, undefined, driver); setOpen(false) }}
                     ></CardComponent>
                     {

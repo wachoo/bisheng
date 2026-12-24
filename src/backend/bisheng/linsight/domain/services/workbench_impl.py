@@ -399,7 +399,15 @@ class LinsightWorkbenchImpl:
                 )
 
             # Create Ideas Conversation Version (id == svid used for the workspace)
+            from bisheng.linsight.domain.models.linsight_session_version import KNOWLEDGE_SPACE_SCOPES_KEY
             from bisheng.linsight.domain.services.skill_provisioning import pending_skill_snapshot
+
+            version_api_meta = api_meta
+            if submit_obj.knowledge_space_scopes is not None:
+                version_api_meta = {
+                    **(api_meta if isinstance(api_meta, dict) else {}),
+                    KNOWLEDGE_SPACE_SCOPES_KEY: submit_obj.knowledge_space_scopes,
+                }
 
             linsight_session_version = LinsightSessionVersion(
                 id=svid,
@@ -416,7 +424,7 @@ class LinsightWorkbenchImpl:
                 model=submit_obj.model,
                 skills=submit_obj.skills,
                 skill_snapshot=pending_skill_snapshot(submit_obj.skill_ids),
-                api_meta=api_meta,
+                api_meta=version_api_meta,
             )
             linsight_session_version = await LinsightSessionVersionDao.insert_one(linsight_session_version)
 

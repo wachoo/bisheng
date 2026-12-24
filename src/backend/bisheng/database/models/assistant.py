@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text, and_, func, or_, text
 from sqlmodel import Field, col, select
@@ -59,6 +59,14 @@ class AssistantBase(SQLModelSerializable):
         ),
     )
     skill_ids: list[int] | None = Field(default=None, sa_column=Column(JsonType, nullable=True))
+    knowledge_space_scopes: list[dict[str, Any]] | None = Field(
+        default=None,
+        sa_column=Column(
+            JsonType,
+            nullable=True,
+            comment="F125: explicit knowledge space/folder/file retrieval scopes; null = legacy whole spaces",
+        ),
+    )
     knowledge_auth: bool = Field(
         default=False,
         sa_column=Column(

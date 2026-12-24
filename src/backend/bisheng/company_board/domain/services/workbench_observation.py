@@ -110,6 +110,7 @@ def skill_receipts(clock, run_id, tenant, user, department):
                 user_id=user,
                 department_id=department,
                 kind=kind,
+                started_at=clock.started_at,
                 asset_id=asset_id,
                 status=status,
                 occurred_at=at,

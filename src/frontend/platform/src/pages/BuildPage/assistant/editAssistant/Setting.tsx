@@ -1,10 +1,9 @@
 // @ts-strict-ignore
 import { ReferenceStateHint } from "@/components/bs-comp/formFields/ReferenceStateHint";
 import { isNumberDraftWithinBounds } from '@/utils/fieldValidation';
-import { Button, Input, Textarea } from '@bisheng/ui';
+import { Input, Textarea } from '@bisheng/ui';
 import AssistantSetting from "@/components/Pro/security/AssistantSetting";
 import { TitleIconBg } from "@/components/bs-comp/cardComponent";
-import KnowledgeSelect from "@/components/bs-comp/selectComponent/knowledge";
 import ToolsSheet from "@/components/bs-comp/sheets/ToolsSheet";
 import { Outlined } from "bisheng-icons";
 
@@ -24,8 +23,8 @@ import { useQuery } from "@tanstack/react-query";
 import { skillApi } from "@/controllers/API/linsight";
 import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
 import { AppHint } from "../../components/AppHint";
+import { AssistantKnowledgePicker } from "./AssistantKnowledgePicker";
 import ModelSelect from "./ModelSelect";
 import Temperature from "./Temperature";
 
@@ -34,7 +33,6 @@ export default function Setting() {
 
   const { appConfig } = useContext(locationContext)
   const { assistantState, dispatchAssistant } = useAssistantStore();
-  const savedKnowledge = new Map(assistantState.knowledge_list.map(item => [String(item.id), item]));
 
   const workstation = assistantState.runtime_driver === 'workstation';
   const skillIds = assistantState.skill_ids ?? [];
@@ -127,7 +125,7 @@ export default function Setting() {
           </AccordionContent>
         </AccordionItem>
         {/* Content security review */}
-        {appConfig.isPro && <AssistantSetting id={assistantState.id} type={3} />}
+        {(appConfig.commercialControls ?? appConfig.isPro) && <AssistantSetting id={assistantState.id} type={3} />}
       </Accordion>
       <h1 className="border-b bg-background-login indent-4 text-sm leading-8 text-muted-foreground">
         {t("build.knowledge")}
@@ -156,41 +154,14 @@ export default function Setting() {
           </AccordionTrigger>
           <AccordionContent className="py-2">
             <div className="mb-4 px-6">
-              <div className="flex gap-4">
-                <KnowledgeSelect
-                  type={workstation ? "all" : "space"}
-                  multiple
-                  value={assistantState.knowledge_list.map(el => ({
-                    label: el.name || `${t('references.saved')}: ${el.id}`,
-                    value: el.id,
-                    // Existing type metadata is preserved; unknown hidden metadata stays unknown.
-                    type: el.type === 3 ? 'space' : el.type === 1 ? 'qa' : el.type === 0 ? 'file' : undefined
-                  }))}
+              <div className="flex flex-col gap-2">
+                <AssistantKnowledgePicker
+                  allowQa={workstation}
+                  knowledgeList={assistantState.knowledge_list ?? []}
+                  knowledgeSpaceScopes={assistantState.knowledge_space_scopes}
                   errorKeys={(assistantState.reference_states ?? []).filter(row => !row.is_valid && row.target_type === 'knowledge_space').map(row => row.target_id)}
-                  onChange={(vals) =>
-                    dispatchAssistant("setting", {
-                      knowledge_list: vals.map(el => savedKnowledge.get(String(el.value)) ?? ({
-                        name: el.label,
-                        id: el.value,
-                        type: el.type === 'qa' ? 1 : 3
-                      }))
-                    })
-                  }
-                >
-                  {(reload) => (
-                    <div className="flex justify-between">
-                      <Link to={"/filelib"} target="_blank">
-                        <Button variant="link">
-                          <Outlined.Plus size={16} className="mr-1" />{" "}
-                          {t("build.createNewKnowledge")}
-                        </Button>
-                      </Link>
-                      <Button variant="link" onClick={() => reload()}>
-                        <Outlined.Refresh size={16} className="mr-1" /> {t("build.refresh")}
-                      </Button>
-                    </div>
-                  )}
-                </KnowledgeSelect>
+                  onChange={(next) => dispatchAssistant("setting", next)}
+                />
                 <ReferenceStateHint states={assistantState.reference_states?.filter(row => row.target_type === 'knowledge_space' && assistantState.knowledge_list.some(item => String(item.id) === row.target_id))} />
               </div>
               {/* F041: 用户知识库权限校验 toggle — default OFF, gates knowledge-space

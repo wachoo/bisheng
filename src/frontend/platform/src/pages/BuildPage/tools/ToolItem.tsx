@@ -1,3 +1,4 @@
+import { AssetHealth } from "@/components/AssetHealth";
 // @ts-strict-ignore
 import { Button } from '@bisheng/ui';
 import { TitleIconBg } from "@/components/bs-comp/cardComponent";
@@ -149,6 +150,7 @@ export default function ToolItem({
                         >
                             <div className="min-w-0 flex-1">
                                 <h1 className="text-sm font-medium leading-snug text-foreground">{toolDisplayName}</h1>
+                                <AssetHealth assetKey={`tool:${api.id}`} />
                                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{toolDesc}</p>
                                 {api.api_params?.length > 0 && (
                                     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">

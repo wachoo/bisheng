@@ -1,3 +1,4 @@
+import { AssetHealth } from "@/components/AssetHealth";
 // @ts-strict-ignore
 import { Alert, Pagination, Button, SearchInput, notification } from '@bisheng/ui';
 import { checkSassUrl } from "@/components/bs-comp/FileView";
@@ -299,6 +300,7 @@ export default function QasPage() {
                                 </button>
                             </KnowledgeTooltip>
                             <span className="text-gray-700 text-sm font-black pl-4 dark:text-white truncate max-w-80">{title}</span>
+                            {id && <AssetHealth assetKey={`knowledge:${id}`} />}
                         </div>
                     </div>
                     {selectedItems.length > 0 && hasSelectableActions && (

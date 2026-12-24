@@ -1,3 +1,4 @@
+import { AssetHealth } from "@/components/AssetHealth";
 import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
 import { directoryTitleClass } from "@bisheng/knowledge";
 import { Breadcrumb, Button, Dropdown, DropdownItem, DropdownSeparator, Tooltip, type BreadcrumbItem } from "@bisheng/ui";
@@ -278,6 +279,7 @@ export function SpaceManagementView({
                 })),
               ]}
               spaceInfo={spaceInfoButton}
+
             />
           ) : (
             <div className="flex min-w-0 items-center gap-1">
@@ -285,6 +287,7 @@ export function SpaceManagementView({
               {spaceInfoButton}
             </div>
           )}
+          <AssetHealth assetKey={`knowledge:${spaceId}`} />
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-3">
           {(canEdit || canManageMembers || canDelete || hasTaskRecords) && (

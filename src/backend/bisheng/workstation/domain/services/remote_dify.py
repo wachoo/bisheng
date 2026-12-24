@@ -11,5 +11,7 @@ async def _record_open(user_id: int, app_id: str) -> None:
     await run_in_threadpool(UserLinkDao.touch_user_link, user_id=user_id, type=USED_APP_RECENT_TYPE, type_detail=app_id)
 
 
-async def launch_remote_dify(app_id: str, login_user) -> dict:
-    return await RemoteDifyAppService.launch(app_id, login_user, record_open=_record_open)
+async def launch_remote_dify(app_id: str, login_user, *, supports_redirect: bool = False) -> dict:
+    return await RemoteDifyAppService.launch(
+        app_id, login_user, record_open=_record_open, supports_redirect=supports_redirect
+    )

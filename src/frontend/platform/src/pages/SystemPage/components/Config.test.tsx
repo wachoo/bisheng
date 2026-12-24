@@ -9,6 +9,7 @@ import { notification } from "@bisheng/ui";
 import { locationContext } from "@/contexts/locationContext";
 import Config from "./Config";
 
+vi.mock("./CommercialSettings", () => ({ CommercialSettings: () => null }));
 const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), error: vi.fn() }));
 vi.mock("@/controllers/API/user", () => ({ getSysConfigApi: mocks.get, setSysConfigApi: mocks.save }));
 vi.mock("@/controllers/request", () => ({ showApiError: mocks.error }));

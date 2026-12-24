@@ -1,3 +1,4 @@
+import { AssetHealth } from "@/components/AssetHealth";
 import { LoadingState } from "@/components/bs-icons/loading/LoadingState";
 import {
   Button,
@@ -136,6 +137,7 @@ function SpaceItem({ item, section, path, ...props }: SpaceItemProps) {
               )}
             </span>
           )}
+          {item.state !== 2 && <AssetHealth assetKey={`knowledge:${item.id}`} />}
           {item.is_pinned && <Outlined.Pin aria-hidden />}
           {props.scope.view === "admin" && (
             <FileAbnormalStatusCell

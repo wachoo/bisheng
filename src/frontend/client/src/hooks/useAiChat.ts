@@ -31,6 +31,7 @@ import { isMediaAttachmentFile, type MediaParsingState } from "~/utils/mediaAtta
 import { useDesktopConversationActivity, useDesktopConversationRenamed } from "~/components/Chat/desktopConversationBridge";
 import { runningConversationIds } from "~/components/Chat/runningConversations";
 import {
+    buildKnowledgeSpaceScopes,
     configuredKnowledgeDefaults,
     MAX_CONVERSATION_KNOWLEDGE_SPACES,
     normalizeConversationKnowledge,
@@ -578,7 +579,8 @@ export default function useAiChat(
                 : [...turnMessages, userMessage, { ...initialResponse, liveRunId: "" }];
             setMessages(updatedMessages);
 
-            const spaceKbs = turnKnowledge.map((kb) => Number(kb.id));
+            const knowledgeScopes = buildKnowledgeSpaceScopes(turnKnowledge);
+            const spaceKbs = Array.from(new Set(turnKnowledge.map((kb) => Number(kb.id))));
             const payload = {
                 text: userMessage.text,
                 clientTimestamp: userMessage.clientTimestamp,
@@ -592,6 +594,7 @@ export default function useAiChat(
                     personal_knowledge_enabled: false,
                     organization_knowledge_ids: [],
                     knowledge_space_ids: spaceKbs,
+                    knowledge_space_scopes: knowledgeScopes,
                     knowledge_space_tag_filters: knowledgeSpaceTagFilters(turnKnowledge),
                 },
                 isContinued: false,

@@ -7,7 +7,7 @@ import {
 } from '@/components/bs-ui/dialog';
 import Avator from '@/components/bs-ui/input/avator';
 import {
-  createRemoteDify, getRemoteDify, publishRemoteDify, updateRemoteDify, withdrawRemoteDify,
+  createRemoteDify, getRemoteDify, previewRemoteLink, publishRemoteDify, updateRemoteDify, withdrawRemoteDify,
   type RemoteDifyDetail, type RemoteDifyDraft,
 } from '@/controllers/API/remoteDify';
 import { managementRequestScope } from '@/controllers/managementScope';
@@ -15,6 +15,7 @@ import { showApiError } from '@/controllers/request';
 import { uploadFileWithProgress } from '@/modals/UploadModal/upload';
 import { AssetDepartmentSetting } from '@/pages/CompanyBoards/AssetDepartment';
 import { AppNumType } from '@/types/app';
+import { AssetHealth } from '@/components/AssetHealth';
 
 interface RemoteDifyDialogProps {
   appId?: string;
@@ -34,6 +35,34 @@ function draftFromDetail(detail: RemoteDifyDetail): RemoteDifyDraft {
     logo: detail.logo || null,
     webapp_url: detail.draft_url,
   };
+}
+
+function RemoteLinkPreview({ url }: { url: string }) {
+  const { t } = useTranslation();
+  const [mode, setMode] = useState<'embed' | 'redirect' | 'invalid' | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await previewRemoteLink(url, controller.signal);
+        if (!controller.signal.aborted) setMode(result.open_mode);
+      } catch {
+        if (!controller.signal.aborted) setMode('invalid');
+      }
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [url]);
+  if (!mode) return null;
+  const studio = mode === 'redirect' && /\/app\/[^/?#]+\/(workflow|configuration)(?:[/?#]|$)/.test(url);
+  return (
+    <p role="status" className="text-body-sm text-text-2">
+      {t(`remoteDify.preview.${studio ? 'studio' : mode}`)}
+    </p>
+  );
 }
 
 export function RemoteDifyDialog({ appId, canPublish, onClose, onChange }: RemoteDifyDialogProps) {
@@ -212,8 +241,10 @@ export function RemoteDifyDialog({ appId, canPublish, onClose, onChange }: Remot
                   placeholder={t('remoteDify.urlExample')}
                   onChange={(event) => setDraft({ ...draft, webapp_url: event.target.value })} />
               </label>
+              <RemoteLinkPreview key={workingDraft.webapp_url} url={workingDraft.webapp_url} />
             </fieldset>
             {appId && detail && <AssetDepartmentSetting assetId={`app:${appId}`} assetName={detail.name} />}
+            {appId && detail?.app_state === 'online' && <AssetHealth assetKey={`app:${appId}`} />}
             {detail && (
               <dl className="grid gap-2 text-body-sm">
                 <div className="grid gap-1">

@@ -26,13 +26,16 @@ export interface SensitiveWordPolicyPayload {
     extra_config?: Record<string, unknown>;
 }
 
+// A workbench settings change must not redirect the whole form away from unsaved edits.
+const policyOptions = (businessType: string) => businessType === WORKBENCH_CHAT_POLICY ? { silent: true } : undefined;
+
 export function getSensitiveWordPolicyApi(businessType = KNOWLEDGE_SPACE_FILE_PARSE_POLICY) {
-    return axios.get<unknown, SensitiveWordPolicy>(`/api/v1/sensitive-word-policies/${businessType}`);
+    return axios.get<unknown, SensitiveWordPolicy>(`/api/v1/sensitive-word-policies/${businessType}`, policyOptions(businessType));
 }
 
 export function updateSensitiveWordPolicyApi(
     data: SensitiveWordPolicyPayload,
     businessType = KNOWLEDGE_SPACE_FILE_PARSE_POLICY,
 ) {
-    return axios.put<unknown, SensitiveWordPolicy>(`/api/v1/sensitive-word-policies/${businessType}`, data);
+    return axios.put<unknown, SensitiveWordPolicy>(`/api/v1/sensitive-word-policies/${businessType}`, data, policyOptions(businessType));
 }

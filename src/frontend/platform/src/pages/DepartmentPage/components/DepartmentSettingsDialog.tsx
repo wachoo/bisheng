@@ -45,7 +45,8 @@ export function DepartmentSettingsDialog({
     showTrafficControl && dept.status !== "archived"
   );
   const { t, isArchived } = settings;
-  const [tab, setTab] = useState("basic");
+  const [selectedTab, setTab] = useState("basic");
+  const tab = showTrafficControl ? selectedTab : "basic";
   const contentRef = useRef<HTMLDivElement>(null);
   const [contentHeight, setContentHeight] = useState<string>();
   const handleTabChange = (nextTab: string) => {
@@ -57,7 +58,7 @@ export function DepartmentSettingsDialog({
   };
   const [saving, setSaving] = useState(false);
   const [partiallySaved, setPartiallySaved] = useState(false);
-  const dirty = settings.hasUnsavedSettingsChanges() || traffic.dirty;
+  const dirty = settings.hasUnsavedSettingsChanges() || (showTrafficControl && traffic.dirty);
   const handleLeave = (leave = onClose) => {
     if (saving) return;
     const finishLeave = () => {
@@ -99,7 +100,7 @@ export function DepartmentSettingsDialog({
         return;
       }
       basicsSaved = true;
-      if (!(await traffic.save())) {
+      if (showTrafficControl && !(await traffic.save())) {
         handleTabChange("traffic");
         setPartiallySaved(true);
         return;

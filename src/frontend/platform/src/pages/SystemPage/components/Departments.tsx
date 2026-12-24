@@ -376,7 +376,7 @@ function DepartmentDirectory({ onTenantMounted }: DepartmentDirectoryProps) {
       {settingsTarget && (
         <DepartmentSettingsDialog
           dept={settingsTarget}
-          showTrafficControl={user?.role === "admin" && !!appConfig.isPro}
+          showTrafficControl={user?.role === "admin" && !!(appConfig.commercialControls ?? appConfig.isPro)}
           onClose={() => setSettingsTarget(null)}
           onChanged={(removed) => {
             setSettingsTarget(null);

@@ -52,6 +52,7 @@ const contextValue = (multiTenantEnabled: boolean) => ({
     extraComponent: null,
     setExtraComponent: () => { },
     appConfig: { multiTenantEnabled },
+    applyCommercialStatus: () => { },
     reloadConfig: () => { },
 });
 

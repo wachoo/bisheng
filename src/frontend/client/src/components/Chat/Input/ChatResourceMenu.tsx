@@ -59,6 +59,7 @@ interface Props {
   /** Why uploading is off right now; replaces the upload row's description while it is disabled. */
   fileUploadDisabledReason?: string;
   value: KnowledgeItem[];
+  defaultSpaceIds?: string[];
   onChange: (value: KnowledgeItem[]) => void;
   onFileUploadClick?: () => void;
   onFolderUploadClick?: () => void;
@@ -67,7 +68,7 @@ interface Props {
 
 /** Chat context sources: local files and authorized knowledge spaces. */
 export function ChatResourceMenu({ shortcuts, disabled, showKnowledgeSelection, showFileUpload,
-  fileUploadDisabled, fileUploadDisabledReason, value, onChange, onFileUploadClick, onFolderUploadClick,
+  fileUploadDisabled, fileUploadDisabledReason, value, defaultSpaceIds, onChange, onFileUploadClick, onFolderUploadClick,
   onReturnEditorFocus,
   availableTools = EMPTY_TOOLS, showTools, showWebSearch, webSearchActive, onWebSearchChange,
   showResearch, researchActive, onResearchChange, children }: Props) {
@@ -176,7 +177,7 @@ export function ChatResourceMenu({ shortcuts, disabled, showKnowledgeSelection, 
         <Outlined.ListSuccess size={14} /><span>{localize('com_linsight_task_mode')}</span><Outlined.Close size={12} />
       </button>}
     </div>}
-    {selecting && <KnowledgeSpaceDialog value={value} onConfirm={onChange} onClose={() => {
+    {selecting && <KnowledgeSpaceDialog value={value} defaultSpaceIds={defaultSpaceIds} onConfirm={onChange} onClose={() => {
       setSelecting(false);
       requestAnimationFrame(returnFocus);
     }} />}

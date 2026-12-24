@@ -11,6 +11,7 @@ import {
     type ClientPackageAdmin,
 } from '@/controllers/API/clientPackages'
 import { useClientPackageUploads } from '@/store/clientPackageUploads'
+import { selectOption } from '@/test/test-utils'
 
 vi.mock('@/controllers/API/clientPackages', () => ({
     getAdminClientPackages: vi.fn(),
@@ -154,6 +155,22 @@ describe('ClientDownloadAdmin', () => {
         expect(screen.getByRole('switch', { name: 'dsh.clientDownloadForm.publish' })).toBeDisabled()
         expect(screen.getByRole('button', { name: 'dsh.clientDownloadForm.delete' })).toBeInTheDocument()
         expect(screen.queryByRole('button', { name: 'dsh.clientDownloadForm.unpublish' })).toBeNull()
+    })
+
+    it('uses the architecture of the selected G-WORK Mac build when uploading', async () => {
+        vi.mocked(getAdminClientPackages).mockResolvedValue([])
+        vi.mocked(uploadClientPackage).mockResolvedValue(installer)
+        renderAdmin()
+        await selectOption('dsh.clientDownloadForm.platform', 'macOS')
+
+        const dropZone = screen.getByRole('button', { name: /dsh\.clientDownloadForm\.dropHere/ })
+        const file = new File(['installer'], 'g-work-mac-arm64-1.6.0.dmg')
+        fireEvent.drop(dropZone, { dataTransfer: { files: [file] } })
+        fireEvent.change(screen.getByPlaceholderText('3.1.0'), { target: { value: '1.6.0' } })
+        fireEvent.click(screen.getByRole('button', { name: 'dsh.clientDownloadForm.upload' }))
+
+        await waitFor(() => expect(useClientPackageUploads.getState().tasks[0]?.status).toBe('success'))
+        expect(vi.mocked(uploadClientPackage).mock.calls[0][0]).toMatchObject({ platform: 'macos', arch: 'arm64', file })
     })
 
     it('accepts a dropped installer and reports background upload progress', async () => {

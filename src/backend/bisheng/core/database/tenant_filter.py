@@ -42,6 +42,7 @@ _EXCLUDED_TABLES: set[str] = {"user_tenant", "channel_info_source"}
 # kept writing child-tenant resources to root in v2.5.
 _TENANT_AWARE_MODEL_MODULES = (
     "bisheng.company_board.domain.models.runtime_event",
+    "bisheng.company_board.domain.models.heartbeat",
     "bisheng.company_board.domain.models.feedback",
     "bisheng.company_board.domain.models.supplement",
     "bisheng.user.domain.models.platform_session",

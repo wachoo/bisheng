@@ -7,6 +7,7 @@ import { bsConfirm } from '@/components/bs-ui/alertDialog/useConfirm';
 import { changeRemoteDifyState, publishRemoteDify, type RemoteDifyState } from '@/controllers/API/remoteDify';
 import { managementRequestScope } from '@/controllers/managementScope';
 import { AppNumType, AppType } from '@/types/app';
+import { AssetHealth } from '@/components/AssetHealth';
 
 export interface RemoteDifyCardRow {
   id: string | number;
@@ -83,7 +84,10 @@ export function RemoteDifyCard<T extends RemoteDifyCardRow>({
       type={AppType.REMOTE_DIFY}
       title={item.name}
       description={item.description ?? ''}
-      logo={<AppAvator id={item.name} url={item.logo} flowType={AppNumType.REMOTE_DIFY} />}
+      logo={<div className="flex items-center gap-2">
+        <AppAvator id={item.name} url={item.logo} flowType={AppNumType.REMOTE_DIFY} />
+        {online && <AssetHealth assetKey={`app:${appId}`} />}
+      </div>}
       user={item.user_name}
       edit={canEdit}
       checked={online}

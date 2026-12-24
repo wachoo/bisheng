@@ -16,14 +16,14 @@ cd ../../docker && docker compose --env-file .env -f docker-compose.yml up -d ba
 
 流水线包含 `test` 和 `deploy` 两个 stage：`test` 阶段先运行自动测试，测试失败时 `deploy` 阶段不会启动。
 
-自动测试 job（均使用 `gwork-deploy-test` runner，通过 Docker 运行）：
+自动测试 job（均使用 `gwork-deploy-test` runner，通过 Docker 运行）是 **MR 快速门禁**，目标 5 分钟内完成：
 
 | Job | 内容 |
 |-----|------|
-| `test:backend` | 后端回归：看板流式 Token 计量与历史修复、知识空间搜索路径、长 PDF 自动分页、小宿搜索、Alembic 单一 head |
-| `test:frontend` | 前端回归：平台看板/知识空间创建/APP 下载测试，客户端知识空间导航测试，平台与客户端 typecheck，`check-i18n` |
+| `test:backend` | 后端回归：看板 Token 计量与资产归属、对话生成文件下载与归属校验、权限隔离、登录入口/会话、知识库上传/检索/解析、小宿搜索、Alembic 单一 head |
+| `test:frontend` | 前端回归：生成文件下载与附件解析、权限接口与知识空间访问、登录入口与微信手机端跳转、知识库创建/上传/导航、平台看板/APP 下载；平台与客户端 typecheck、`check-i18n` |
 
-自动测试规则：MR 流水线、`main` / `test` 的 push 与手动 Run pipeline，以及其他分支的手动 Run pipeline 均会执行。测试脚本在 `scripts/ci/test-backend.sh`、`scripts/ci/test-frontend.sh`，依赖缓存默认位于 `/tmp/gwork-ci-cache-${CI_PROJECT_ID}`，可通过 `CI_TEST_CACHE_DIR` 覆盖。
+自动测试规则：目前仅在 **目标分支为 `dev` 的 MR 流水线** 自动执行（`main` / `test` 的 push 仅执行部署，不创建测试 job）。测试脚本在 `scripts/ci/test-backend.sh`、`scripts/ci/test-frontend.sh`，依赖缓存默认位于 `/tmp/gwork-ci-cache-${CI_PROJECT_ID}`，可通过 `CI_TEST_CACHE_DIR` 覆盖。
 
 部署 job（stage: deploy），rule 决定何时创建：
 

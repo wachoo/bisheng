@@ -12,19 +12,39 @@ command -v docker >/dev/null 2>&1 || { echo "docker is required for backend test
 [[ -d "$BACKEND_DIR" ]] || { echo "backend source not found: $BACKEND_DIR" >&2; exit 1; }
 mkdir -p "$CACHE_ROOT/uv"
 
+# MR fast gate: focused regression tests plus the highest-value chains
+# (generated file download, permission isolation, login entry, knowledge flow).
 # Feature tests are absent on older branches that predate the feature; only run
 # the listed files present in this checkout.
+CANDIDATE_TESTS=(
+  # 看板 Token 计量与资产归属
+  test/company_board/test_stream_tokens.py
+  test/company_board/test_repair_board_tokens.py
+  test/company_board/test_asset_context.py
+  test/database/test_alembic_single_head.py
+  test/tool/test_web_search_xiaosu.py
+  # 对话生成文件下载
+  test/chat/test_assistant_live_links.py
+  test/chat_session/test_generated_file_url.py
+  test/chat_session/test_attachment_link.py
+  test/core/test_browser_object_path.py
+  # 权限隔离
+  test/admin/test_workspace_tenant_isolation.py
+  test/knowledge/test_f048_preview_download_permissions.py
+  # 登录入口
+  test/platform_auth/test_native_login.py
+  test/platform_auth/test_platform_api.py
+  test/platform_auth/test_platform_session.py
+  # 知识库链路
+  test/knowledge/test_search_parent_paths.py
+  test/knowledge/test_knowledge_space_upload_regressions.py
+  test/knowledge/test_department_knowledge_space_upload_permission.py
+  test/knowledge/rag/test_pdf_auto_split_loader.py
+  test/knowledge/rag/test_etl4lm_request_kwargs.py
+  test/knowledge/test_mineru_v4_pipeline.py
+)
 TESTS=()
-for path in \
-  test/company_board/test_stream_tokens.py \
-  test/company_board/test_repair_board_tokens.py \
-  test/company_board/test_asset_context.py \
-  test/knowledge/test_search_parent_paths.py \
-  test/knowledge/rag/test_pdf_auto_split_loader.py \
-  test/knowledge/rag/test_etl4lm_request_kwargs.py \
-  test/knowledge/test_mineru_v4_pipeline.py \
-  test/tool/test_web_search_xiaosu.py \
-  test/database/test_alembic_single_head.py; do
+for path in "${CANDIDATE_TESTS[@]}"; do
   if [[ -f "$BACKEND_DIR/$path" ]]; then
     TESTS+=("$path")
   else

@@ -54,7 +54,7 @@ v3.1.0 · [需求](spec.md) · [设计](design.md) · 2026-12-24
 | spec.md | ✅ 已评审 | 需求发现和 v1.1 规格均已确认，AC-01 至 AC-24 |
 | design.md | ✅ 已评审 | 本地部署、入口范围、策略执行与升级兼容 |
 | 测试用例与任务拆解 | ✅ 已拆解 | 21 条 QA 用例，T011 至 T017 |
-| 实现与交付 | 实现与本地回归完成 | 待合入和部署 |
+| 实现与交付 | 已部署到阿里云 UAT | 服务端验收通过，开发机外部连接被重置 |
 
 ### Wave 4 部署能力与后端回归
 
@@ -67,7 +67,7 @@ v3.1.0 · [需求](spec.md) · [设计](design.md) · 2026-12-24
 
 - [x] **T015** Platform 测试。依赖 T012。src/frontend/platform/src/contexts/commercialSync.test.tsx、pages/SystemPage/components/CommercialSettings.test.tsx、pages/DshPage/dshPageNavigation.test.tsx、pages/BuildPage/bench/DailyChatConfig.test.tsx 验证本地保存、旧服务同步、网关隔离及恢复。回归工作台、仪表盘、企微和任务策略。覆盖 AC: AC-01, AC-03, AC-06, AC-07, AC-08, AC-09, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-19, AC-20, AC-21, AC-22
 - [x] **T016** Platform 实现。依赖 T014、T015。src/frontend/platform/src 下 controllers/API、types/api/app.ts、contexts/locationContext.tsx 兼容新旧状态，pages/SystemPage/components/CommercialSettings.tsx 与 public/locales 三语提示范围，pages/BuildPage/bench/DailyChatConfig.tsx 仅授权且开启时挂载并保存面板。Client 无变更。
-- [ ] **T017** 交付。依赖 T016。按设计 §7 验证、审查和移植至 wa/uat/ecs-ali，Workbench 复核偏好及部署变量，备份后发布并验证健康、状态与企微。
+- [x] **T017** 交付。依赖 T016。按设计 §7 验证、审查和移植至 wa/uat/ecs-ali，Workbench 复核偏好及部署变量，备份后发布并验证健康、状态与企微。
 
 ### v1.1 验证记录
 
@@ -75,3 +75,10 @@ v3.1.0 · [需求](spec.md) · [设计](design.md) · 2026-12-24
 - 隔离 HTTP 验证通过。使用本机临时 FastAPI、SQLite、模拟超管和配置，连续核对初始关闭、开启、恢复关闭，版本依次为 0、1、2。公开工作台状态随之变化，网关状态始终关闭。
 - 平台 11 个文件 76 项测试通过，含工作台实际面板的读取、保存、收起及普通用户拒绝。类型、三语、改动文件 ESLint 和架构守卫通过。全量平台 ESLint 与 01abd0e3ca 副本逐条一致，777 个错误和 1 个警告。Ruff 保留原有 10 处中文标点 RUF001，其余检查通过。
 - SDD 代码审查核对边界、认证与租户、并发、脱敏、测试、风格和文档。无新增阻断问题。DM8、真实网关、实际企微授权及多窗口真人验收未覆盖，手动步骤见设计 §7.1。共享 UAT 仅做只读验证。
+
+### v1.1 UAT 发布记录 · 2026-12-24
+
+- 352ea3d7d4 移植到 wa/uat/ecs-ali 的 beed68efc0，稳定 patch-id 一致。独立工作树复跑后端 125 项、平台 76 项及三语检查通过。使用 UAT 锁文件构建两端静态资源，Workbench CLI 上传后核对 SHA-256，通过仓库的 Nginx 打包阶段生成前端镜像。后端用原 Dockerfile 构建。
+- Workbench 确认 8.148.80.67 的旧 F032 偏好和已启用工作台策略数均为 0，无需调整数据。仅增加 BISHENG_WORKBENCH_CONTENT_SAFETY=true。后端和 Worker 的 BISHENG_PRO、BISHENG_DASHBOARD_PRO 仍为 false。已备份环境和两份 TLS 配置，回滚镜像标签为 v3.1.0-bak-20261224-114619。
+- 三个运行镜像与候选一致，代理重载成功。启动期间短暂出现 502，随后两个 API 进程均启动完成，/health 返回 200、Docker healthy、Worker 有成功任务。固定目标 IP 的服务器 HTTPS 验证通过，首页、工作台、系统配置页及两项环境接口均为 200，中文提示已更新，匿名管理详情为 401。
+- 容器内只读 E2E 通过，服务读取 revision=0、supported.controls=true、enabled.controls=false、gateway_supported=false。企微可用性接口分普通浏览器和企微客户端返回 qr、silent。未在共享 UAT 实际拨动入口或登录。开发机固定 IP 访问 /sys 的 HTTPS 连接仍被重置，外部链路未实证。

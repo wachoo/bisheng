@@ -483,7 +483,7 @@ export default function MainLayout() {
               {releaseNotice?.title?.trim() || localize("com_platform_release_notice.title")}
             </DialogTitle>
           </DialogHeader>
-          <div className="py-6 px-2">
+          <div className="max-h-[60vh] overflow-y-auto overscroll-contain py-6 px-2">
             {releaseNotice?.version ? (
               <div className="mb-2 text-center text-xs text-gray-500">v{releaseNotice.version}</div>
             ) : null}

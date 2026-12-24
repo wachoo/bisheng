@@ -91,6 +91,18 @@ def test_non_admin_cannot_save(db):
 
 
 def test_admin_routes_round_trip(db):
+    from bisheng.api.router import router as api_router
+    from bisheng.common.request_scope import RequestScope
+
+    scopes = {
+        route.endpoint: getattr(route.endpoint, "__bisheng_request_scope__", None)
+        for route in api_router.routes
+        if route.path == "/api/v1/settings/platform-release-note"
+    }
+    assert scopes == {
+        endpoints.get_platform_release_note: RequestScope.PLATFORM,
+        endpoints.save_platform_release_note: RequestScope.PLATFORM,
+    }
     app = FastAPI()
     app.include_router(endpoints.router)
     app.dependency_overrides[UserPayload.get_admin_user] = lambda: ADMIN

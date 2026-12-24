@@ -170,6 +170,8 @@ scope_overrides(
     S.PLATFORM,
     "get_commercial_features",
     "save_commercial_features",
+    "get_platform_release_note",
+    "save_platform_release_note",
     "get_config",
     "save_config",
     "update_web_config",

@@ -14,6 +14,7 @@ import {
   ADMIN_CHILD_MENUS,
   COMPANY_BOARD_MENUS,
   ADMIN_PARENT_ID,
+  SKILL_UPLOAD_MENU_ID,
   TASK_MODE_MENU_ID,
   WORKBENCH_CHILD_MENUS,
   WORKBENCH_PARENT_ID,
@@ -39,7 +40,10 @@ const WORKBENCH_MENU_OPTIONS: readonly RoleMenuOption[] = [
   {
     id: "home",
     labelKey: "menu.workbenchHome",
-    children: [{ id: TASK_MODE_MENU_ID, labelKey: "menu.linsightTaskMode", hintKey: "system.workbenchTaskModeHint" }],
+    children: [
+      { id: TASK_MODE_MENU_ID, labelKey: "menu.linsightTaskMode", hintKey: "system.workbenchTaskModeHint" },
+      { id: SKILL_UPLOAD_MENU_ID, labelKey: "menu.uploadPersonalSkill", hintKey: "system.workbenchSkillUploadHint" },
+    ],
   },
   { id: "apps", labelKey: "menu.workbenchApps" },
   { id: "subscription", labelKey: "menu.workbench1" },
@@ -135,7 +139,7 @@ function RoleMenuSection({
               <li key={option.id} className="grid min-h-11 items-start gap-x-6 gap-y-1 bg-bg-page px-4 py-2 odd:bg-fill-1/60 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]">
                 {renderMenuOption(option, controlsDisabled || !isAreaEnabled)}
                 {option.children && (!hideInactiveChildren || optionEnabled) && (
-                  <ul className="ml-3 space-y-1 border-l border-border-base pl-3 sm:ml-0">
+                  <ul className="ml-3 flex flex-wrap gap-x-4 gap-y-2 border-l border-border-base pl-3 max-[768px]:flex-col sm:ml-0">
                     {option.children.map((child) => (
                       <li key={child.id}>{renderMenuOption(child, controlsDisabled || !isAreaEnabled || !optionEnabled)}</li>
                     ))}
@@ -379,8 +383,6 @@ export function RolesView({ controller, headerTarget }: RolesViewProps) {
               />
             </div>
 
-            <RoleQuotaFields value={quota} onChange={setQuota} />
-
             <section className="space-y-4" aria-label={t("system.menuPermissionSection")}>
               <h3 className="text-h4 text-text-1">{t("system.menuPermissionSection")}</h3>
               {isMenuLoading && (
@@ -447,6 +449,8 @@ export function RolesView({ controller, headerTarget }: RolesViewProps) {
                 </div>
               </div>
             </section>
+
+            <RoleQuotaFields value={quota} onChange={setQuota} />
           </div>
           <DialogFooter className="shrink-0 pt-3">
             <Button variant="outlined" onClick={requestCloseEditDialog} disabled={isSaving} color="default">

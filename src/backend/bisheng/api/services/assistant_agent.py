@@ -767,7 +767,9 @@ class AssistantAgent(AssistantUtils):
             if total > self.assistant.max_token and i < len(messages) - 1:
                 break
             start = i
-        while start < len(messages) and isinstance(messages[start], ToolMessage):
+        # Drop any partial round from the front so the model never sees an
+        # orphaned tool call/result pair. The current question is always last.
+        while start < len(messages) - 1 and not isinstance(messages[start], HumanMessage):
             start += 1
         return messages[start:]
 

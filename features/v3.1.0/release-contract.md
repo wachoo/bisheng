@@ -85,3 +85,4 @@
 | 2026-12-10 | 登记 F029：部署级 G-WORK Desktop 安装包上传、发布与公开下载；新增独立表，不引入租户维度 | 029-client-download-page |
 | 2026-12-24 | 登记 F032 需求范围与 INV-7，区分部署能力、配置入口和既有策略执行。 | F032-commercial-feature-switches |
 | 2026-12-24 | F032 v1.1 修订 INV-7 和 F063 适用范围，支持无网关的工作台审查，商业配置入口首次默认关闭。 | F032-commercial-feature-switches |
+| 2026-12-18 | 登记 F031：日常模式与深度研究改用共享回答渲染，所有 AI 对话回答的表格支持复制。纯前端，不新增领域对象、不变量和错误码 | F031-unified-chat-markdown |

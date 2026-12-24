@@ -85,9 +85,16 @@ class PermissionSubjectDirectoryPort(Protocol):
         self, tenant_id: int, resources: tuple[tuple[str, str], ...], *, candidates: bool
     ) -> dict[tuple[str, str], dict]: ...
 
+    async def search_resource_names(
+        self,
+        *,
+        keyword: str,
+        resource_type: str | None,
+        limit: int,
+    ) -> tuple[tuple[str, str], ...]: ...
+
 
 _ASSISTANT_DEPENDENCIES = frozenset({"tool", "linsight_skill"})
-
 
 def _split_resource_key(resource_key: str) -> tuple[str, str]:
     """Split "knowledge_space:3377" into its type and id."""
@@ -379,16 +386,29 @@ class F048ResourcePermissionApi:
         resource_type: str | None,
         keyword: str | None,
     ) -> list[dict]:
+        # Filter in SQL before the limit; filtering after it hid every resource past the first page.
+        # shortcut: a keyword matching >500 names of one type only searches the newest 500; page if that bites.
+        keyword = (keyword or "").strip()
+        # Assistant dependencies (tools / skills) are searched in memory: their
+        # display names and tool names do not live in the resource tables.
+        sql_keyword = keyword if resource_type not in _ASSISTANT_DEPENDENCIES and resource_type is not None else ""
+        name_matches = (
+            await self._subjects.search_resource_names(keyword=sql_keyword, resource_type=resource_type, limit=500)
+            if sql_keyword
+            else ()
+        )
         repository = ResourcePermissionModeRepository()
-        normalized = (keyword or "").strip().casefold()
+        normalized = keyword.casefold()
+        rows = await repository.alist_current_resources(
+            tenant_id=tenant_id,
+            resource_type=resource_type,
+            exclude_types=("folder", "knowledge_file"),
+            keyword=sql_keyword or None,
+            name_matches=name_matches,
+        )
         result = []
-        rows = await repository.alist_current_resources(tenant_id=tenant_id, resource_type=resource_type)
         while rows:
-            resources = tuple(
-                (row.resource_type, row.resource_id)
-                for row in rows
-                if row.resource_type not in {"folder", "knowledge_file"}
-            )
+            resources = tuple((row.resource_type, row.resource_id) for row in rows)
             details = await self._service_account_resources(tenant_id, resources, candidates=True)
             for row in rows:
                 detail = details.get((row.resource_type, row.resource_id))
@@ -409,10 +429,16 @@ class F048ResourcePermissionApi:
                 if len(result) == 200:
                     break
             # Personal and disabled skills can fill an entire page of permission rows.
-            if resource_type not in _ASSISTANT_DEPENDENCIES or len(result) == 200 or len(rows) < 500:
+            page_for_keyword = resource_type is None and bool(keyword)
+            if (resource_type not in _ASSISTANT_DEPENDENCIES and not page_for_keyword) or len(result) == 200 or len(rows) < 500:
                 break
             rows = await repository.alist_current_resources(
-                tenant_id=tenant_id, resource_type=resource_type, after_resource_id=rows[-1].resource_id
+                tenant_id=tenant_id,
+                resource_type=resource_type,
+                exclude_types=("folder", "knowledge_file"),
+                keyword=sql_keyword or None,
+                name_matches=name_matches,
+                after_mode_id=rows[-1].id,
             )
         kinds = {item["resource_type"] for item in result} & _ASSISTANT_DEPENDENCIES
         if kinds:

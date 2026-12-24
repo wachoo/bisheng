@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import type { SetStateAction } from 'react';
 import { normalizeConversationKnowledge } from '~/components/Chat/Input/composerKnowledge';
 import type { SelectedOrgKb } from '~/store/modeltype';
+import { asKnowledgeSpaces } from '~/utils/knowledgeTagSelection';
 
 const EMPTY: SelectedOrgKb[] = [];
 const selectionKey = (userId: string, conversationId: string) =>

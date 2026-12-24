@@ -804,7 +804,9 @@ class MineruConf(EncryptedKeyConf):
 
 class MineruV4Conf(EncryptedKeyConf):
     api_url: str = Field(default="", description="MinerU V4 API root URL")
-    api_key_env: str = Field(default="", description="Environment variable containing the API key")
+    api_key: str = Field(default="", description="MinerU V4 API key")
+    # shortcut: read by 3.1.0 installs that set the key in an env var; delete in the next minor release.
+    api_key_env: str = Field(default="", description="Deprecated: environment variable containing the API key")
     tier: str = Field(default="standard", min_length=1, description="Requested parse tier")
     cloud_model_version: str = Field(
         default="pipeline",

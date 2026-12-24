@@ -63,6 +63,7 @@ from bisheng.core.storage.chat_attachment import promote_chat_attachments
 from bisheng.database.models.flow import FlowType
 from bisheng.database.models.message import ChatMessage, ChatMessageDao
 from bisheng.database.models.session import MessageSession, MessageSessionDao, SensitiveStatus
+from bisheng.knowledge.domain.models.knowledge import KnowledgeTypeEnum
 from bisheng.llm.domain import LLMService
 from bisheng.memory.domain.services.activity import MemoryActivity
 from bisheng.tool.domain.models.gpts_tools import GptsToolsDao
@@ -665,10 +666,8 @@ async def _build_knowledge_search_tool(
         if kb.get("source") == "space" and kb.get("selected_tag_id") is not None
     }
     kb_id_whitelist = [str(kb["id"]) for kb in knowledge_bases_info]
-    # Space-type KBs skip auth check in queryChunksFromDB; org-type go
-    # through KnowledgeDao.ajudge_knowledge_permission. Preserve the
-    # distinction the caller captured in `source` so a single LLM-chosen
-    # subset still routes each id through the correct path.
+    # `source` comes from the row's actual type (see _resolve_user_kb_selection):
+    # space files carry SPACE_FILE tags and accept a tag filter.
     space_id_set: set[int] = {int(kb["id"]) for kb in knowledge_bases_info if kb.get("source") == "space"}
     # kb_id (str) → display name. Used by _format_chunk to embed the source KB
     # name on every chunk, so the frontend can group/dedupe by KB instead of
@@ -1060,11 +1059,11 @@ async def _resolve_user_kb_selection(data: APIChatCompletion, login_user: UserPa
                 tags_by_kb[kb.id] = []
                 continue
             try:
-                # Route by KB source: knowledge space files use SPACE_FILE,
-                # organization knowledge base files use KNOWLEDGE_FILE. Without
-                # this, tags on org-KB files never reach the prompt.
+                # Space files keep their tags under SPACE_FILE, others under KNOWLEDGE_FILE.
                 resource_type = (
-                    ResourceTypeEnum.SPACE_FILE if kb.id in space_id_set else ResourceTypeEnum.KNOWLEDGE_FILE
+                    ResourceTypeEnum.SPACE_FILE
+                    if kb.type == KnowledgeTypeEnum.SPACE.value
+                    else ResourceTypeEnum.KNOWLEDGE_FILE
                 )
                 tag_map = TagDao.get_tags_by_resource(resource_type, file_ids)
                 seen: set[str] = set()
@@ -1091,7 +1090,7 @@ async def _resolve_user_kb_selection(data: APIChatCompletion, login_user: UserPa
             "name": kb.name,
             "description": kb.description or "",
             "tags": tags_by_kb.get(kb.id, []),
-            "source": "space" if kb.id in space_id_set else "organization",
+            "source": "space" if kb.type == KnowledgeTypeEnum.SPACE.value else "organization",
             **(
                 {"selected_tag_id": ukb.knowledge_space_tag_filters[kb.id]}
                 if kb.id in ukb.knowledge_space_tag_filters
@@ -1204,7 +1203,7 @@ async def _agent_initialize_chat(
         conversation_id = uuid4().hex
         new_session = MessageSession(
             chat_id=conversation_id,
-            name="New Chat",
+            name="",  # empty = title pending
             flow_type=FlowType.WORKSTATION.value,
             user_id=login_user.user_id,
         )

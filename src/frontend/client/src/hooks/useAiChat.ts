@@ -578,6 +578,10 @@ export default function useAiChat(
                 : [...turnMessages, userMessage, { ...initialResponse, liveRunId: "" }];
             setMessages(updatedMessages);
 
+            // Build the send payload (same structure as useChatFunctions.ask).
+            // Backend expects List[int] for both id fields; selections hold strings
+            // so we coerce via Number here.
+            // Every selection is a knowledge space since F118.
             const spaceKbs = turnKnowledge.map((kb) => Number(kb.id));
             const payload = {
                 text: userMessage.text,

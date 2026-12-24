@@ -64,7 +64,6 @@ export default function ChatMessages({
   const { inputForm, guideWord, inputDisabled, running, error } = useRecoilValue(currentRunningState);
   const chatState = useRecoilValue(currentChatState);
   const config = useRecoilValue(bishengConfState);
-  const latexParsing = useRecoilValue(appStore.LaTeXParsing);
   const showThinking = useRecoilValue(appStore.showThinking);
   const localize = useLocalize();
   const { user } = useAuthContext();
@@ -170,7 +169,6 @@ export default function ChatMessages({
                   assistantOutputLinks={workstationAssistant && message.kind === 'answer'}
                   content={text}
                   readOnly={Boolean(readOnly)}
-                  latexParsing={latexParsing}
                   citations={message.raw.citations as import("@bisheng/chat").ChatCitation[] | undefined}
                   messageId={message.sourceMessageId}
                   onOpenCitationPanel={onOpenCitationPanel}

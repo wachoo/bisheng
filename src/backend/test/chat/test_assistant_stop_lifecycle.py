@@ -24,6 +24,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
 BACKEND = Path(__file__).resolve().parents[2]
 
 
@@ -96,6 +98,9 @@ class AssistantStopLifecycle(unittest.IsolatedAsyncioTestCase):
             "save_message_citations": AsyncMock(),
             "AsyncCallbackHandler": object,
             "extract_reasoning_content": lambda chunk: chunk or "",
+            "AIMessage": AIMessage,
+            "HumanMessage": HumanMessage,
+            "ToolMessage": ToolMessage,
         }
         load_classes("bisheng/utils/threadpool.py", {"ThreadPoolManager"}, namespace)
         self.pool = namespace["ThreadPoolManager"](1)

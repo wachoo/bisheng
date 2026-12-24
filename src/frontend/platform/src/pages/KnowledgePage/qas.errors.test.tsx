@@ -2,11 +2,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import QasPage from './qas';
+import { getQaFile } from '@/controllers/API';
+import request from '@/controllers/request';
 
 const mock = vi.hoisted(() => ({ update: vi.fn(), report: vi.fn(), notice: vi.fn(), refresh: vi.fn(), reload: vi.fn(), status: 0 }));
 vi.mock('@/controllers/API', () => ({ updateQaStatus: mock.update, deleteQa: vi.fn(), getQaFile: vi.fn(), getQaList: vi.fn() }));
 vi.mock('@/controllers/API/permission', () => ({ checkResourceActionApi: vi.fn().mockResolvedValue({ allowed: true }) }));
-vi.mock('@/controllers/request', () => ({ showApiError: mock.report }));
+vi.mock('@/controllers/request', () => ({ default: { get: vi.fn() }, showApiError: mock.report }));
+vi.mock('@/components/AssetHealth', () => ({ AssetHealth: () => null }));
 vi.mock('@bisheng/ui', async (original) => ({ ...await original<typeof import('@bisheng/ui')>(), notification: { open: mock.notice } }));
 vi.mock('react-router-dom', async (original) => ({ ...await original<typeof import('react-router-dom')>(), useParams: () => ({ id: '1' }) }));
 vi.mock('./components/EditQa', () => ({ EditQa: () => null }));
@@ -18,6 +21,36 @@ vi.mock('@/util/hook', () => ({ useTable: () => ({
 }) }));
 beforeEach(() => { vi.clearAllMocks(); mock.status = 0; });
 afterEach(cleanup);
+
+it('downloads each workbook with a distinct part number', async () => {
+    vi.mocked(getQaFile).mockResolvedValueOnce(['/object/temp/1.xlsx', '/object/temp/2.xlsx']);
+    vi.mocked(request.get).mockResolvedValue(new Uint8Array([80, 75, 3, 4, 1]).buffer);
+    const names: string[] = [];
+    vi.stubGlobal('URL', class extends URL {
+        static createObjectURL = () => 'blob:workbook';
+        static revokeObjectURL = vi.fn();
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        names.push(this.download);
+    });
+    try {
+        render(<MemoryRouter><QasPage /></MemoryRouter>);
+        fireEvent.click(await screen.findByRole('button', { name: 'export' }));
+        await waitFor(() => expect(names).toEqual([expect.stringMatching(/_1\.xlsx$/), expect.stringMatching(/_2\.xlsx$/)]));
+        expect(vi.mocked(request.get).mock.calls.map(([url]) => url)).toEqual(['/object/temp/1.xlsx', '/object/temp/2.xlsx']);
+    } finally {
+        click.mockRestore();
+        vi.unstubAllGlobals();
+    }
+});
+
+it.each(['<!doctype html>', '{"error":"failed"}', ''])('rejects a non-workbook response %s', async body => {
+    vi.mocked(getQaFile).mockResolvedValueOnce(['/object/temp/1.xlsx']);
+    vi.mocked(request.get).mockResolvedValueOnce(new TextEncoder().encode(body).buffer);
+    render(<MemoryRouter><QasPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'export' }));
+    await waitFor(() => expect(mock.notice).toHaveBeenCalledWith({ type: 'error', description: 'fileLoadFailed' }));
+});
 
 it('explains that failed QA entries remain editable and offers a recovery step', async () => {
     mock.status = 3;

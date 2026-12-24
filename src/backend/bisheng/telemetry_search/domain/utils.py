@@ -1,6 +1,6 @@
-from bisheng.common.services.config_service import settings
+from bisheng.common.services.commercial_features import runtime, supported
 
 
 def is_commercial() -> bool:
     """Determine if the current version is a commercial version"""
-    return settings.get_system_login_method().dashboard_pro
+    return supported()["dashboard"] and runtime()["dashboard_pro"]

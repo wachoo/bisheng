@@ -300,6 +300,7 @@ async def test_invalid_dashboard_business_facts_fail_closed(record) -> None:
 async def test_copy_preset_creates_custom_dashboard_owned_by_copier(
     monkeypatch,
 ) -> None:
+    monkeypatch.setattr("bisheng.telemetry_search.domain.services.dashboard.is_commercial", lambda: True)
     source = Dashboard(
         id=41,
         tenant_id=5,
@@ -384,6 +385,7 @@ async def test_copy_preset_creates_custom_dashboard_owned_by_copier(
 async def test_copy_projection_failure_removes_committed_dashboard(
     monkeypatch,
 ) -> None:
+    monkeypatch.setattr("bisheng.telemetry_search.domain.services.dashboard.is_commercial", lambda: True)
     source = Dashboard(
         id=41,
         tenant_id=5,

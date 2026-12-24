@@ -242,7 +242,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps>(
                     const id = await assetContext.current.persist("flow", async () => (await createWorkflowApi(formData.name, formData.desc, formData.url)).id);
                     if (id && request === generation.current) {
                         const navigateToFlow = (id) => navigate(`/flow/${id}`);
-                        if (!appConfig.isPro) return navigateToFlow(id);
+                        if (!(appConfig.commercialControls ?? appConfig.isPro) || !securityRef.current) return navigateToFlow(id);
 
                         setAppId(String(id));
                         const securityCreated = await securityRef.current.create(id);
@@ -314,7 +314,7 @@ const CreateApp = forwardRef<ModalRef, ModalProps>(
                     </div>
                     {/* Workflow Security Review */}
                     <div className={isEditMode ? '' : 'hidden'}>
-                        {appConfig.isPro && appType === AppType.FLOW && <Accordion type="multiple" className="w-full">
+                        {(appConfig.commercialControls ?? appConfig.isPro) && appType === AppType.FLOW && <Accordion type="multiple" className="w-full">
                             <AssistantSetting ref={securityRef} id={appId} type={5} />
                         </Accordion>}
                     </div>

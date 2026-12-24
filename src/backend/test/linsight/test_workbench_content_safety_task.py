@@ -13,7 +13,6 @@ from bisheng.linsight.api.endpoints import linsight as linsight_ep
 from bisheng.linsight.domain.schemas.linsight_schema import LinsightQuestionSubmitSchema
 from bisheng.sensitive_word.domain.schemas import SensitiveWordCheckResult, SensitiveWordHit
 
-
 AUTO_REPLY = "当前对话内容违反相关规范，请修改后重新输入"
 HIT = SensitiveWordCheckResult(
     enabled=True,
@@ -38,6 +37,7 @@ async def test_legacy_submit_hit_does_not_create_session(monkeypatch):
     login.user_id = 1
     login.tenant_id = 1
     resp = await linsight_ep.submit_linsight_workbench(
+        SimpleNamespace(headers={}),
         LinsightQuestionSubmitSchema(question="禁词"),
         login,
     )
@@ -79,6 +79,12 @@ async def test_legacy_submit_miss_still_submits(monkeypatch):
         "evaluate_workbench_user_text",
         staticmethod(lambda *_a, **_k: None),
     )
+    monkeypatch.setattr(
+        linsight_ep.DepartmentFlowService,
+        "ensure_lease",
+        AsyncMock(return_value=(linsight_ep.SlotOutcome.SKIPPED, None)),
+    )
+    monkeypatch.setattr(linsight_ep, "register_memory_session", AsyncMock())
     session = MagicMock()
     session.model_dump.return_value = {"chat_id": "c1"}
     version = MagicMock()
@@ -101,8 +107,10 @@ async def test_legacy_submit_miss_still_submits(monkeypatch):
     login.user_id = 1
     login.tenant_id = 1
     resp = await linsight_ep.submit_linsight_workbench(
+        SimpleNamespace(headers={}),
         LinsightQuestionSubmitSchema(question="写周报"),
         login,
     )
-    await _drain(resp)
+    chunks = await _drain(resp)
+    assert chunks[0]["event"] == "linsight_workbench_submit"
     submit.assert_awaited_once()

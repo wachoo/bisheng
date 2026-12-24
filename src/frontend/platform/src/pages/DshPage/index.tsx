@@ -41,7 +41,7 @@ export function DshPage() {
   // Installers are deployment-wide, so only a global administrator may open the tab.
   const canManageClientDownload = user?.role === "admin" || user?.is_global_super === true;
   const canViewUsageAnalysis = user?.role === "admin" || user?.is_global_super === true;
-  const canManageSafety = canManageDsh && appConfig.isPro === true;
+  const canManageSafety = canManageDsh && (appConfig.commercialControls ?? appConfig.isPro) === true;
   const creditBillingEnabled = config?.credit_billing_enabled ?? config?.enabled ?? true;
   const sections = DSH_SECTIONS.filter(({ value }) => {
     if (!creditBillingEnabled && value === "credits") {
@@ -72,7 +72,7 @@ export function DshPage() {
   if (!canViewUsageAnalysis && (requestedTab === "usage-analysis" || requestedTab === "usage"))
     return <Navigate to="/403" replace />;
   if (
-    appConfig.isPro === false &&
+    (appConfig.commercialControls ?? appConfig.isPro) === false &&
     new URLSearchParams(location.search).get("tab") === "content-safety"
   )
     return <Navigate to={`/dsh?tab=${section}`} replace />;

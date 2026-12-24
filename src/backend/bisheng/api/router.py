@@ -157,11 +157,19 @@ scope_overrides(
     "has_mark_access",
 )
 scope_overrides(
-    endpoints_router, S.PUBLIC, "get_env", "get_web_config", "get_version", "get_all_langchain_types_legacy"
+    endpoints_router,
+    S.PUBLIC,
+    "get_env",
+    "get_commercial_status",
+    "get_web_config",
+    "get_version",
+    "get_all_langchain_types_legacy",
 )
 scope_overrides(
     endpoints_router,
     S.PLATFORM,
+    "get_commercial_features",
+    "save_commercial_features",
     "get_config",
     "save_config",
     "update_web_config",

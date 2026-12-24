@@ -125,7 +125,7 @@ export default function Setting() {
           </AccordionContent>
         </AccordionItem>
         {/* Content security review */}
-        {appConfig.isPro && <AssistantSetting id={assistantState.id} type={3} />}
+        {(appConfig.commercialControls ?? appConfig.isPro) && <AssistantSetting id={assistantState.id} type={3} />}
       </Accordion>
       <h1 className="border-b bg-background-login indent-4 text-sm leading-8 text-muted-foreground">
         {t("build.knowledge")}

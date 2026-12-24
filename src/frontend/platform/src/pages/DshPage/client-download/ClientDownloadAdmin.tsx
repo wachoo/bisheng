@@ -117,6 +117,10 @@ export function ClientDownloadAdmin({ downloadUrl = null }: ClientDownloadAdminP
             if (fileInput.current) fileInput.current.value = "";
             return;
         }
+        if (platform === "macos") {
+            const buildArch = nextFile.name.toLowerCase().match(/^g-work-mac-(arm64|x64)[.-]/)?.[1];
+            if (buildArch === "arm64" || buildArch === "x64") setArch(buildArch);
+        }
         setFile(nextFile);
     };
 

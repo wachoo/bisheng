@@ -260,21 +260,21 @@ export function NotificationPane({ open, onOpenApprovalCenter, onUnreadMaybeChan
 
       {releaseNotice && (
         <Dialog open={releaseOpen} onOpenChange={setReleaseOpen}>
-          <DialogContent className="sm:max-w-md w-[calc(100%-40px)] rounded-2xl mx-auto top-[50%] -translate-y-[50%]">
+          <DialogContent className="sm:max-w-xl w-[calc(100%-40px)] rounded-2xl mx-auto top-[50%] -translate-y-[50%]">
             <DialogHeader>
-              <DialogTitle className="text-center text-lg font-medium">
+              <DialogTitle className="pr-6 text-left text-lg font-medium">
                 {(releaseNotice.title ?? "").trim() || localize("com_platform_release_notice.title")}
               </DialogTitle>
             </DialogHeader>
-            <div className="max-h-[60vh] overflow-y-auto overscroll-contain py-6 px-2">
+            <div className="max-h-[60vh] overflow-y-auto overscroll-contain py-4">
               {releaseNotice.version ? (
-                <div className="mb-2 text-center text-xs text-gray-500">v{releaseNotice.version}</div>
+                <div className="mb-3 text-left text-xs text-gray-500">v{releaseNotice.version}</div>
               ) : null}
-              <div className="whitespace-pre-wrap text-sm text-gray-700 leading-relaxed text-center">
+              <div className="whitespace-pre-wrap text-left text-sm leading-relaxed text-gray-700 [overflow-wrap:anywhere]">
                 {releaseNotice.content}
               </div>
             </div>
-            <DialogFooter className="sm:justify-center flex-row justify-center pb-2">
+            <DialogFooter className="flex-row justify-end pb-2">
               <Button onClick={() => setReleaseOpen(false)} className="w-[120px] rounded-full">
                 {localize("com_auth.got_it")}
               </Button>

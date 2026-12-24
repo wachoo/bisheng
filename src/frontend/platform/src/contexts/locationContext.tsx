@@ -132,6 +132,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
             workbenchControls: res.workbench_controls ?? res.commercial_controls ?? !!res.pro,
             isDashboardPro: !!res.dashboard_pro,
           }),
+          platformReleaseNotice: res.platform_release_note ?? null,
           chatPrompt: !!res.application_usage_tips,
           noFace: !res.show_github_and_help,
           helpDocUrl: res.help_doc_url ?? DEFAULT_HELP_DOC_URL,

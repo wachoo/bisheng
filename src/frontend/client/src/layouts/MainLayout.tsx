@@ -24,6 +24,12 @@ import {
 import store from "~/store";
 import { useAgentToolPreferences } from "~/components/Chat/Input/AgentToolSelector";
 import { useMemoryTimezone } from "~/hooks/useMemoryTimezone";
+import type { PlatformReleaseNotice } from "~/@types/chat";
+import {
+  isPlatformReleaseNoticeSeen,
+  markPlatformReleaseNoticeSeen,
+  platformReleaseNoticeKey,
+} from "~/utils/platformReleaseNotice";
 
 const systemNoticeTodayKey = () => {
   const d = new Date();
@@ -167,7 +173,12 @@ export default function MainLayout() {
   const remoteNotice =
     (config as { system_notification?: string } | undefined)
       ?.system_notification ?? "";
+  const releaseNotice =
+    (config as { platform_release_note?: PlatformReleaseNotice | null } | undefined)
+      ?.platform_release_note ?? null;
+  const releaseNoticeKey = releaseNotice ? platformReleaseNoticeKey(releaseNotice) : "";
   const [noticeDismissed, setNoticeDismissed] = useState(false);
+  const [releaseNoticeDismissed, setReleaseNoticeDismissed] = useState("");
   let rememberedNotice = false;
   try {
     rememberedNotice =
@@ -177,7 +188,8 @@ export default function MainLayout() {
     /* A blocked store must not prevent the shell from mounting. */
   }
   const hideNotice = noticeDismissed || rememberedNotice;
-  const systemNotice = !hideNotice && remoteNotice ? remoteNotice : "";
+  // A structured release note is more specific than the legacy text notice.
+  const systemNotice = !releaseNotice && !hideNotice && remoteNotice ? remoteNotice : "";
   const closeSystemNotice = () => {
     try {
       sessionStorage.setItem(systemNoticeTodayKey(), "true");
@@ -185,6 +197,14 @@ export default function MainLayout() {
       // ignore storage failures
     }
     setNoticeDismissed(true);
+  };
+  const showReleaseNotice =
+    !!releaseNotice &&
+    releaseNoticeDismissed !== releaseNoticeKey &&
+    !isPlatformReleaseNoticeSeen(releaseNoticeKey);
+  const closeReleaseNotice = () => {
+    markPlatformReleaseNoticeSeen(releaseNoticeKey);
+    setReleaseNoticeDismissed(releaseNoticeKey);
   };
 
   // Themed startup spinner while the user query is in flight — identical to the
@@ -446,6 +466,33 @@ export default function MainLayout() {
               onClick={closeSystemNotice}
               className="w-[120px] rounded-full"
             >
+              {localize("com_auth.got_it")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={showReleaseNotice}
+        onOpenChange={(open) => {
+          if (!open) closeReleaseNotice();
+        }}
+      >
+        <DialogContent className="sm:max-w-md w-[calc(100%-40px)] rounded-2xl mx-auto top-[50%] -translate-y-[50%]">
+          <DialogHeader>
+            <DialogTitle className="text-center text-lg font-medium">
+              {releaseNotice?.title?.trim() || localize("com_platform_release_notice.title")}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="py-6 px-2">
+            {releaseNotice?.version ? (
+              <div className="mb-2 text-center text-xs text-gray-500">v{releaseNotice.version}</div>
+            ) : null}
+            <div className="text-sm text-gray-700 leading-relaxed text-center whitespace-pre-wrap">
+              {releaseNotice?.content ?? ""}
+            </div>
+          </div>
+          <DialogFooter className="sm:justify-center flex-row justify-center pb-2">
+            <Button onClick={closeReleaseNotice} className="w-[120px] rounded-full">
               {localize("com_auth.got_it")}
             </Button>
           </DialogFooter>

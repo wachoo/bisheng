@@ -17,7 +17,7 @@ from bisheng.common.errcode.server import (
     UploadFileExtError,
 )
 from bisheng.common.models.config import Config, ConfigDao, ConfigKeyEnum
-from bisheng.common.services import commercial_features
+from bisheng.common.services import commercial_features, platform_release_note
 from bisheng.common.services.config_service import settings as bisheng_settings
 from bisheng.core.cache.redis_manager import get_redis_client_sync
 from bisheng.core.cache.utils import save_uploaded_file, upload_file_to_minio
@@ -97,6 +97,7 @@ def get_env():
     env["pro"] = bisheng_settings.get_system_login_method().bisheng_pro
     env.update(commercial_features.runtime())
     env["version"] = __version__
+    env["platform_release_note"] = platform_release_note.runtime()
     env["enable_etl4lm"] = image_parser_enabled
     env["multi_tenant_enabled"] = bisheng_settings.multi_tenant.enabled
     # Open platform switch → platform appConfig.openPlatformEnabled (gates the
@@ -192,6 +193,25 @@ def save_commercial_features(data: dict, response: Response, user: UserPayload =
     response.headers["Cache-Control"] = "no-store"
     try:
         return resp_200(commercial_features.save(user, data))
+    except UnAuthorizedError as exc:
+        raise exc.http_exception() from exc
+
+
+@router.get("/settings/platform-release-note")
+def get_platform_release_note(
+    response: Response, admin_user: UserPayload = Depends(UserPayload.get_admin_user)
+):
+    response.headers["Cache-Control"] = "no-store"
+    return resp_200(platform_release_note.read())
+
+
+@router.put("/settings/platform-release-note")
+def save_platform_release_note(
+    data: dict, response: Response, admin_user: UserPayload = Depends(UserPayload.get_admin_user)
+):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return resp_200(platform_release_note.save(admin_user, data))
     except UnAuthorizedError as exc:
         raise exc.http_exception() from exc
 

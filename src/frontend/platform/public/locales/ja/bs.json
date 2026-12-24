@@ -11,6 +11,28 @@
     "retry": "再読み込み",
     "closed": "高度なダッシュボードは無効です。データは保持されています。"
   },
+  "releaseNote": {
+    "title": "バージョン更新ログ",
+    "description": "プラットフォームのバージョン更新内容を編集して公開します。公開するとユーザーに通知が表示されます。",
+    "version": "バージョン",
+    "titleField": "通知タイトル",
+    "titlePlaceholder": "空欄の場合はデフォルトのタイトルを表示します",
+    "content": "更新内容",
+    "contentPlaceholder": "今回のバージョン更新ログを入力してください...",
+    "publishNotice": "通知を公開",
+    "publishedAt": "公開日時：{{time}}",
+    "draftHint": "下書き保存では通知されません。公開するとユーザーに表示されます。",
+    "saveDraft": "下書きを保存",
+    "saveAndPublish": "保存して公開",
+    "saved": "バージョン更新ログを保存しました",
+    "versionRequired": "バージョンを入力してください",
+    "contentRequired": "公開する前に更新内容を入力してください",
+    "unavailable": "バージョン更新ログを読み込めませんでした",
+    "retry": "再試行",
+    "noticeTitle": "プラットフォーム更新",
+    "gotIt": "了解",
+    "close": "閉じる"
+  },
   "remoteDify": {
     "typeName": "外部リンク",
     "createTitle": "外部リンクを追加",

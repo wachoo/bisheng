@@ -3020,6 +3020,9 @@
   "com_system_notice": {
     "title": "システム通知"
   },
+  "com_platform_release_notice": {
+    "title": "プラットフォーム更新"
+  },
   "dshChat": {
     "loadMoreKnowledge": "さらに読み込む",
     "uploadDescription": "ローカルファイルを会話に追加",

@@ -28,6 +28,7 @@ import { getBrandAssetUrl } from "../utils/brand";
 import { resolveBoardMonth } from "@/pages/CompanyBoards/boardPeriod";
 import { HeaderMenu } from "./HeaderMenu";
 import { LicenseBanner } from "./LicenseBanner";
+import { PlatformReleaseNotice } from "./PlatformReleaseNotice";
 
 const SIDEBAR_LINK_CLASS =
     "navlink mb-[3.5px] flex h-12 w-full items-center justify-center gap-3 rounded-lg px-3 text-sm hover:bg-nav-hover [&>span]:truncate [&>svg]:size-4 [&>svg]:shrink-0";
@@ -438,6 +439,7 @@ export default function MainLayout() {
             </div>
 
             <ClientPackageUploadPanel />
+            <PlatformReleaseNotice />
 
             {/* // mobile */}
             <div className="fixed w-full h-full top-0 left-0 bg-[rgba(0,0,0,0.4)] sm:hidden text-sm z-50">

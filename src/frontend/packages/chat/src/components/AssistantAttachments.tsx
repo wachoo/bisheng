@@ -11,6 +11,8 @@ type Draft = { id: string; name: string; file?: File; value?: AssistantAttachmen
 type Prepare = (file: File, ocr: boolean, checkVision: boolean) => Promise<PreparedAttachment>;
 const accept = '.pdf,.docx,.pptx,.xlsx,.txt,.md,.csv,.json,.py,.js,.ts,.sql,.yaml,.yml,.log,.png,.jpeg,.jpg,.webp';
 const MAX_ATTACHMENTS = 50;
+const MAX_TEXT_CHARS = 120000;
+const MAX_PASTE_CHARS = MAX_TEXT_CHARS - 1024;
 
 export function assistantAttachments(payload: unknown, includeUnavailableImages = false): AssistantAttachment[] {
   if (!payload || typeof payload !== 'object' || !('assistant_attachments' in payload)) return [];
@@ -124,7 +126,7 @@ export function useAssistantAttachments(scope: string | undefined, prepare: Prep
     const content = event.clipboardData.getData('text/plain');
     if (content.length < 1000 && content.split('\n').length < 12) return;
     event.preventDefault();
-    if (content.length > 58976) { setNotice(t('pasteLimit')); return; }
+    if (content.length > MAX_PASTE_CHARS) { setNotice(t('pasteLimit')); return; }
     const name = t('pasteName');
     add({ id: String(++nextId.current), name, value: { kind: 'paste', name, content } });
   }
@@ -136,7 +138,7 @@ export function useAssistantAttachments(scope: string | undefined, prepare: Prep
   function canSend(question: string) {
     if (active.current.some(draft => !draft.value)) return false;
     const length = active.current.reduce((n, draft) => n + (draft.value?.kind === 'image' ? 0 : draft.value!.content.length + draft.name.length + 8), question.length);
-    if (length > 60000) { setNotice(t('totalLimit')); return false; }
+    if (length > MAX_TEXT_CHARS) { setNotice(t('totalLimit')); return false; }
     return true;
   }
   const controls = <>

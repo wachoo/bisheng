@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel, ConfigDict, Field
 
 MAX_FILES = 50
-MAX_TEXT = 60000
+MAX_TEXT = 120000
 MAX_IMAGE = 2 * 1024 * 1024
 DEFAULT_ATTACHMENT_MAX_SIZE_MB = 10
 IMAGE_TYPES = {"png": "image/png", "jpeg": "image/jpeg", "jpg": "image/jpeg", "webp": "image/webp"}
@@ -62,7 +62,7 @@ def model_input(question: str, raw: list):
             text.append(f"【附件：{item.name}】\n{item.content}")
     prompt = "\n\n".join(text)
     if len(prompt) > MAX_TEXT:
-        raise ValueError("本轮文字超过 60000 字符，请分段发送。")
+        raise ValueError(f"本轮文字超过 {MAX_TEXT} 字符，请分段发送。")
     return [{"type": "text", "text": prompt}, *images] if images else prompt
 
 

@@ -1,9 +1,9 @@
 """Platform version release note shared by the admin form and both SPAs.
 
-The note is instance-wide and stored in the existing ``config`` table, so it
-does not need a schema migration. Drafts are only visible to administrators;
-the public runtime payload carries a published note only, and its revision
-changes on every publish so clients can show each announcement once.
+Notes are stored by version in the existing ``config`` table, so they need no
+schema migration and stay traceable across releases. Drafts are only visible
+to administrators; the public runtime payload carries the active published
+version only, and its revision changes when that published snapshot changes.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import json
 from datetime import UTC, datetime
 
 from loguru import logger
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from bisheng.common.errcode.http_error import UnAuthorizedError
@@ -30,7 +30,27 @@ MAX_CONTENT = 20000
 FIELDS = {"version", "title", "content", "published"}
 
 
+class ReleaseNoteEntry(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    version: str
+    title: str = ""
+    content: str = ""
+    updated_at: str
+
+
 class ReleaseNoteState(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    revision: int = 0
+    active_version: str | None = None
+    published_title: str = ""
+    published_content: str = ""
+    published_at: str | None = None
+    notes: list[ReleaseNoteEntry] = Field(default_factory=list)
+
+
+class _LegacyReleaseNoteState(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     revision: int = 0
@@ -48,28 +68,64 @@ def _current_version() -> str:
 
 
 def _default_state() -> ReleaseNoteState:
-    return ReleaseNoteState(revision=0, version=_current_version(), title="", content="", published=False)
+    return ReleaseNoteState()
 
 
 def _parse(row: Config | None) -> ReleaseNoteState:
     if row is None:
         return _default_state()
     try:
-        return ReleaseNoteState.model_validate_json(row.value)
+        raw = json.loads(row.value)
+    except (TypeError, ValueError):
+        logger.error("Invalid platform release note preferences")
+        raise SystemConfigInvalidError() from None
+    try:
+        if isinstance(raw, dict) and "notes" in raw:
+            return ReleaseNoteState.model_validate(raw)
+        legacy = _LegacyReleaseNoteState.model_validate(raw)
     except ValidationError:
         logger.error("Invalid platform release note preferences")
         raise SystemConfigInvalidError() from None
+    notes = []
+    if legacy.title or legacy.content:
+        notes.append(
+            ReleaseNoteEntry(
+                version=legacy.version,
+                title=legacy.title,
+                content=legacy.content,
+                updated_at=datetime.now(UTC).isoformat(),
+            )
+        )
+    published = legacy.published and bool(legacy.content)
+    return ReleaseNoteState(
+        revision=legacy.revision,
+        active_version=legacy.version if published else None,
+        published_title=legacy.title if published else "",
+        published_content=legacy.content if published else "",
+        published_at=legacy.published_at if published else None,
+        notes=notes,
+    )
 
 
 def _admin_details(state: ReleaseNoteState) -> dict:
+    notes = [
+        {
+            "version": note.version,
+            "title": note.title,
+            "content": note.content,
+            "updated_at": note.updated_at,
+            "active": note.version == state.active_version,
+            "pending": note.version == state.active_version
+            and (note.title != state.published_title or note.content != state.published_content),
+        }
+        for note in state.notes
+    ]
     return {
         "revision": state.revision,
-        "version": state.version,
-        "title": state.title,
-        "content": state.content,
-        "published": state.published,
+        "active_version": state.active_version,
         "published_at": state.published_at,
         "current_version": _current_version(),
+        "notes": notes,
     }
 
 
@@ -87,13 +143,13 @@ def runtime() -> dict | None:
     except (SQLAlchemyError, SystemConfigInvalidError) as exc:
         logger.error("Cannot read platform release note: {}", type(exc).__name__)
         return None
-    if not state.published or not state.content:
+    if not state.active_version or not state.published_content:
         return None
     return {
         "revision": state.revision,
-        "version": state.version,
-        "title": state.title,
-        "content": state.content,
+        "version": state.active_version,
+        "title": state.published_title,
+        "content": state.published_content,
         "published_at": state.published_at,
     }
 
@@ -156,37 +212,67 @@ def save(user, data: dict) -> dict:
         repo = ConfigRepositoryImpl(session)
         row = repo.lock_by_key(KEY)
         before = _parse(row)
-        changed = (version, title, content) != (before.version, before.title, before.content)
+        now = datetime.now(UTC).isoformat()
+        notes = list(before.notes)
+        index = next((i for i, note in enumerate(notes) if note.version == version), None)
+        changed_fields = []
+        if index is None:
+            notes.insert(0, ReleaseNoteEntry(version=version, title=title, content=content, updated_at=now))
+            changed_fields.append("version")
+        else:
+            old = notes[index]
+            if old.title != title:
+                changed_fields.append("title")
+            if old.content != content:
+                changed_fields.append("content")
+            notes[index] = ReleaseNoteEntry(
+                version=version,
+                title=title,
+                content=content,
+                updated_at=now if old.title != title or old.content != content else old.updated_at,
+            )
+
         revision = before.revision
+        active_version = before.active_version
+        published_title = before.published_title
+        published_content = before.published_content
         published_at = before.published_at
-        if published and (not before.published or changed):
+        if published and (
+            active_version != version
+            or published_title != title
+            or published_content != content
+        ):
             revision += 1
-            published_at = datetime.now(UTC).isoformat()
+            active_version = version
+            published_title = title
+            published_content = content
+            published_at = now
+        if before.active_version != active_version:
+            changed_fields.append("active_version")
+        if before.published_title != published_title:
+            changed_fields.append("published_title")
+        if before.published_content != published_content:
+            changed_fields.append("published_content")
+        if before.published_at != published_at:
+            changed_fields.append("published_at")
+
         after = ReleaseNoteState(
             revision=revision,
-            version=version,
-            title=title,
-            content=content,
-            published=published,
+            active_version=active_version,
+            published_title=published_title,
+            published_content=published_content,
             published_at=published_at,
-        )
-        changed_fields = sorted(
-            field
-            for field, old, new in (
-                ("version", before.version, version),
-                ("title", before.title, title),
-                ("content", before.content, content),
-                ("published", before.published, published),
-            )
-            if old != new
+            notes=notes,
         )
         audit = _audit(
             user,
             json.dumps(
                 {
-                    "changed": changed_fields,
+                    "changed": sorted(set(changed_fields)),
                     "revision": revision,
                     "published": published,
+                    "active_version": active_version,
+                    "note_version": version,
                     "result": "success",
                 },
                 ensure_ascii=False,

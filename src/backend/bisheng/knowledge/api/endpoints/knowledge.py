@@ -4,7 +4,7 @@ import urllib.parse
 from datetime import datetime
 from io import BytesIO
 from pathlib import PurePath
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import pandas as pd
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPException, Query, Request, UploadFile
@@ -948,7 +948,7 @@ async def get_qa_export_url(
     answer: str | None = None,
     keyword: str | None = None,
     status: int | None = None,
-    max_lines: int | None = 10000,
+    max_lines: Annotated[int, Query(gt=0)] = 10000,
     login_user: UserPayload = Depends(UserPayload.get_login_user),
 ):
     # Query the current knowledge base, whether there are write permissions
@@ -962,11 +962,10 @@ async def get_qa_export_url(
     total_num = 0
     page_size = max_lines
     file_list = []
-    file_pr = datetime.now().strftime("%Y%m%d%H%M%S")
-    file_index = 1
+    export_id = generate_uuid()
     while True:
         qa_list, total_count = await knowledge_imp.list_qa_by_knowledge_id(
-            qa_knowledge_id, page_size, page_num, question, answer, status
+            qa_knowledge_id, page_size, page_num, question, answer, status=status
         )
 
         data = [jsonable_encoder(qa) for qa in qa_list]
@@ -974,13 +973,11 @@ async def get_qa_export_url(
         all_title = ["Question", "Answer"]
         for qa in data:
             qa_dict_list.append({"Question": qa["questions"][0], "Answer": json.loads(qa["answers"])[0]})
-            for index, question in enumerate(qa["questions"]):
-                if index == 0:
-                    continue
+            for index, similar_question in enumerate(qa["questions"][1:], start=1):
                 key = f"Similar question {index}"
                 if key not in all_title:
                     all_title.append(key)
-                qa_dict_list[-1][key] = question
+                qa_dict_list[-1][key] = similar_question
         if len(qa_dict_list) != 0:
             df = pd.DataFrame(qa_dict_list)
         else:
@@ -989,8 +986,7 @@ async def get_qa_export_url(
         bio = BytesIO()
         with pd.ExcelWriter(bio, engine="openpyxl") as writer:
             df.to_excel(writer, sheet_name="Sheet1", index=False)
-        file_name = f"{file_pr}_{file_index}.xlsx"
-        file_index = file_index + 1
+        file_name = f"{export_id}_{page_num}.xlsx"
         bio.seek(0)
         file_io = UploadFile(filename=file_name, file=bio)
         file_path = await save_uploaded_file(file_io, "bisheng", file_name)
@@ -999,6 +995,7 @@ async def get_qa_export_url(
         total_num += len(qa_list)
         if len(qa_list) < page_size or total_num >= total_count:
             break
+        page_num += 1
 
     filtered = "有" if has_filter else "无"
     _audit_qa(

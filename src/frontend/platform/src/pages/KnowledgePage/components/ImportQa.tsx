@@ -1,15 +1,14 @@
 // @ts-strict-ignore
 import { Button, toast } from '@bisheng/ui';
-import { checkSassUrl } from "@/components/bs-comp/FileView";
+import { useQaDownload } from "../useQaDownload";
 
 import { Dialog,DialogClose,DialogContent,DialogFooter,DialogHeader,DialogTitle } from "@/components/bs-ui/dialog";
 import { Label } from "@/components/bs-ui/label";
 import { Table,TableBody,TableCell,TableHead,TableRow } from "@/components/bs-ui/table";
 
 import SimpleUpload from "@/components/bs-ui/upload/simple";
-import { getQaFile,getQaFilePreview,postImportQaFile } from "@/controllers/API";
+import { getQaFilePreview,postImportQaFile } from "@/controllers/API";
 import { handleUiRequest } from "@/controllers/request";
-import { downloadFile } from "@/util/utils";
 import { generateUUID } from "@/utils";
 import { forwardRef,useImperativeHandle,useRef,useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -169,6 +168,7 @@ const excelPreCheck = async (file, t) => {
 // 导入Qa
 export const ImportQa = forwardRef(function ({ knowlageId, onChange }: any, ref) {
     const { t } = useTranslation('knowledge');
+    const downloadQa = useQaDownload();
     const [open, setOpen] = useState(false);
     const [saveLoad, setSaveLoad] = useState(false);
     const [dataList, setDataList] = useState([]);
@@ -263,10 +263,7 @@ export const ImportQa = forwardRef(function ({ knowlageId, onChange }: any, ref)
                         <div className="flex gap-2 items-center">
                             <Label>{t('exampleFile')}:</Label>
                             <Button variant="link" className="px-1" onClick={() => {
-                                getQaFile('template').then(res => {
-                                    const fileUrl = res.url;
-                                    downloadFile(checkSassUrl(fileUrl), t('qaImportExampleFile'));
-                                })
+                                void downloadQa('template', t('qaImportExampleFile'));
                             }}>
                                 {t('qaImportExampleFile')}
                             </Button>

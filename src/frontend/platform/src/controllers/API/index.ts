@@ -816,8 +816,17 @@ export async function getQaList(id, data: { page; pageSize; keyword }) {
 /**
  * 导出QA文件
  */
-export async function getQaFile(id): Promise<{ file_list: string[] }> {
-  return await axios.get(`/api/v1/knowledge/qa/export/${id}`);
+export async function getQaFile(id: string): Promise<string[]> {
+  const result = await axios.get<unknown, { url: string } | { file_list: string[] }>(
+    `/api/v1/knowledge/qa/export/${id}`,
+  );
+  const urls = "url" in result ? [result.url] : result.file_list;
+  return urls.map(url => {
+    // Older APIs return a signed storage URL. Only the same-origin proxy serves browser downloads.
+    const { pathname, search } = new URL(url, window.location.origin);
+    const path = pathname.startsWith("/object/") ? pathname : `/object${pathname}`;
+    return path + search;
+  });
 }
 
 /**

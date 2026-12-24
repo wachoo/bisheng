@@ -366,6 +366,35 @@ class ChatClient:
             for one in res:
                 self.chat_history.append({"message": one.message, "category": one.category, "remark": one.remark})
 
+    @staticmethod
+    def turn_messages(result: list) -> list:
+        """The messages the agent added this turn, without the final answer: everything after the question.
+
+        Slicing by the history length is wrong once run() trims the inputs.
+        """
+        start = max((i for i, one in enumerate(result) if isinstance(one, HumanMessage)), default=-1) + 1
+        return result[start:-1]
+
+    @staticmethod
+    def drop_unpaired_tool_messages(messages: list[BaseMessage]) -> list[BaseMessage]:
+        """Keep tool calls and tool results only where they pair up by tool_call_id.
+
+        Model APIs (e.g. DeepSeek) reject a tool result without its tool_calls message, and tool_calls without results.
+        """
+        answered = {one.tool_call_id for one in messages if isinstance(one, ToolMessage)}
+        complete = {
+            call["id"]
+            for one in messages
+            if isinstance(one, AIMessage) and one.tool_calls and all(c["id"] in answered for c in one.tool_calls)
+            for call in one.tool_calls
+        }
+        return [
+            one
+            for one in messages
+            if not (isinstance(one, ToolMessage) and one.tool_call_id not in complete)
+            and not (isinstance(one, AIMessage) and one.tool_calls and one.tool_calls[0]["id"] not in complete)
+        ]
+
     async def get_latest_history(self) -> list[BaseMessage]:
         # A limited DB window can begin halfway through a tool exchange, and
         # a failed/stopped turn can end with no usable answer. Only replay
@@ -396,7 +425,7 @@ class ChatClient:
                 tools.append(AIMessage(**json.loads(row["message"])))
             elif answer is not None and category == "tool_result":
                 tools.append(LiberalToolMessage(**json.loads(row["message"])))
-        return [message for turn in reversed(turns) for message in turn]
+        return self.drop_unpaired_tool_messages([message for turn in reversed(turns) for message in turn])
 
     async def init_gpts_callback(self):
         if self.gpts_async_callback is not None:
@@ -672,11 +701,12 @@ class ChatClient:
             return
         if self.new_session.name:
             return
-        self.new_session.name = "New Chat"
-
         llm = await LLMService.get_optional_chat_title_llm(user_id=self.user_id, app_name="assistant_chat_title")
         if llm is None:
             return
         title = await generate_conversation_title_async(question=question, llm=llm)
-        await MessageSessionDao.update_session_name(self.new_session.chat_id, title)
-        self.new_session.name = title
+        updated = await MessageSessionDao.update_session_name(
+            self.new_session.chat_id, title, only_if_default=True, tenant_id=self.new_session.tenant_id
+        )
+        if updated:
+            self.new_session.name = title

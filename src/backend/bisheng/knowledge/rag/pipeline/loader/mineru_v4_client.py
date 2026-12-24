@@ -47,7 +47,14 @@ class MineruV4Client:
                     "The stored MinerU V4 API key cannot be decrypted; save it again in the "
                     "document-parse settings"
                 ) from exc
-        return os.getenv(config.api_key_env, "") if config.api_key_env else ""
+        if config.api_key:
+            return config.api_key
+        if config.api_key_env:
+            api_key = os.getenv(config.api_key_env, "")
+            if api_key:
+                logger.warning("mineru_v4: api_key_env is deprecated; set knowledges.mineru_v4.api_key instead")
+            return api_key
+        return ""
 
     def _url(self, path: str) -> str:
         return f"{self.root}{path}"

@@ -9,7 +9,6 @@ import {
   createRunLabels,
 } from "@bisheng/chat/core";
 import { ClientChatMarkdown } from "./components/ClientChatMarkdown";
-import appStore from "~/store";
 import { MessageCheckbox } from "~/components/Chat/MessageSelection";
 import { useAuthContext } from "~/hooks";
 import { ChatErrorCard } from "~/components/ChatErrorCard";
@@ -20,6 +19,7 @@ import { ClientUserActions } from "./components/ClientUserActions";
 import { emitAreaTextEvent, EVENT_TYPE } from "./useAreaText";
 import { useMemo } from "react";
 import { useRecoilValue } from "recoil";
+import appStore from "~/store";
 import type { CitationReferencesDesktopPayload } from "~/components/Chat/Messages/Content/CitationReferencesDrawer";
 import { SelectionMessagesProvider, SelectAllBelowBanner } from "~/components/Chat/MessageSelection";
 import type { SelectableMessage } from "~/hooks/useMessageSelection";
@@ -64,7 +64,6 @@ export default function ChatMessages({
   const { inputForm, guideWord, inputDisabled, running, error } = useRecoilValue(currentRunningState);
   const chatState = useRecoilValue(currentChatState);
   const config = useRecoilValue(bishengConfState);
-  const latexParsing = useRecoilValue(appStore.LaTeXParsing);
   const showThinking = useRecoilValue(appStore.showThinking);
   const localize = useLocalize();
   const { user } = useAuthContext();
@@ -170,7 +169,6 @@ export default function ChatMessages({
                   assistantOutputLinks={workstationAssistant && message.kind === 'answer'}
                   content={text}
                   readOnly={Boolean(readOnly)}
-                  latexParsing={latexParsing}
                   citations={message.raw.citations as import("@bisheng/chat").ChatCitation[] | undefined}
                   messageId={message.sourceMessageId}
                   onOpenCitationPanel={onOpenCitationPanel}

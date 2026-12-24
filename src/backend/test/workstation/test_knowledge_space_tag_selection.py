@@ -229,7 +229,7 @@ async def test_daily_selection_preserves_fixed_tag_metadata(monkeypatch):
     monkeypatch.setattr(KnowledgeSpaceTagFilterService, "validate_selection", validate)
     monkeypatch.setattr(
         "bisheng.knowledge.domain.services.selected_knowledge.selected_knowledge",
-        AsyncMock(return_value=[SimpleNamespace(id=7, name="space", description="")]),
+        AsyncMock(return_value=[SimpleNamespace(id=7, name="space", description="", type=3)]),
     )
     monkeypatch.setattr(KnowledgeFileDao, "aget_file_by_filters", AsyncMock(return_value=[]))
     result = await module._resolve_user_kb_selection(
@@ -240,3 +240,51 @@ async def test_daily_selection_preserves_fixed_tag_metadata(monkeypatch):
     )
     assert result[0]["selected_tag_id"] == 11 and result[0]["source"] == "space"
     validate.assert_awaited_once_with({7: 11})
+
+
+async def test_daily_selection_routes_by_actual_type_not_request_list(monkeypatch):
+    from bisheng.database.models.group_resource import ResourceTypeEnum
+    from bisheng.database.models.tag import TagDao
+    from bisheng.knowledge.domain.models.knowledge_file import KnowledgeFileDao
+    from bisheng.knowledge.domain.services import selected_knowledge as selected_module
+    from bisheng.knowledge.domain.services.knowledge_file_visibility_service import KnowledgeFileVisibilityService
+    from bisheng.knowledge.domain.services.knowledge_space_tag_filter_service import KnowledgeSpaceTagFilterService
+    from bisheng.permission.domain.services.permission_action_service import PermissionActor
+    from bisheng.workstation.domain.services import chat_service as module
+
+    monkeypatch.setattr(KnowledgeSpaceTagFilterService, "validate_selection", AsyncMock())
+    monkeypatch.setattr(
+        selected_module.KnowledgeDao,
+        "aget_list_by_ids",
+        AsyncMock(
+            return_value=[
+                SimpleNamespace(id=7, name="space", description="", type=3, tenant_id=1),
+                SimpleNamespace(id=8, name="retired personal", description="", type=2, tenant_id=1),
+            ]
+        ),
+    )
+    actor = PermissionActor(user_id=1, current_tenant_id=1)
+    monkeypatch.setattr(selected_module, "resolve_permission_actor", AsyncMock(return_value=actor))
+    monkeypatch.setattr(
+        selected_module,
+        "batch_check_business_actions",
+        AsyncMock(return_value={"7": {"visible"}}),
+    )
+    monkeypatch.setattr(
+        KnowledgeFileVisibilityService,
+        "post_filter_visible_files",
+        AsyncMock(return_value={40}),
+    )
+    monkeypatch.setattr(KnowledgeFileDao, "aget_file_by_filters", AsyncMock(return_value=[SimpleNamespace(id=40)]))
+    seen_types = []
+    monkeypatch.setattr(
+        TagDao, "get_tags_by_resource", lambda resource_type, ids: seen_types.append(resource_type) or {}
+    )
+    # A space picked from the legacy "organization" list is still a space.
+    result = await module._resolve_user_kb_selection(
+        SimpleNamespace(use_knowledge_base=UseKnowledgeBaseParam(organization_knowledge_ids=[7, 8])),
+        SimpleNamespace(user_id=1, tenant_id=1),
+    )
+    assert [kb["id"] for kb in result] == [7]
+    assert result[0]["source"] == "space"
+    assert seen_types == [ResourceTypeEnum.SPACE_FILE]

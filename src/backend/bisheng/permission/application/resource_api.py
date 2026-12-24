@@ -85,6 +85,14 @@ class PermissionSubjectDirectoryPort(Protocol):
         self, tenant_id: int, resources: tuple[tuple[str, str], ...], *, candidates: bool
     ) -> dict[tuple[str, str], dict]: ...
 
+    async def search_resource_names(
+        self,
+        *,
+        keyword: str,
+        resource_type: str | None,
+        limit: int,
+    ) -> tuple[tuple[str, str], ...]: ...
+
 
 _ASSISTANT_DEPENDENCIES = frozenset({"tool", "linsight_skill"})
 
@@ -379,23 +387,69 @@ class F048ResourcePermissionApi:
         resource_type: str | None,
         keyword: str | None,
     ) -> list[dict]:
+        keyword = (keyword or "").strip()
         repository = ResourcePermissionModeRepository()
-        normalized = (keyword or "").strip().casefold()
-        result = []
-        rows = await repository.alist_current_resources(tenant_id=tenant_id, resource_type=resource_type)
-        while rows:
-            resources = tuple(
-                (row.resource_type, row.resource_id)
-                for row in rows
-                if row.resource_type not in {"folder", "knowledge_file"}
+        result: list[dict] = []
+        if resource_type in _ASSISTANT_DEPENDENCIES:
+            # Tool groups and enterprise skills need business-side filtering (tool names,
+            # disabled/personal skills), so page through the rows and filter here.
+            normalized = keyword.casefold()
+            after_resource_id: str | None = None
+            while True:
+                kwargs: dict[str, object] = {
+                    "tenant_id": tenant_id,
+                    "resource_type": resource_type,
+                    "exclude_types": ("folder", "knowledge_file"),
+                    "order_by_resource_id": True,
+                }
+                if after_resource_id is not None:
+                    kwargs["after_resource_id"] = after_resource_id
+                rows = await repository.alist_current_resources(**kwargs)
+                if not rows:
+                    break
+                resources = tuple((row.resource_type, row.resource_id) for row in rows)
+                details = await self._service_account_resources(tenant_id, resources, candidates=True)
+                for row in rows:
+                    detail = details.get((row.resource_type, row.resource_id))
+                    if not detail:
+                        continue
+                    terms = [detail["resource_name"], row.resource_id, *detail.get("tool_names", ())]
+                    if normalized and not any(normalized in term.casefold() for term in terms):
+                        continue
+                    result.append(
+                        {
+                            "resource_type": row.resource_type,
+                            "resource_id": row.resource_id,
+                            **detail,
+                            "mode": row.mode,
+                            "resource_version": row.version,
+                        }
+                    )
+                    if len(result) == 200:
+                        break
+                if len(result) == 200 or len(rows) < 500:
+                    break
+                after_resource_id = rows[-1].resource_id
+        else:
+            # Filter in SQL before the limit; filtering after it hid every resource past the first page.
+            # shortcut: a keyword matching >500 names of one type only searches the newest 500; page if that bites.
+            name_matches = (
+                await self._subjects.search_resource_names(keyword=keyword, resource_type=resource_type, limit=500)
+                if keyword
+                else ()
             )
+            rows = await repository.alist_current_resources(
+                tenant_id=tenant_id,
+                resource_type=resource_type,
+                exclude_types=("folder", "knowledge_file"),
+                keyword=keyword or None,
+                name_matches=name_matches,
+            )
+            resources = tuple((row.resource_type, row.resource_id) for row in rows)
             details = await self._service_account_resources(tenant_id, resources, candidates=True)
             for row in rows:
                 detail = details.get((row.resource_type, row.resource_id))
                 if not detail:
-                    continue
-                terms = [detail["resource_name"], row.resource_id, *detail.get("tool_names", ())]
-                if normalized and not any(normalized in term.casefold() for term in terms):
                     continue
                 result.append(
                     {
@@ -406,23 +460,13 @@ class F048ResourcePermissionApi:
                         "resource_version": row.version,
                     }
                 )
-                if len(result) == 200:
-                    break
-            # Personal and disabled skills can fill an entire page of permission rows.
-            if resource_type not in _ASSISTANT_DEPENDENCIES or len(result) == 200 or len(rows) < 500:
-                break
-            rows = await repository.alist_current_resources(
-                tenant_id=tenant_id, resource_type=resource_type, after_resource_id=rows[-1].resource_id
-            )
         kinds = {item["resource_type"] for item in result} & _ASSISTANT_DEPENDENCIES
         if kinds:
             catalog = await self._runtime.current_catalog()
             model_key = self._runtime.use_only_model(catalog).model_key
             for detail in result:
                 if detail["resource_type"] in kinds:
-                    detail.update(
-                        catalog_release_id=catalog.release_id, all_members_model_key=model_key
-                    )
+                    detail.update(catalog_release_id=catalog.release_id, all_members_model_key=model_key)
         return result
 
     async def get_context(

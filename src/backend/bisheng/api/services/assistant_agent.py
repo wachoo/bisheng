@@ -777,9 +777,21 @@ class AssistantAgent(AssistantUtils):
             if total > self.assistant.max_token and i < len(messages) - 1:
                 break
             start = i
-        while start < len(messages) and isinstance(messages[start], ToolMessage):
-            start += 1
-        return messages[start:]
+        while start < len(messages):
+            first = messages[start]
+            if isinstance(first, HumanMessage):
+                break
+            if isinstance(first, ToolMessage):
+                start += 1
+                continue
+            if isinstance(first, AIMessage) and first.tool_calls:
+                # Drop the rest of a partial tool round up to the next user question.
+                start += 1
+                while start < len(messages) and not isinstance(messages[start], HumanMessage):
+                    start += 1
+                continue
+            break
+        return messages[start:] if start < len(messages) else messages[-1:]
 
     async def run(
         self, query: str | list, chat_history: list | None = None, callback: Callbacks = None

@@ -27,16 +27,25 @@ class Preferences(BaseModel):
     dashboard: bool
 
 
+def _gateway_supported() -> bool:
+    return os.getenv("BISHENG_PRO") == "true"
+
+
+def workbench_supported() -> bool:
+    # Review must continue even when administrators hide the settings.
+    return _gateway_supported() or os.getenv("BISHENG_WORKBENCH_CONTENT_SAFETY") == "true"
+
+
 def supported() -> dict[str, bool]:
     return {
-        "controls": os.getenv("BISHENG_PRO") == "true",
+        "controls": workbench_supported(),
         "dashboard": os.getenv("BISHENG_DASHBOARD_PRO") == "true",
     }
 
 
 def _parse(row: Config | None) -> Preferences:
     if row is None:
-        return Preferences(revision=0, controls=True, dashboard=True)
+        return Preferences(revision=0, controls=False, dashboard=True)
     try:
         return Preferences.model_validate_json(row.value)
     except ValidationError:
@@ -49,6 +58,7 @@ def _details(prefs: Preferences) -> dict:
     return {
         "revision": prefs.revision,
         "supported": caps,
+        "gateway_supported": _gateway_supported(),
         "enabled": {key: allowed and getattr(prefs, key) for key, allowed in caps.items()},
     }
 
@@ -66,7 +76,11 @@ def runtime() -> dict[str, bool]:
         except (SQLAlchemyError, SystemConfigInvalidError) as exc:
             logger.error("Cannot read commercial features: {}", type(exc).__name__)
             enabled = dict.fromkeys(OPTIONS, False)
-    return {"commercial_controls": enabled["controls"], "dashboard_pro": enabled["dashboard"]}
+    return {
+        "commercial_controls": enabled["controls"] and _gateway_supported(),
+        "workbench_controls": enabled["controls"],
+        "dashboard_pro": enabled["dashboard"],
+    }
 
 
 def _audit(user, note: str) -> AuditLog:

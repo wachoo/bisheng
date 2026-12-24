@@ -82,9 +82,11 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const revision = useRef(0);
   const applyCommercialStatus = useCallback((status: CommercialStatus) => {
     revision.current++;
+    const workbenchControls = status.workbench_controls ?? status.commercial_controls;
     setAppConfig(prev => {
-      if (prev.commercialControls === status.commercial_controls && prev.isDashboardPro === status.dashboard_pro) return prev;
-      return { ...prev, commercialControls: status.commercial_controls, isDashboardPro: status.dashboard_pro };
+      if (prev.commercialControls === status.commercial_controls &&
+          prev.workbenchControls === workbenchControls && prev.isDashboardPro === status.dashboard_pro) return prev;
+      return { ...prev, workbenchControls, commercialControls: status.commercial_controls, isDashboardPro: status.dashboard_pro };
     });
   }, []);
 
@@ -127,6 +129,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           isPro: !!res.pro,
           ...(start === revision.current && {
             commercialControls: res.commercial_controls ?? !!res.pro,
+            workbenchControls: res.workbench_controls ?? res.commercial_controls ?? !!res.pro,
             isDashboardPro: !!res.dashboard_pro,
           }),
           chatPrompt: !!res.application_usage_tips,

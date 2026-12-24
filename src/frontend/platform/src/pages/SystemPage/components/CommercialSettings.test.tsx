@@ -18,7 +18,7 @@ function Fixture() {
     <CommercialSettings />
   </locationContext.Provider>;
 }
-const state = { revision: 2, supported: {controls: true, dashboard: false}, enabled: {controls: true, dashboard: false} };
+const state = { revision: 2, gateway_supported: true, supported: {controls: true, dashboard: false}, enabled: {controls: true, dashboard: false} };
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 it("locks unsupported settings and applies only committed changes", async () => {
@@ -31,7 +31,7 @@ it("locks unsupported settings and applies only committed changes", async () => 
   expect(screen.getByText("commercial.controlsHint")).toBeTruthy();
   fireEvent.click(control);
   expect(api.save).toHaveBeenCalledWith(2, "controls", false);
-  await waitFor(() => expect(api.apply).toHaveBeenCalledWith({commercial_controls:false, dashboard_pro:false}));
+  await waitFor(() => expect(api.apply).toHaveBeenCalledWith({commercial_controls:false, workbench_controls:false, dashboard_pro:false}));
   expect(control.getAttribute("aria-checked")).toBe("false");
 });
 
@@ -44,4 +44,22 @@ it("refreshes a stale revision without automatically resubmitting", async () => 
   expect(api.save).toHaveBeenCalledTimes(1);
   expect(api.error).toHaveBeenCalledOnce();
   expect(api.apply).not.toHaveBeenCalled();
+});
+
+it("opens only workbench settings on a local deployment", async () => {
+  const opened = {...state, gateway_supported: false};
+  api.get.mockResolvedValueOnce({...opened, revision: 1, enabled: {controls: false, dashboard: false}})
+    .mockResolvedValue(opened);
+  api.save.mockResolvedValue(opened);
+  render(<Fixture />);
+  const control = await screen.findByRole("switch", {name: "commercial.controls"});
+  expect(control).toBeEnabled();
+  expect(control).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByText("commercial.localControlsHint")).toBeTruthy();
+  fireEvent.click(control);
+  await waitFor(() => expect(api.apply).toHaveBeenCalledWith({
+    commercial_controls: false, workbench_controls: true, dashboard_pro: false,
+  }));
+  expect(control).toHaveAttribute("aria-checked", "true");
+  expect(api.save).toHaveBeenCalledWith(1, "controls", true);
 });

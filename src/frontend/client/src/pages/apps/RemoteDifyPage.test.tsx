@@ -23,11 +23,7 @@ function renderPage(entry: string | { pathname: string; state: { appSurfaceRetur
 
 const post = request.post as jest.Mock;
 
-it.each([
-  'http://114.252.44.146:12345/chat/example',
-  'https://portal.example/page?lang=zh#/docs',
-  'http://portal.example:38080/next-chats/share?shared_id=demo&from=chat&auth=sample-only&theme=light',
-])(
+it.each(['http://114.252.44.146:12345/chat/example', 'https://portal.example/page?lang=zh#/docs'])(
   'uses one new tab and keeps a manual link for card launches of %s', async (webapp_url) => {
     post.mockResolvedValueOnce({ status_code: 200, data: { name: 'App', webapp_url, open_mode: 'redirect' } });
     renderPage('/apps');

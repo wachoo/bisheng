@@ -7,7 +7,7 @@
   "13012": "Invalid project operation. Check and try again.",
   "13013": "This conversation has been deleted or is unavailable. Start a new conversation.",
   "13015": "This conversation cannot be added to your project.",
-  "16117": "Check the HTTP or HTTPS link. For a protected share, paste the full link and ask an administrator to verify the sharing policy.",
+  "16117": "Enter an allowed HTTP or HTTPS link without credentials or ambiguous encoding.",
   "16118": "Dify WebApp sources are unavailable. Contact an administrator.",
   "10993": "Your tenant has changed. Reopen the knowledge-base creation form.",
   "403": "No permission to perform this action",

@@ -75,10 +75,7 @@ class AppSlugConflictError(AppFactoryError):
 
 class RemoteDifyInvalidUrlError(AppFactoryError):
     Code: int = 16117
-    Msg: str = (
-        "Check the HTTP or HTTPS link. For a protected share, paste the full link and ask an administrator "
-        "to verify the sharing policy."
-    )
+    Msg: str = "Enter an allowed HTTP(S) link without credentials or ambiguous encoding"
 
 
 class RemoteDifySourcesUnavailableError(AppFactoryError):

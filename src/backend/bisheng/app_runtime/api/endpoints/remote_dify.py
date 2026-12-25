@@ -23,7 +23,7 @@ class RemoteLinkPreview(BaseModel):
 
 @router.post("/preview", response_model=UnifiedResponseModel[dict])
 async def preview_remote_link(body: RemoteLinkPreview, user: UserPayload = Depends(UserPayload.get_login_user)):
-    return resp_200(data={"open_mode": classify_remote_link(body.webapp_url, preview=True)})
+    return resp_200(data={"open_mode": classify_remote_link(body.webapp_url)})
 
 
 class RemoteDifyCreate(BaseModel):

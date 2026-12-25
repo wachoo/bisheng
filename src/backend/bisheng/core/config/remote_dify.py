@@ -1,8 +1,7 @@
-"""Environment-owned browser policies for Dify embeds and trusted share redirects."""
+"""Environment-owned origins for browser-embedded Dify WebApps."""
 
 import ipaddress
 import re
-from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -81,10 +80,12 @@ def remote_dify_path_segments(path: str) -> tuple[str, ...]:
     return segments
 
 
-class _RemoteOrigin(BaseModel):
+class RemoteDifySource(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     origin: str
+    webapp_path_prefixes: tuple[str, ...] = Field(min_length=1)
+    allowed_query_keys: tuple[str, ...] = ()
 
     @field_validator("origin")
     @classmethod
@@ -95,38 +96,6 @@ class _RemoteOrigin(BaseModel):
         if parts.path not in {"", "/"}:
             raise ValueError("Origins cannot contain a path")
         return remote_dify_origin(parts)
-
-
-class TrustedShareSource(_RemoteOrigin):
-    """Exact redirect destination, independent of Dify iframe and heartbeat permissions."""
-
-    path: str
-    allowed_auth_params: tuple[Literal["auth", "share_token", "signature", "sig", "ticket"], ...] = Field(min_length=1)
-    open_mode: Literal["redirect"] = "redirect"
-
-    @field_validator("path")
-    @classmethod
-    def exact_path(cls, value: str) -> str:
-        remote_dify_path_segments(value)
-        return value
-
-
-class RemoteLinksConf(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    trusted_share_sources: tuple[TrustedShareSource, ...] = ()
-
-    @model_validator(mode="after")
-    def unique_routes(self):
-        routes = {(item.origin, item.path) for item in self.trusted_share_sources}
-        if len(routes) != len(self.trusted_share_sources):
-            raise ValueError("Duplicate share route")
-        return self
-
-
-class RemoteDifySource(_RemoteOrigin):
-    webapp_path_prefixes: tuple[str, ...] = Field(min_length=1)
-    allowed_query_keys: tuple[str, ...] = ()
 
     @field_validator("webapp_path_prefixes")
     @classmethod

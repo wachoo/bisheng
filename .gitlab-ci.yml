@@ -12,8 +12,8 @@ variables:
   # 均可在 GitLab Settings → CI/CD → Variables 覆盖
   APP_DIR: /Data1/app/g-work
   DEPLOY_BRANCH: main
-  # 前后端镜像 tag 后缀（如 bisheng-backend:v3.1.0），需与部署机 docker/.env 一致
-  VERSION: v3.1.0
+  # 前后端镜像 tag 后缀（如 bisheng-backend:v3.1.3），需与部署机 docker/.env 一致
+  VERSION: v3.1.3
   # 只需要脚本本身，浅克隆即可
   GIT_DEPTH: "1"
 

@@ -195,3 +195,118 @@ def test_yaml_sources_must_match_ingress_sources(monkeypatch):
                 ]
             }
         )
+
+
+_SHARE = {"origin": "http://10.201.190.78:38080", "path": "/next-chats/share", "allowed_auth_params": ["auth"]}
+_ROUTE = _SHARE["origin"] + _SHARE["path"]
+
+
+@pytest.fixture
+def trusted_share(monkeypatch):
+    from bisheng.common.services.config_service import settings
+    from bisheng.core.config.remote_dify import RemoteLinksConf
+
+    monkeypatch.setattr(settings, "remote_links", RemoteLinksConf(trusted_share_sources=[_SHARE]))
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"origin": "http://*.example"},
+        {"path": "/next-chats/*"},
+        {"open_mode": "embed"},
+        {"allowed_auth_params": []},
+        {"allowed_auth_params": ["password"]},
+        {"allowed_auth_params": ["api_key"]},
+    ],
+)
+def test_invalid_share_policy_is_rejected(overrides):
+    from pydantic import ValidationError
+
+    from bisheng.core.config.remote_dify import RemoteLinksConf
+
+    with pytest.raises(ValidationError):
+        RemoteLinksConf(trusted_share_sources=[{**_SHARE, **overrides}])
+    with pytest.raises(ValidationError):
+        RemoteLinksConf(trusted_share_sources=[_SHARE, _SHARE])
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        _ROUTE.replace(":38080", ""),
+        _ROUTE.replace("http:", "https:"),
+        _ROUTE.replace(".78:", ".79:"),
+        _ROUTE + "/",
+        _ROUTE + "/other",
+        _ROUTE + "?auth=second&",
+        _ROUTE + "?password=test&",
+        _ROUTE + "?redirect=https%3A%2F%2Fother.test&",
+        _ROUTE + "?%61uth=other&",
+        _ROUTE + "?AUTH=test&",
+    ],
+)
+def test_share_auth_restricted_to_exact_route_and_parameters(trusted_share, url):
+    from bisheng.app_runtime.application.remote_dify import validate_remote_dify_url
+    from bisheng.common.errcode.app_factory import RemoteDifyInvalidUrlError
+
+    with pytest.raises(RemoteDifyInvalidUrlError):
+        validate_remote_dify_url(url + ("?" if "?" not in url else "") + "auth=example")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "auth=",
+        "auth=***",
+        "auth=abc#fragment",
+        "auth=abc%26pwd",
+        "auth=abc;pwd=x",
+        "auth=abc&token=t",
+        "%61uth=value",
+        "auth=" + "v" * 2100,
+    ],
+)
+def test_malformed_or_oversized_share_rejected(trusted_share, query):
+    from bisheng.app_runtime.application.remote_dify import validate_remote_dify_url
+    from bisheng.common.errcode.app_factory import RemoteDifyInvalidUrlError
+
+    with pytest.raises(RemoteDifyInvalidUrlError):
+        validate_remote_dify_url(_ROUTE + "?" + query)
+
+
+def test_plain_share_survives_without_keyring_and_is_masked_even_after_revocation(trusted_share, monkeypatch):
+    from bisheng.app_runtime.application.remote_dify import (
+        classify_remote_link,
+        display_remote_link,
+        heartbeat_remote_link,
+        validate_remote_dify_url,
+    )
+    from bisheng.common.errcode.app_factory import RemoteDifyInvalidUrlError
+    from bisheng.common.services.config_service import settings
+    from bisheng.core.config.remote_dify import RemoteLinksConf
+
+    monkeypatch.delenv("BS_SECRET_KEYS_FILE", raising=False)
+    url = _ROUTE + "?shared_id=demo&from=chat&auth=sample_Test-a&theme=light"
+    masked = url.replace("sample_Test-a", "***")
+    assert validate_remote_dify_url(url) == url
+    assert classify_remote_link(url) == "redirect"
+    assert display_remote_link(url) == masked
+    assert heartbeat_remote_link(url) == _ROUTE
+    monkeypatch.setattr(settings, "remote_links", RemoteLinksConf())
+    assert display_remote_link(url) == masked
+    with pytest.raises(RemoteDifyInvalidUrlError):
+        heartbeat_remote_link(url)
+
+
+def test_ordinary_links_keep_query_and_dify_embed(validate):
+    from bisheng.app_runtime.application.remote_dify import (
+        classify_remote_link,
+        display_remote_link,
+        heartbeat_remote_link,
+    )
+
+    url = "https://dify.example.test:8443/chat/example?locale=en"
+    assert classify_remote_link(url) == "embed"
+    assert display_remote_link(url) == url
+    assert heartbeat_remote_link(url + "#details") == url

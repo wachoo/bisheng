@@ -194,6 +194,8 @@ class RemoteDifyPublishService:
     @staticmethod
     async def read_review(instance):
         """Only called after the task, request or administrator detail read guard."""
+        from bisheng.app_runtime.application.remote_dify import display_remote_link
+
         with tenant_execution_scope(instance.tenant_id):
             async with get_async_db_session() as session:
                 repository = RemoteDifyPublishRepository(session)
@@ -203,7 +205,10 @@ class RemoteDifyPublishService:
                 if not matches_binding(instance, release):
                     return None
                 previous = await repository.get_release(release.app_id, release.tenant_id, release.previous_release_id)
-                return {"submitted_url": release.webapp_url, "previous_url": previous.webapp_url if previous else None}
+                return {
+                    "submitted_url": display_remote_link(release.webapp_url),
+                    "previous_url": display_remote_link(previous.webapp_url) if previous else None,
+                }
 
     @staticmethod
     async def apply_approval(session, instance):

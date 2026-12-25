@@ -1,13 +1,25 @@
 import { Segmented } from "@bisheng/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { PlatformReleaseNotice } from "~/@types/chat";
 import type { MessageItem, MessageReadState } from "~/api/message";
 import { getMessageListApi, markAllMessageReadApi, markMessageReadApi } from "~/api/message";
 import { NotificationSeverity } from "~/common";
+import { Button } from "~/components/ui/Button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/Dialog";
 import { ExpandableSearchField } from "~/components/ui/ExpandableSearchField";
-import { useLocalize } from "~/hooks";
+import { useAuthContext, useLocalize } from "~/hooks";
+import { useBishengEnvQuery } from "~/hooks/useAppRuntimeEnabled";
 import { useToastContext } from "~/Providers";
+import { isPlatformReleaseNoticeSeen, markPlatformReleaseNoticeSeen, platformReleaseNoticeKey } from "~/utils/platformReleaseNotice";
 import { NotificationRow, type ApprovalCenterTarget } from "./NotificationRow";
+import { ReleaseNoticeNotificationRow } from "./ReleaseNoticeNotificationRow";
 
 const PAGE_SIZE = 20;
 
@@ -37,6 +49,8 @@ export function NotificationPane({ open, onOpenApprovalCenter, onUnreadMaybeChan
   const localize = useLocalize();
   const { i18n } = useTranslation();
   const { showToast } = useToastContext();
+  const { user } = useAuthContext();
+  const { data: envConfig } = useBishengEnvQuery();
 
   // 所有 / 未读 filter — 所有 is the mixed list (unread carries the red dot),
   // 未读 narrows to what still needs a look. Both keep the 全部已读 action.
@@ -48,7 +62,22 @@ export function NotificationPane({ open, onOpenApprovalCenter, onUnreadMaybeChan
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [markingAll, setMarkingAll] = useState(false);
+  const [releaseReadKey, setReleaseReadKey] = useState<string | null>(null);
+  const [releaseOpen, setReleaseOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const releaseNotice: PlatformReleaseNotice | null = envConfig?.platform_release_note ?? null;
+  const releaseKey = releaseNotice ? platformReleaseNoticeKey(releaseNotice, user?.id) : "";
+  const releaseUnread =
+    !!releaseNotice && !!releaseKey && releaseReadKey !== releaseKey && !isPlatformReleaseNoticeSeen(releaseKey);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const releaseMatchesSearch =
+    !releaseNotice ||
+    !normalizedQuery ||
+    [releaseNotice.title, releaseNotice.content, releaseNotice.version].some((value) =>
+      (value ?? "").toLowerCase().includes(normalizedQuery),
+    );
+  const visibleReleaseNotice =
+    releaseNotice && releaseMatchesSearch && (readState === "all" || releaseUnread) ? releaseNotice : null;
 
   const formatTime = (createdAt: string) =>
     new Date(createdAt).toLocaleString(resolveMessageTimeLocale(i18n.language), {
@@ -113,10 +142,26 @@ export function NotificationPane({ open, onOpenApprovalCenter, onUnreadMaybeChan
     }
   };
 
+  const markReleaseRead = () => {
+    if (!releaseKey || isPlatformReleaseNoticeSeen(releaseKey)) return;
+    markPlatformReleaseNoticeSeen(releaseKey);
+    setReleaseReadKey(releaseKey);
+    onUnreadMaybeChanged?.();
+  };
+
+  const openReleaseNotice = () => {
+    markReleaseRead();
+    setReleaseOpen(true);
+  };
+
   const handleMarkAllRead = async () => {
     setMarkingAll(true);
     try {
       await markAllMessageReadApi();
+      if (releaseKey && !isPlatformReleaseNoticeSeen(releaseKey)) {
+        markPlatformReleaseNoticeSeen(releaseKey);
+        setReleaseReadKey(releaseKey);
+      }
       showToast({ message: localize("com_notifications_toast_all_read"), severity: NotificationSeverity.SUCCESS });
       onUnreadMaybeChanged?.();
       await load(1, false);
@@ -127,7 +172,7 @@ export function NotificationPane({ open, onOpenApprovalCenter, onUnreadMaybeChan
     }
   };
 
-  const hasUnread = notifications.some((n) => !n.is_read);
+  const hasUnread = notifications.some((n) => !n.is_read) || releaseUnread;
 
   return (
     // Layout (padding + centered 720px column) is owned by SettingsPage so the pane
@@ -178,13 +223,21 @@ export function NotificationPane({ open, onOpenApprovalCenter, onUnreadMaybeChan
           <div className="flex h-full items-center justify-center text-[14px] text-text-3">
             {localize("com_notifications_loading")}
           </div>
-        ) : notifications.length === 0 ? (
+        ) : notifications.length === 0 && !visibleReleaseNotice ? (
           <div className="flex h-full items-center justify-center text-[14px] text-text-3">
             {localize("com_notifications_empty")}
           </div>
         ) : (
           <>
             <div className="flex flex-col gap-2">
+              {visibleReleaseNotice && (
+                <ReleaseNoticeNotificationRow
+                  notice={visibleReleaseNotice}
+                  formatTime={formatTime}
+                  unread={releaseUnread}
+                  onOpen={openReleaseNotice}
+                />
+              )}
               {notifications.map((notification) => (
                 <NotificationRow
                   key={notification.id}
@@ -198,10 +251,37 @@ export function NotificationPane({ open, onOpenApprovalCenter, onUnreadMaybeChan
             {loadingMore && (
               <div className="py-3 text-center text-[12px] text-text-3">{localize("com_notifications_loading")}</div>
             )}
-            {!hasMore && <div className="py-3 text-center text-[12px] text-text-4">{localize("com_notifications_no_more")}</div>}
+            {!hasMore && notifications.length > 0 && (
+              <div className="py-3 text-center text-[12px] text-text-4">{localize("com_notifications_no_more")}</div>
+            )}
           </>
         )}
       </div>
+
+      {releaseNotice && (
+        <Dialog open={releaseOpen} onOpenChange={setReleaseOpen}>
+          <DialogContent className="sm:max-w-xl w-[calc(100%-40px)] rounded-2xl mx-auto top-[50%] -translate-y-[50%]">
+            <DialogHeader>
+              <DialogTitle className="pr-6 text-left text-lg font-medium">
+                {(releaseNotice.title ?? "").trim() || localize("com_platform_release_notice.title")}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="max-h-[60vh] overflow-y-auto overscroll-contain py-4">
+              {releaseNotice.version ? (
+                <div className="mb-3 text-left text-xs text-gray-500">v{releaseNotice.version}</div>
+              ) : null}
+              <div className="whitespace-pre-wrap text-left text-sm leading-relaxed text-gray-700 [overflow-wrap:anywhere]">
+                {releaseNotice.content}
+              </div>
+            </div>
+            <DialogFooter className="flex-row justify-end pb-2">
+              <Button onClick={() => setReleaseOpen(false)} className="w-[120px] rounded-full">
+                {localize("com_auth.got_it")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

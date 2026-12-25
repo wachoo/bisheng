@@ -478,7 +478,50 @@ describe("conversation knowledge isolation", () => {
     await waitFor(() => expect(reopened.result.current.isLoading).toBe(false));
     expect(reopened.result.current.selectedOrgKbs).toEqual([]);
     await act(async () => { await reopened.result.current.sendMessage("empty selection"); });
-    expect(scope()).toMatchObject({ knowledge_space_ids: [], organization_knowledge_ids: [] });
+    expect(scope()).toMatchObject({
+      knowledge_space_ids: [],
+      knowledge_space_scopes: [],
+      organization_knowledge_ids: [],
+    });
+  });
+
+  it("sends explicit folder/file knowledge_space_scopes in daily chat, task mode, and reopened history", async () => {
+    const scoped = [
+      {
+        id: "101",
+        name: "Finance",
+        type: "space",
+        scopes: [
+          { type: "folder" as const, nodeId: "42", name: "Rules", path: "Finance / Rules" },
+          { type: "file" as const, nodeId: "63", name: "Travel.pdf", path: "Finance / Rules / Travel.pdf" },
+        ],
+      },
+    ];
+    const chat = renderChat("c1");
+    await waitFor(() => expect(chat.result.current.isLoading).toBe(false));
+    act(() => chat.result.current.setSelectedOrgKbs(scoped));
+    await act(async () => { await chat.result.current.sendMessage("daily scoped question"); });
+    expect(scope()).toMatchObject({
+      knowledge_space_ids: [101],
+      knowledge_space_scopes: [
+        { space_id: 101, type: "folder", node_id: 42 },
+        { space_id: 101, type: "file", node_id: 63 },
+      ],
+    });
+    finishRun("c1", "r1");
+    await act(async () => { await chat.result.current.sendMessage("task scoped question", null, { taskMode: true }); });
+    expect(lastPayload().task_mode).toBe(true);
+    expect(scope()).toMatchObject({
+      knowledge_space_ids: [101],
+      knowledge_space_scopes: [
+        { space_id: 101, type: "folder", node_id: 42 },
+        { space_id: 101, type: "file", node_id: 63 },
+      ],
+    });
+    chat.unmount();
+    const reopened = renderChat("c1");
+    await waitFor(() => expect(reopened.result.current.isLoading).toBe(false));
+    expect(reopened.result.current.selectedOrgKbs).toEqual(scoped);
   });
 
   it("carries the first turn scope into its server id while C2 stays selected", async () => {
@@ -630,6 +673,7 @@ test("knowledge handoff submits the chosen model ID and space in the real chat p
           personal_knowledge_enabled: false,
           organization_knowledge_ids: [],
           knowledge_space_ids: [28],
+          knowledge_space_scopes: [{ space_id: 28, type: "space" }],
         },
       }),
     );

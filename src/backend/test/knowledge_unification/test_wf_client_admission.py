@@ -87,7 +87,14 @@ async def test_admitted_graph_is_used_and_port_precedes_session_lookup(client):
     assert order == ["admit", "session", "lease", "redis", "data", "waiting", "queue", "run"]
     redis.async_set_workflow_data.assert_awaited_once_with(admitted)
     assert queue.call_args.args[0][1] == value.client_id
+    assert queue.call_args.kwargs["kwargs"] == {"skip_run_evidence": True}
     factory.assert_called_once()
+
+
+async def test_preview_with_session_cannot_be_counted_as_a_published_run(client):
+    value, _, _, queue = client
+    await value.init_workflow({"chat_id": "chat", "execution_mode": "preview"})
+    assert queue.call_args.kwargs["kwargs"] == {"skip_run_evidence": True}
 
 
 @pytest.mark.parametrize(

@@ -24,6 +24,10 @@ redis_backend_health_check_interval = 5
 
 beat_schedule = dict(settings.celery_task.beat_schedule)
 beat_schedule.setdefault(
+    "company-board-heartbeats",
+    {"task": "company_board.heartbeat_dispatch", "schedule": 15.0, "options": {"expires": 15}},
+)
+beat_schedule.setdefault(
     "knowledge-space-delete-recovery",
     {"task": "bisheng.worker.knowledge.space_delete.dispatch_pending_deletes", "schedule": 60.0},
 )

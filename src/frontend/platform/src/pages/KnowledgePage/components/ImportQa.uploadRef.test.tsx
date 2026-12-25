@@ -4,11 +4,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ImportQa } from './ImportQa';
 
 const api = vi.hoisted(() => ({ preview: vi.fn(), importFile: vi.fn(), upload: { ref: 'issued-ref-D' as string | undefined } }));
-vi.mock('@/controllers/API', () => ({ getQaFile: vi.fn(), getQaFilePreview: api.preview, postImportQaFile: api.importFile }));
+const download = vi.hoisted(() => vi.fn());
+vi.mock('../useQaDownload', () => ({ useQaDownload: () => download }));
+vi.mock('@/controllers/API', () => ({ getQaFilePreview: api.preview, postImportQaFile: api.importFile }));
 vi.mock('@/controllers/request', () => ({ handleUiRequest: (callback: (...args: unknown[]) => unknown) => callback }));
 vi.mock('react-router-dom', () => ({ useParams: () => ({ id: 'kb-1' }) }));
-vi.mock('@/components/bs-comp/FileView', () => ({ checkSassUrl: (value: string) => value }));
-vi.mock('@/util/utils', () => ({ downloadFile: vi.fn() }));
 vi.mock('@/utils', () => ({ generateUUID: () => 'row-1' }));
 vi.mock('@/components/bs-ui/upload/simple', () => ({ default: ({ onSuccess }: { onSuccess: (...args: unknown[]) => unknown }) =>
     <button onClick={() => void onSuccess('qa.xlsx', 'tmp/qa.xlsx', api.upload.ref)}>synthetic-upload</button> }));
@@ -19,6 +19,14 @@ vi.mock('@/components/bs-ui/dialog', () => ({
 }));
 vi.mock('@/components/bs-ui/table', () => ({ Table: 'div', TableBody: 'div', TableCell: 'div', TableHead: 'div', TableRow: 'div' }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); api.upload.ref = 'issued-ref-D'; });
+
+it('requests the QA template from the import dialog', async () => {
+    const ref = createRef<{ open: () => void }>();
+    render(<ImportQa ref={ref} knowlageId="kb-1" onChange={vi.fn()} />);
+    act(() => ref.current!.open());
+    fireEvent.click(screen.getByText('qaImportExampleFile'));
+    expect(download).toHaveBeenCalledWith('template', 'qaImportExampleFile');
+});
 
 it('retains the upload-issued reference from preview through submit', async () => {
     api.preview.mockResolvedValue({ result: [{ questions: ['question'], answers: '["answer"]' }] });

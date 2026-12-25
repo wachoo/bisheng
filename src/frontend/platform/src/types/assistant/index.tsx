@@ -2,6 +2,14 @@ import { FlowType } from "../flow";
 
 export type AssistantRuntimeDriver = 'legacy' | 'workstation';
 
+export type KnowledgeSpaceScopeType = 'space' | 'folder' | 'file';
+
+export interface KnowledgeSpaceScope {
+    space_id: number;
+    type: KnowledgeSpaceScopeType;
+    node_id?: number;
+}
+
 export interface AssistantDetail {
     runtime_driver?: AssistantRuntimeDriver;
     /** 助手ID */
@@ -40,6 +48,8 @@ export interface AssistantDetail {
     /** 知识库ID列表，为None则不更新；type 区分文档知识库(0)与知识空间(3, KnowledgeTypeEnum.SPACE) (F041) */
     knowledge_list?: { id: number, name?: string, index_name?: string, type?: number }[];
     knowledge_ids?: number[];
+    /** F125: explicit knowledge space/folder/file scopes; undefined/null = legacy whole-space mode, [] = no spaces */
+    knowledge_space_scopes?: KnowledgeSpaceScope[] | null;
     reference_states?: ReferenceSlotState[] | null;
     /** F041: 用户知识库权限校验开关，默认关；开=按运行使用者 view_file 过滤知识空间检索，关=按配置者可见范围 */
     knowledge_auth?: boolean;

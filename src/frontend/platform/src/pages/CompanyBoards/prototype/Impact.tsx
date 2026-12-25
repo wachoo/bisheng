@@ -3,9 +3,8 @@ import { Outlined } from "bisheng-icons";
 import { useTranslation } from "react-i18next";
 import "./leaderViews.css";
 import { isExecutionApplicable, type BoardAsset } from "@/controllers/API/companyBoards";
-import type { MonitorSnapshot } from "@/controllers/API/companyMonitoring";
-import { health } from "./MonitorParts";
-import { aggregation, associatedAssets, fmt, formatLaborEfficiency, pct, personDaysForHours, topicColors, useBoardTrends, useDetailTrends, useTopicMonitoring } from "./ActivityData";
+import { scopedAssets, useBoardHealth, usePulseText } from "../BoardHealth";
+import { aggregation, associatedAssets, fmt, formatLaborEfficiency, pct, personDaysForHours, tokenDisplay, topicColors, useBoardTrends, useDetailTrends, useTopicMonitoring } from "./ActivityData";
 import { Chart, Link, Metric, Panel, Table, TrendNotice, useText } from "./ActivityWidgets";
 import { countDeliveryTypes, deliveryTypeLabels } from "./deliveryTypes";
 import { EmployeeUsageCloud } from "./EmployeeUsageCloud";
@@ -23,16 +22,13 @@ function deliveryBreakdown(metrics: ReturnType<typeof aggregation>, t: (key: str
   return summary.join(" · ");
 }
 
-function topicSummary(props: PrototypeViewProps, id: string, snapshot?: MonitorSnapshot) {
-  const ids = associatedAssets(props, id);
-  const scoped = props.data.assets.filter((a) => a.kind !== "skill" && ids.has(a.id));
-  if (!snapshot) return { count: scoped.length, abnormal: null, unknown: null };
-  const scopedIds = new Set(scoped.filter(isExecutionApplicable).map((asset) => asset.id));
-  const monitored = snapshot.assets.filter((asset) => asset.monitored && scopedIds.has(asset.id));
+function topicSummary(id: string, pulse: ReturnType<typeof useBoardHealth>) {
+  if (!pulse.data) return { count: null, abnormal: null, unknown: null };
+  const scoped = scopedAssets(pulse.assets, { topic: id, department: "", scene: "", kind: "" });
   return {
     count: scoped.length,
-    abnormal: scopedIds.size > 0 && !monitored.length ? null : monitored.filter((a) => health(a) === "异常").length,
-    unknown: scopedIds.size - monitored.length,
+    abnormal: scoped.filter(a => a.entry_health?.status === "abnormal").length,
+    unknown: scoped.filter(a => !a.entry_health || a.entry_health.status === "unknown").length,
   };
 }
 export default function Impact(props: PrototypeViewProps) {
@@ -41,10 +37,7 @@ export default function Impact(props: PrototypeViewProps) {
   const t = useText();
   const query = useBoardTrends(data, props.board),
     series = query.data;
-  const monitoring = useTopicMonitoring(
-    props,
-    data.ledger.some((r) => r.kind === "topic"),
-  );
+  const pulse = useBoardHealth();
   const month = data.month || 12;
   const totals = aggregation(series?.year),
     point = series?.months[month - 1],
@@ -81,7 +74,7 @@ export default function Impact(props: PrototypeViewProps) {
   return (
     <section id="al-business" className="al-view" aria-label={t("业务赋能")}>
       {query.isError && <TrendNotice retry={query.refetch} />}
-      {monitoring.isError && <TrendNotice retry={monitoring.refetch} />}
+      {pulse.isError && <TrendNotice retry={pulse.refetch} />}
       <div className="al-stats">
         <Metric
           name={t("数字员工服务次数")}
@@ -157,7 +150,7 @@ export default function Impact(props: PrototypeViewProps) {
           <div className="al-topic-scroll" ref={topicList} role="region" aria-label={t("业务专题列表")} data-single={topics.length === 1}>
             {!topics.length && <p className="al-empty">{t("暂无已登记专题")}</p>}
             {topics.map((r, index) => {
-              const m = topicSummary(props, r.id, monitoring.data);
+              const m = topicSummary(r.id, pulse);
               return (
                 <button
                   key={r.id}
@@ -172,7 +165,7 @@ export default function Impact(props: PrototypeViewProps) {
                   </div>
                   <div className="al-topic-counts">
                     <div>
-                      <strong>{m.count}</strong>
+                      <strong>{fmt(m.count)}</strong>
                       <span>{t("运行管理资产")}</span>
                     </div>
                     <div data-alert={!!m.abnormal}>
@@ -236,8 +229,8 @@ export default function Impact(props: PrototypeViewProps) {
               values={months.map((m) => m.deliveries)}
               line={{
                 name: t("Token 消耗"),
-                unit: t("百万 Token"),
-                values: months.map((m) => (m.tokens === null ? null : m.tokens / 1e6)),
+                unit: tokenDisplay(current.tokens ?? months[month - 2]?.tokens ?? null, t),
+                values: months.map((m) => m.tokens),
               }}
             />
           </Panel>
@@ -255,9 +248,11 @@ export function ImpactDetail(props: PrototypeDetailProps) {
   const [needle, setNeedle] = useState(""),
     [topic, setTopic] = useState("all");
   const [route, scope] = target.split(":");
+  const pulse = useBoardHealth();
+  const tr = usePulseText();
   const monitoring = useTopicMonitoring(
     props,
-    route === "topic-scenes" || (route === "topic-register" && data.ledger.some((r) => r.kind === "topic")),
+    route === "topic-scenes",
   );
   const series = query.data;
   const point = series?.total;
@@ -280,6 +275,7 @@ export function ImpactDetail(props: PrototypeDetailProps) {
         />
       </Panel>
     );
+  if (route === "topic-register" && pulse.isError) return <TrendNotice retry={pulse.refetch} />;
   if (route === "topic-register")
     return (
       <Panel
@@ -287,21 +283,21 @@ export function ImpactDetail(props: PrototypeDetailProps) {
         action={<Link open={open} to="strategy:special" title={t("sceneDevelopmentDetails")} />}
       >
         <Table
-          heads={[boardText("range.planYear"), "专题", "年度计划资产", "年度已上线", "本期运行管理资产", "本期异常资产", "未监测"].map(t)}
+          heads={[boardText("range.planYear"), t("专题"), t("年度计划资产"), t("年度已上线"), tr("managed"), tr("alerts"), tr("unknown")]}
           rows={topics.map((r) => {
             const scenes = new Set(
               data.ledger.filter((s) => s.kind === "scene" && s.parent_id === r.id).map((s) => s.id),
             );
             const plan = data.ledger.filter((s) => s.kind === "release" && s.parent_id && scenes.has(s.parent_id));
-            const stat = topicSummary(props, r.id, monitoring.data);
+            const stat = topicSummary(r.id, pulse);
             return [
               String(r.year),
               <Link key={r.id} to={"topic-operations:" + r.id} title={r.name} open={open} />,
               plan.length,
               plan.filter((s) => s.effective_date && s.effective_date <= data.cutoff).length,
-              stat.count,
-              fmt(stat.abnormal),
-              fmt(stat.unknown),
+              fmt(stat.count),
+              <Link to={"topic-operations:" + r.id + "::abnormal"} title={tr("alerts")} open={open}>{fmt(stat.abnormal)}</Link>,
+              <Link to={"topic-operations:" + r.id + "::unknown"} title={tr("unknown")} open={open}>{fmt(stat.unknown)}</Link>,
             ];
           })}
         />

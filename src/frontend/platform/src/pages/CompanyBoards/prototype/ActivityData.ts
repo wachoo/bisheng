@@ -152,7 +152,6 @@ export function aggregation(period?: TrendPeriod, asset?: string, department = "
     return assets.reduce((total, row) => total + (row.kind === "skill" ? row.entered : row.successful), 0);
   };
   const attempts = success + failed;
-  const healthy = attempts ? success / attempts : null;
   const metered = rows.filter((r) => r.tokens !== null);
   const tokens = metered.length ? metered.reduce((sum, r) => sum + (r.tokens ?? 0), 0) : null;
   const rounds = employees.length ? employees.reduce((sum, r) => sum + r.rounds, 0) : null;
@@ -179,7 +178,6 @@ export function aggregation(period?: TrendPeriod, asset?: string, department = "
     explicitPositive,
     defaultPositive: ratings - explicitPositive - negativeRatings,
     negativeRatings,
-    health: healthy === null ? "未监测" : healthy >= 0.98 ? "正常" : healthy >= 0.95 ? "关注" : "异常",
   };
 }
 export function replyApprovalRate(eligibleReplies: number, negatives: number) {
@@ -219,3 +217,15 @@ export function fmt(n: number | null | undefined, digits = 2) {
       }).format(n);
 }
 export const pct = (n: number | null | undefined) => (n == null ? "—" : fmt(n * 100, 1) + "%");
+
+// Keep raw counts for ordering, bar widths and comparison. Scale only the labels.
+export function tokenDisplay(total: number | null, t: (key: string) => string) {
+  const divisor = (total ?? 0) >= 1e8 ? 1e8 : (total ?? 0) >= 1e6 ? 1e6 : 1;
+  const rawUnit = t("tokenUnit");
+  return {
+    divisor,
+    unit: divisor === 1e8 ? t("tokenHundredMillion") : divisor === 1e6 ? t("productionMillionTokens") : rawUnit,
+    format: (n: number | null) => fmt(n === null ? null : n / divisor),
+    exact: (n: number | null) => n === null || divisor === 1 ? undefined : fmt(n) + " " + rawUnit,
+  };
+}

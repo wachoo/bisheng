@@ -4,11 +4,6 @@ metadata:
   name: {{ include "bisheng.frontendService" . }}
 spec:
   replicas: {{ .Values.frontend.replicaCount }}
-{{- if .Values.frontend.service.clientHostPort }}
-  # hostPort on the client listener cannot coexist with a second replica.
-  strategy:
-    type: Recreate
-{{- end }}
   selector:
     matchLabels:
       {{- include "bisheng.selectorLabels" . | nindent 6 }}
@@ -33,11 +28,7 @@ spec:
           ports:
             - {name: http, containerPort: {{ .Values.frontend.service.port }}}
 {{- if .Values.frontend.service.clientPort }}
-            - name: client
-              containerPort: {{ .Values.frontend.service.clientPort }}
-{{- if .Values.frontend.service.clientHostPort }}
-              hostPort: {{ .Values.frontend.service.clientHostPort }}
-{{- end }}
+            - {name: client, containerPort: {{ .Values.frontend.service.clientPort }}}
 {{- end }}
 {{- if .Values.runtime.enabled }}
             - {name: internal-tls, containerPort: {{ .Values.global.internalPlatformPort }}}

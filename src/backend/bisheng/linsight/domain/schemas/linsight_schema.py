@@ -1,5 +1,11 @@
-from pydantic import BaseModel, Field, field_validator
+from typing import Any
 
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from bisheng.knowledge.domain.schemas.knowledge_scope import (
+    normalize_knowledge_space_scopes,
+    scope_space_ids,
+)
 from bisheng_langchain.linsight.event import NeedUserInput
 
 
@@ -53,6 +59,9 @@ class LinsightQuestionSubmitSchema(BaseModel):
     # drive knowledge injection.
     organization_knowledge_ids: list[int] | None = Field(None, description="Selected organization knowledge base ids")
     knowledge_space_ids: list[int] | None = Field(None, description="Selected knowledge space ids")
+    knowledge_space_scopes: list[dict[str, Any]] | None = Field(
+        None, description="Explicit knowledge space/folder/file scopes"
+    )
     files: list[SubmitFileSchema] | None = Field(None, description="Uploaded files list:")
     tools: list[LinsightToolSchema] | None = Field(None, description="List of available tools")
     # F035: per-task selected execution model id; None falls back to the tenant
@@ -81,6 +90,18 @@ class LinsightQuestionSubmitSchema(BaseModel):
             return []
         # Convert tool to dictionary format
         return [tool.model_dump() for tool in v]
+
+    @field_validator("knowledge_space_scopes", mode="before")
+    @classmethod
+    def validate_knowledge_space_scopes(cls, v: Any) -> list[dict[str, Any]] | None:
+        return normalize_knowledge_space_scopes(v)
+
+    @model_validator(mode="after")
+    def sync_space_ids_with_scopes(self):
+        # Explicit scopes are authoritative; never merge extra legacy/default space ids.
+        if self.knowledge_space_scopes is not None:
+            self.knowledge_space_ids = scope_space_ids(self.knowledge_space_scopes)
+        return self
 
 
 class DownloadFilesSchema(BaseModel):

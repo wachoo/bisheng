@@ -64,6 +64,9 @@ deploy:main:
   needs:
     - test:backend
     - test:frontend
+  # 每次发布重新克隆，避免复用构建目录时浅克隆状态损坏导致 fetch 失败
+  variables:
+    GIT_STRATEGY: clone
   tags:
     - gwork-deploy
   # 同一时间只允许一个发布；同时到的流水线排队而不是互相踩

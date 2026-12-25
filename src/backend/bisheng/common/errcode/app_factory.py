@@ -75,7 +75,10 @@ class AppSlugConflictError(AppFactoryError):
 
 class RemoteDifyInvalidUrlError(AppFactoryError):
     Code: int = 16117
-    Msg: str = "The Dify WebApp URL does not match an allowed origin, path or query"
+    Msg: str = (
+        "Check the HTTP or HTTPS link. For a protected share, paste the full link and ask an administrator "
+        "to verify the sharing policy."
+    )
 
 
 class RemoteDifySourcesUnavailableError(AppFactoryError):

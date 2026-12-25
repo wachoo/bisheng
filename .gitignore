@@ -100,8 +100,6 @@ typings/
 
 # dotenv environment variables file
 .env
-.env.test
-.env.ali
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
@@ -333,11 +331,6 @@ src/backend/migration_reports
 config-106120.yaml
 values-106120.yaml
 
-# Deployment-local backups and editor swap files
-*.bak-*
-*.swp
-docker/.env.bak
-
 # Local TLS trust anchor for the private-CA HTTPS deployment (never commit)
 /bisheng-ca.crt
 
@@ -349,7 +342,6 @@ base.Dockerfile.fast
 docker/.env.local*
 docker/.env.bak*
 docker/.env.gzb*
-docker/.env.gzb
 docker/.env.test*
 docker/.env.ali*
 docker/docker-compose.local*.yml

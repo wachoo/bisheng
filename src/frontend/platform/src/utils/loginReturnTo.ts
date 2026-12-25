@@ -25,14 +25,7 @@ function clear(): void {
     }
 }
 
-/**
- * Read, validate and consume the stored return target. Returns null when there
- * is nothing valid to go back to.
- *
- * Always consumes (one-shot): a value that fails validation is dropped rather
- * than left to be re-evaluated on the next login.
- */
-export function consumeLoginReturnTo(): string | null {
+function validLoginReturnTo(): string | null {
     let raw: string | null = null;
     let at: string | null = null;
     try {
@@ -41,11 +34,7 @@ export function consumeLoginReturnTo(): string | null {
     } catch {
         return null;
     }
-    if (!raw) {
-        clear();
-        return null;
-    }
-    clear();
+    if (!raw) return null;
 
     // Missing timestamp is treated as fresh: values written by an older client
     // build carry no timestamp, and dropping them would regress the flow.
@@ -67,6 +56,24 @@ export function consumeLoginReturnTo(): string | null {
     } catch {
         return null;
     }
+}
+
+/** Read the stored return target without consuming it (e.g. to preserve it across an SSO hop). */
+export function peekLoginReturnTo(): string | null {
+    return validLoginReturnTo();
+}
+
+/**
+ * Read, validate and consume the stored return target. Returns null when there
+ * is nothing valid to go back to.
+ *
+ * Always consumes (one-shot): a value that fails validation is dropped rather
+ * than left to be re-evaluated on the next login.
+ */
+export function consumeLoginReturnTo(): string | null {
+    const target = validLoginReturnTo();
+    clear();
+    return target;
 }
 
 /** Match only the consent route under the configured platform base path. */

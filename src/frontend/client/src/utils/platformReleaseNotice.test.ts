@@ -21,6 +21,8 @@ it("uses a revision-specific key and remembers dismissal", () => {
   markPlatformReleaseNoticeSeen(key);
   expect(isPlatformReleaseNoticeSeen(key)).toBe(true);
   expect(platformReleaseNoticeKey({ ...notice, revision: 3 })).not.toBe(key);
+  expect(platformReleaseNoticeKey(notice, "user-1")).not.toBe(platformReleaseNoticeKey(notice, "user-2"));
+  expect(platformReleaseNoticeKey(notice, "user-1")).toContain("user-1");
 });
 
 it("ignores missing keys and storage failures", () => {

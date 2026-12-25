@@ -1,3 +1,4 @@
+import { HealthLabel, usePulseText } from "../BoardHealth";
 import { beijingDate } from "../drilldownRange";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -40,6 +41,7 @@ export default function Directory({
   const [route, scope] = props.target.split(":"),
     isNew = route === "activity-new",
     category = kinds.includes(scope as AssetKind) ? (scope as AssetKind) : null;
+  const tr = usePulseText();
   const { t: planText } = useTranslation("boardPlans");
   const scopedDepartment = isNew && scope && !category ? scope : null;
   const [filter, setFilter] = useState("all"),
@@ -89,10 +91,10 @@ export default function Directory({
   const table = (
     <div className="va-body">
       <Table
-        heads={[
+        heads={[...[
           ...(showRanking ? ["排名"] : []), "资产名称", "资产类型", "归属部门", "首次正式发布日期",
           ...(showRanking ? ["使用次数", "好评率"] : []),
-        ].map(t)}
+        ].map(t), tr("title")]}
         rows={entries.map(({ a, uses, metric }, i) => {
           if (!i || uses !== entries[i - 1].uses) rank = i + 1;
           const reportDepartment = a.department_id == null ? undefined : owners.get(a.department_id);
@@ -106,6 +108,7 @@ export default function Directory({
               : owningDepartment ?? "—",
             dates.get(a.id) || "—",
             ...(showRanking ? [fmt(uses), <span title={fmt(metric.ratings) + " " + t("条回复")}>{pct(metric.rating)}</span>] : []),
+            <HealthLabel id={a.id} />,
           ];
         })}
       />

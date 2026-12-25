@@ -44,6 +44,7 @@ from bisheng.linsight.domain.models.linsight_session_version import (
     LinsightSessionVersion,
     LinsightSessionVersionDao,
     SessionVersionStatusEnum,
+    get_knowledge_space_scopes,
     get_run_thread_id,
     has_stored_run_thread_id,
     set_run_thread_id,
@@ -2150,9 +2151,11 @@ class LinsightWorkflowTask:
         """
         from bisheng.tool.domain.langchain.linsight_knowledge import SearchKnowledgeBase
 
+        knowledge_space_scopes = get_knowledge_space_scopes(session_model)
         for tool in tools:
             if isinstance(tool, SearchKnowledgeBase):
                 tool.knowledge_actor = getattr(self, "_knowledge_actor", None)
+                tool.knowledge_space_scopes = knowledge_space_scopes
 
         # Whether the code interpreter is actually bound this run (it is injected
         # through the current user permission policy). Everything that points the model at it —
@@ -2631,12 +2634,22 @@ class LinsightWorkflowTask:
         model is told it may search and what it is actually allowed to search stay
         in lockstep.
         """
+        from bisheng.knowledge.domain.schemas.knowledge_scope import scope_space_ids
         from bisheng.knowledge.domain.services.selected_knowledge import selected_knowledge, task_user_actor
         from bisheng.linsight.domain.services.unattended_run import is_unattended_run
         from bisheng.permission.domain.services.permission_action_service import PermissionActor
 
-        org_ids = session_model.organization_knowledge_ids or []
-        space_ids = session_model.knowledge_space_ids or []
+        scopes = get_knowledge_space_scopes(session_model)
+        org_ids = (
+            []
+            if scopes is not None
+            else [int(x) for x in (session_model.organization_knowledge_ids or [])]
+        )
+        space_ids = (
+            scope_space_ids(scopes)
+            if scopes is not None
+            else [int(x) for x in (session_model.knowledge_space_ids or [])]
+        )
         if not (org_ids or space_ids):
             return []
         tenant = session_model.tenant_id
@@ -2677,7 +2690,7 @@ class LinsightWorkflowTask:
         else:
             actor = await task_user_actor(session_model.user_id, tenant)
         self._knowledge_actor = actor
-        return await selected_knowledge(actor, org_ids, space_ids, actor=actor)
+        return await selected_knowledge(actor, org_ids, space_ids, actor=actor, route_by_actual_type=True)
 
     async def _resolve_knowledge_block(self, session_model: LinsightSessionVersion) -> str | None:
         """Render the user's accessible KBs into a prompt block advertising each

@@ -536,6 +536,15 @@ class AssistantAgent(AssistantUtils):
                             access_scope="per_user" if self.assistant.knowledge_auth else "shared",
                         )
                     )
+        scopes = getattr(self.assistant, "knowledge_space_scopes", None)
+        if scopes is not None:
+            from bisheng.knowledge.domain.schemas.knowledge_scope import normalize_knowledge_space_scopes
+            from bisheng.tool.domain.langchain.work_knowledge import WorkKnowledgeSearch
+
+            scopes = [item for item in normalize_knowledge_space_scopes(scopes) if item["space_id"] in space_ids]
+            space_ids = list(dict.fromkeys(item["space_id"] for item in scopes))
+            # Only the bound retriever enforces the configured file selection.
+            tools = [tool for tool in tools if not isinstance(getattr(tool, "tool_instance", tool), WorkKnowledgeSearch)]
         if space_ids:
             # File authorization is refreshed on every tool retrieval.
             from bisheng.knowledge.domain.services.space_flow_retrieval import build_space_knowledge_tool
@@ -546,6 +555,7 @@ class AssistantAgent(AssistantUtils):
                     description="在知识空间中检索与查询相关的文档内容。",
                     llm=self.llm,
                     space_ids=space_ids,
+                    knowledge_space_scopes=scopes,
                     identity_user_id=self.invoke_user_id if self.assistant.knowledge_auth else self.assistant.user_id,
                     invoke_user_id=self.invoke_user_id,
                     tenant_id=self.assistant.tenant_id,
@@ -767,11 +777,21 @@ class AssistantAgent(AssistantUtils):
             if total > self.assistant.max_token and i < len(messages) - 1:
                 break
             start = i
-        # Drop any partial round from the front so the model never sees an
-        # orphaned tool call/result pair. The current question is always last.
-        while start < len(messages) - 1 and not isinstance(messages[start], HumanMessage):
-            start += 1
-        return messages[start:]
+        while start < len(messages):
+            first = messages[start]
+            if isinstance(first, HumanMessage):
+                break
+            if isinstance(first, ToolMessage):
+                start += 1
+                continue
+            if isinstance(first, AIMessage) and first.tool_calls:
+                # Drop the rest of a partial tool round up to the next user question.
+                start += 1
+                while start < len(messages) and not isinstance(messages[start], HumanMessage):
+                    start += 1
+                continue
+            break
+        return messages[start:] if start < len(messages) else messages[-1:]
 
     async def run(
         self, query: str | list, chat_history: list | None = None, callback: Callbacks = None

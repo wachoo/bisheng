@@ -1,6 +1,7 @@
 // @ts-strict-ignore
 import { Button } from '@bisheng/ui';
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
+import { AssetHealth } from "@/components/AssetHealth";
 import { PermissionDialog } from "@/components/bs-comp/permission/PermissionDialog";
 import { hasResourceAction,useResourceActions } from "@/components/bs-comp/permission/useResourceActions";
 
@@ -56,6 +57,7 @@ export default function Header({ loca, onSave, onLine, onTabChange, canEdit: can
             <Button variant="outlined" size="medium" onClick={() => window.history.length > 1 ? navigate(-1) : navigate('/build/apps')} color="default" iconOnly><Outlined.Left className="h-4 w-4" /></Button>
             <AppAvator id={assistantState.name} url={assistantState.viewLogo || assistantState.logo} flowType={5} className="ml-4"></AppAvator>
             <span id="app-title" className="bisheng-title">{assistantState.name}</span>
+            {assistantId && assistantState.status === OnlineState.OnLine && <AssetHealth assetKey={`assistant:${assistantId}`} />}
             {/* edit dialog */}
             <Dialog open={editShow} onOpenChange={setEditShow}>
                 <DialogTrigger asChild>

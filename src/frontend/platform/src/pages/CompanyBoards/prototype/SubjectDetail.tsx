@@ -1,3 +1,4 @@
+import { HealthHistory, HealthLabel, useBoardHealth, usePulseText } from "../BoardHealth";
 import { rangeDays, skillPeriod } from "../drilldownRange";
 import { BoardLayerContext, useLayerPage } from "../BoardLayerContext";
 import { Fragment, useContext, useState, type ReactNode } from "react";
@@ -15,9 +16,10 @@ import {
   kinds,
   kindNames,
   pct,
+  tokenDisplay,
   useDetailTrends,
 } from "./ActivityData";
-import { Link, Panel, Table } from "./ActivityWidgets";
+import { Link, Panel, Table, useText } from "./ActivityWidgets";
 import { annualReleases, releaseKind } from "./StrategyModel";
 import { stamp } from "./MonitorParts";
 import type { PrototypeDetailProps } from "./types";
@@ -145,12 +147,17 @@ function Card({
 function Asset(
   props: PrototypeDetailProps & { id: string; params: URLSearchParams },
 ) {
+  const pulse = useBoardHealth();
+  const tr = usePulseText();
   const { data, id, params, open } = props,
-    asset = data.assets.find((a) => a.id === id);
+    asset = data.assets.find((a) => a.id === id) ?? pulse.assets.get(id);
+  const statusLine = <div>
+    <p className="al-caption">{tr("title")} · <HealthLabel id={id} details /></p>
+    <HealthHistory id={id} board={props.board} />
+  </div>;
   const { t } = useTranslation("activityCharts");
   const { t: tBoard } = useTranslation("companyBoards");
   const { active } = useContext(BoardLayerContext);
-  const { t: tMonitor } = useTranslation("companyBoards", { keyPrefix: "monitorView" });
   const [status, setStatus] = useState(""),
     [search, setSearch] = useState(""),
     [page, setPage] = useLayerPage();
@@ -215,8 +222,9 @@ function Asset(
   </Card>;
   if (!isExecutionApplicable(asset)) {
     return <Panel title={asset.name}>
+      {statusLine}
       <Definitions rows={[[ownerLabel, ownerField]]} />
-      <p className="al-empty">{tMonitor("externalObservation")}</p>
+      <p className="al-empty">{tr("unobserved")}</p>
     </Panel>;
   }
   const period = trends.data?.total;
@@ -225,6 +233,7 @@ function Asset(
   if (query.isError)
     return (
       <>
+        {statusLine}
         {skill ? skillContent : <Definitions rows={[[ownerLabel, ownerField]]} />}
         <p className="al-empty">
           <button className="al-link" onClick={() => void query.refetch()}>
@@ -243,23 +252,11 @@ function Asset(
     ),
     failed = dates.reduce((n, d) => n + d.failed, 0),
     total = success + failed;
-  const health = !known
-    ? "未监测"
-    : !total
-      ? "暂无执行"
-      : worker
-        ? success / total >= 0.98
-          ? "正常"
-          : success / total >= 0.95
-            ? "关注"
-            : "异常"
-        : failed / total > 0.05
-          ? "异常"
-          : "正常";
   const range = dep ? depName(dep) : t("全部使用部门");
   const days = rangeDays(props.range, data.cutoff, dates[0]?.date);
   const controls = (
     <div className="al-toolbar">
+      {statusLine}
       {!skill && (
         <span className="al-caption">
           {kindNames[asset.kind]} · {range}
@@ -346,7 +343,7 @@ function Asset(
         <section className="wm" data-wm-main>
           <div className="wm-head">
             <h2>数字员工运行监控</h2>
-            <span className="wm-badge">{health}</span>
+            <span className="wm-badge"><HealthLabel id={id} /></span>
           </div>
           <div className="wm-summary">
             {wmKpi(
@@ -529,7 +526,7 @@ function Asset(
             <Card title={kb ? "知识库运行" : "工具运行"}>
               <Definitions
                 rows={[
-                  ["运行状态", health],
+                  [tr("title"), <HealthLabel id={id} />],
                   ["统计范围", range],
                   [
                     "成功 / 失败",
@@ -582,6 +579,9 @@ function Department(
   const trends = useDetailTrends(props.board);
   const usage = tab === "usage";
   const point = trends.data?.total;
+  const text = useText();
+  const display = tokenDisplay(aggregation(point).tokens, text);
+  const tokens = aggregation(point, undefined, id).tokens;
   const { t } = useTranslation("companyBoards");
   const owner = (n: number | null) =>
     n == null
@@ -637,7 +637,9 @@ function Department(
             {n}
           </button>
         ))}
-        {usage && <span className="al-caption">Token · {fmt(aggregation(point, undefined, id).tokens)}</span>}
+        {usage && <span className="al-caption" title={display.exact(tokens)}>
+          {text("productionTokens")} · {display.format(tokens)}{tokens !== null && " " + display.unit}
+        </span>}
       </div>
       <Panel
         title={
@@ -680,8 +682,9 @@ function Department(
                   "发布部门",
                   "使用次数",
                   ...(kind === "skill" ? [] : ["失败（次）"]),
+                  t("pulse.title"),
                 ]
-              : ["资产名称", "类型", "首次发布部门", "首次发布日期"]
+              : ["资产名称", "类型", "首次发布部门", "首次发布日期", t("pulse.title")]
           }
           rows={items.map(({ a, used, failures }) => [
             catalog.has(a.id) ? <Link
@@ -711,6 +714,7 @@ function Department(
                     : [a.kind === "skill" ? "—" : fmt(failures)]),
                 ]
               : [a.published_at || "—"]),
+            <HealthLabel id={a.id} />,
           ])}
         />
       </Panel>

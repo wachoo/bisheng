@@ -38,7 +38,7 @@ class TestSocket {
 }
 
 let sequence = 0;
-function openConversation(flowType: number, awaitingFirstToken = false, isNew = false, connecting = false) {
+function openConversation(flowType: number, awaitingFirstToken = false, connecting = false, isNew = false) {
     const chatId = `stream-stop-${++sequence}`;
     const wrapper = ({ children }: { children: ReactNode }) => (
         <RecoilRoot initializeState={({ set }) => {
@@ -74,7 +74,7 @@ function openConversation(flowType: number, awaitingFirstToken = false, isNew = 
 beforeEach(() => { Object.defineProperty(window, 'WebSocket', { value: TestSocket, configurable: true }); });
 
 test.each([false, true])('a question during reconnect uses the pending socket once (transport open: %s)', (transportOpen) => {
-    const { result, socket, chatId, unmount } = openConversation(5, true, false, true);
+    const { result, socket, chatId, unmount } = openConversation(5, true, true);
     if (transportOpen) {
         socket.readyState = TestSocket.OPEN;
         act(() => socket.onopen?.());
@@ -97,7 +97,7 @@ test.each([false, true])('a question during reconnect uses the pending socket on
 });
 
 test('a stopped question waiting for connection is never replayed', () => {
-    const { result, socket, chatId, unmount } = openConversation(5, true, false, true);
+    const { result, socket, chatId, unmount } = openConversation(5, true, true);
     act(() => result.current.submit({ action: 'skill_input', input: 'cancelled', data: { chat_id: chatId, inputs: { input: 'cancelled' } } }));
     act(() => result.current.submit({ action: 'stop' }));
     socket.readyState = TestSocket.OPEN;
@@ -112,7 +112,7 @@ test('a stopped question waiting for connection is never replayed', () => {
 
 test.each([5, 10])('flow type %s applies a generated title to an unchanged row', async (flowType) => {
     jest.mocked(genTitle).mockResolvedValueOnce({ title: 'Generated title' });
-    const { result, socket, chatId, unmount } = openConversation(flowType, false, true);
+    const { result, socket, chatId, unmount } = openConversation(flowType, false, false, true);
     await act(async () => { socket.receive({ category: 'stream_msg', type: 'end', message: 'Answer' }); });
     expect(result.current.conversations[0].title).toBe('Generated title');
     unmount();
@@ -123,7 +123,7 @@ test.each([5, 10])('flow type %s ignores late titles after renaming or deletion'
     for (const title of ['Saved title', 'New Chat', null]) {
         let finish!: (value: { title: string }) => void;
         jest.mocked(genTitle).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-        const { result, socket, chatId, unmount } = openConversation(flowType, false, true);
+        const { result, socket, chatId, unmount } = openConversation(flowType, false, false, true);
         act(() => socket.receive({ category: 'stream_msg', type: 'end', message: 'Answer' }));
         act(() => result.current.updateConversations((prev) => title === null ? [] : prev.map(row => ({ ...row, title }))));
         await act(async () => { finish({ title: 'Late generated title' }); });

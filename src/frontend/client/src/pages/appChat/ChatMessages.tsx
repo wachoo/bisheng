@@ -20,6 +20,7 @@ import { ClientUserActions } from "./components/ClientUserActions";
 import { emitAreaTextEvent, EVENT_TYPE } from "./useAreaText";
 import { useMemo } from "react";
 import { useRecoilValue } from "recoil";
+import appStore from "~/store";
 import type { CitationReferencesDesktopPayload } from "~/components/Chat/Messages/Content/CitationReferencesDrawer";
 import { SelectionMessagesProvider, SelectAllBelowBanner } from "~/components/Chat/MessageSelection";
 import type { SelectableMessage } from "~/hooks/useMessageSelection";

@@ -20,7 +20,12 @@ from bisheng.core.config.multi_tenant import MultiTenantConf
 from bisheng.core.config.open_platform import OpenApiConf, OpenMcpConf, OpenPlatformConf
 from bisheng.core.config.openfga import OpenFGAConf
 from bisheng.core.config.reconcile import ReconcileConf
-from bisheng.core.config.remote_dify import DEFAULT_REMOTE_DIFY_PATH_PREFIXES, RemoteDifyConf, RemoteDifySource
+from bisheng.core.config.remote_dify import (
+    DEFAULT_REMOTE_DIFY_PATH_PREFIXES,
+    RemoteDifyConf,
+    RemoteDifySource,
+    RemoteLinksConf,
+)
 from bisheng.core.config.secret_crypto import (  # noqa: F401
     CredentialConfigurationError,
     CredentialDecryptionError,
@@ -1354,6 +1359,7 @@ class Settings(BaseModel):
     # wiring. Sibling key of open_platform, never merged with it — any
     # combination of the two must boot (AC-61).
     app_runtime: AppRuntimeConf = AppRuntimeConf()
+    remote_links: RemoteLinksConf = Field(default_factory=RemoteLinksConf, validate_default=True)
     remote_dify: RemoteDifyConf = Field(default_factory=RemoteDifyConf, validate_default=True)
     open_mcp: OpenMcpConf = OpenMcpConf()
     openfga: OpenFGAConf = OpenFGAConf()
@@ -1366,6 +1372,14 @@ class Settings(BaseModel):
     metric_log: MetricLogConf = MetricLogConf()
     sandbox_conf: SandboxConf = Field(default_factory=SandboxConf)
 
+    @field_validator("remote_links", mode="after")
+    @classmethod
+    def trusted_share_sources_from_env(cls, config: RemoteLinksConf) -> RemoteLinksConf:
+        raw = os.getenv("BS_REMOTE_LINKS_TRUSTED_SOURCES", "").strip()
+        if not raw:
+            return config
+        return RemoteLinksConf(trusted_share_sources=json.loads(raw))
+
     @field_validator("remote_dify", mode="after")
     @classmethod
     def match_remote_dify_ingress_origins(cls, config: RemoteDifyConf) -> RemoteDifyConf:
@@ -1373,10 +1387,11 @@ class Settings(BaseModel):
         if not origins:
             return config
         ingress_config = RemoteDifyConf(
+            disabled_hosts=config.disabled_hosts,
             sources=tuple(
                 RemoteDifySource(origin=origin, webapp_path_prefixes=DEFAULT_REMOTE_DIFY_PATH_PREFIXES)
                 for origin in origins
-            )
+            ),
         )
         if config.sources:
             if {source.origin for source in config.sources} != {source.origin for source in ingress_config.sources}:

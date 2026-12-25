@@ -176,7 +176,7 @@ export default function MainLayout() {
   const releaseNotice =
     (config as { platform_release_note?: PlatformReleaseNotice | null } | undefined)
       ?.platform_release_note ?? null;
-  const releaseNoticeKey = releaseNotice ? platformReleaseNoticeKey(releaseNotice) : "";
+  const releaseNoticeKey = releaseNotice ? platformReleaseNoticeKey(releaseNotice, user?.id) : "";
   const [noticeDismissed, setNoticeDismissed] = useState(false);
   const [releaseNoticeDismissed, setReleaseNoticeDismissed] = useState("");
   let rememberedNotice = false;
@@ -477,21 +477,21 @@ export default function MainLayout() {
           if (!open) closeReleaseNotice();
         }}
       >
-        <DialogContent className="sm:max-w-md w-[calc(100%-40px)] rounded-2xl mx-auto top-[50%] -translate-y-[50%]">
+        <DialogContent className="sm:max-w-xl w-[calc(100%-40px)] rounded-2xl mx-auto top-[50%] -translate-y-[50%]">
           <DialogHeader>
-            <DialogTitle className="text-center text-lg font-medium">
+            <DialogTitle className="pr-6 text-left text-lg font-medium">
               {releaseNotice?.title?.trim() || localize("com_platform_release_notice.title")}
             </DialogTitle>
           </DialogHeader>
-          <div className="py-6 px-2">
+          <div className="max-h-[60vh] overflow-y-auto overscroll-contain py-4">
             {releaseNotice?.version ? (
-              <div className="mb-2 text-center text-xs text-gray-500">v{releaseNotice.version}</div>
+              <div className="mb-3 text-left text-xs text-gray-500">v{releaseNotice.version}</div>
             ) : null}
-            <div className="text-sm text-gray-700 leading-relaxed text-center whitespace-pre-wrap">
+            <div className="whitespace-pre-wrap text-left text-sm leading-relaxed text-gray-700 [overflow-wrap:anywhere]">
               {releaseNotice?.content ?? ""}
             </div>
           </div>
-          <DialogFooter className="sm:justify-center flex-row justify-center pb-2">
+          <DialogFooter className="flex-row justify-end pb-2">
             <Button onClick={closeReleaseNotice} className="w-[120px] rounded-full">
               {localize("com_auth.got_it")}
             </Button>

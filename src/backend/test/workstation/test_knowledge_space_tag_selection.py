@@ -61,7 +61,7 @@ async def test_invalid_or_empty_tag_never_widens_scope(monkeypatch):
     build.assert_not_awaited()
 
 
-@pytest.mark.parametrize("tagged", [False, True, "empty", "error"])
+@pytest.mark.parametrize("tagged", [False, True, "empty", "error", "file"])
 async def test_both_indexes_receive_scope_before_retrieval(monkeypatch, tagged):
     from langchain_core.documents import Document
 
@@ -102,9 +102,15 @@ async def test_both_indexes_receive_scope_before_retrieval(monkeypatch, tagged):
     visibility = IndexFilter(
         strategy="in", milvus_expr="document_id in [40,41]", es_filter=[{"terms": {"metadata.document_id": [40, 41]}}]
     )
-    monkeypatch.setattr(KnowledgeFileVisibilityService, "build_index_prefilter", AsyncMock(return_value=visibility))
+    build_visibility = AsyncMock(return_value=visibility)
+    monkeypatch.setattr(KnowledgeFileVisibilityService, "build_index_prefilter", build_visibility)
     monkeypatch.setattr(KnowledgeFileVisibilityService, "_config", MagicMock())
     post_filter = AsyncMock(return_value={40})
+    nodes = None
+    if tagged == "file":
+        nodes = [{"space_id": 7, "type": "file", "node_id": 40}]
+        monkeypatch.setattr(space_flow_retrieval, "resolve_scope", AsyncMock(return_value={40}))
+        post_filter.return_value = {40, 41}
     monkeypatch.setattr(KnowledgeFileVisibilityService, "post_filter_retrievable_files", post_filter)
     scope = IndexFilter(
         strategy="in", milvus_expr="document_id in [40]", es_filter=[{"terms": {"metadata.document_id": [40]}}]
@@ -117,7 +123,8 @@ async def test_both_indexes_receive_scope_before_retrieval(monkeypatch, tagged):
     monkeypatch.setattr(KnowledgeSpaceTagFilterService, "build_index_prefilter", prefilter)
     _, docs, failures = await module.WorkStationService.queryChunksFromDB(
         "question",
-        UseKnowledgeBaseParam(knowledge_space_ids=[7], knowledge_space_tag_filters={7: 11} if tagged else {}),
+        UseKnowledgeBaseParam(knowledge_space_ids=[7], knowledge_space_tag_filters={7: 11} if tagged else {},
+                              knowledge_space_scopes=nodes),
         1000,
         MagicMock(),
     )
@@ -130,6 +137,8 @@ async def test_both_indexes_receive_scope_before_retrieval(monkeypatch, tagged):
         return
     assert [doc.page_content for doc in docs] == ["tagged hit"] and failures == []
     post_filter.assert_awaited_once_with(7, {40, 41})
+    if nodes:
+        build_visibility.assert_awaited_once_with(7, [40])
     if tagged:
         assert calls[0]["expr"] == f"({visibility.milvus_expr}) and ({scope.milvus_expr})"
         assert calls[1]["filter"] == visibility.es_filter + scope.es_filter
@@ -237,13 +246,34 @@ async def test_daily_selection_routes_by_actual_type_not_request_list(monkeypatc
     from bisheng.database.models.group_resource import ResourceTypeEnum
     from bisheng.database.models.tag import TagDao
     from bisheng.knowledge.domain.models.knowledge_file import KnowledgeFileDao
+    from bisheng.knowledge.domain.services import selected_knowledge as selected_module
+    from bisheng.knowledge.domain.services.knowledge_file_visibility_service import KnowledgeFileVisibilityService
     from bisheng.knowledge.domain.services.knowledge_space_tag_filter_service import KnowledgeSpaceTagFilterService
+    from bisheng.permission.domain.services.permission_action_service import PermissionActor
     from bisheng.workstation.domain.services import chat_service as module
 
     monkeypatch.setattr(KnowledgeSpaceTagFilterService, "validate_selection", AsyncMock())
     monkeypatch.setattr(
-        "bisheng.knowledge.domain.services.selected_knowledge.selected_knowledge",
-        AsyncMock(return_value=[SimpleNamespace(id=7, name="space", description="", type=3)]),
+        selected_module.KnowledgeDao,
+        "aget_list_by_ids",
+        AsyncMock(
+            return_value=[
+                SimpleNamespace(id=7, name="space", description="", type=3, tenant_id=1),
+                SimpleNamespace(id=8, name="retired personal", description="", type=2, tenant_id=1),
+            ]
+        ),
+    )
+    actor = PermissionActor(user_id=1, current_tenant_id=1)
+    monkeypatch.setattr(selected_module, "resolve_permission_actor", AsyncMock(return_value=actor))
+    monkeypatch.setattr(
+        selected_module,
+        "batch_check_business_actions",
+        AsyncMock(return_value={"7": {"visible"}}),
+    )
+    monkeypatch.setattr(
+        KnowledgeFileVisibilityService,
+        "post_filter_visible_files",
+        AsyncMock(return_value={40}),
     )
     monkeypatch.setattr(KnowledgeFileDao, "aget_file_by_filters", AsyncMock(return_value=[SimpleNamespace(id=40)]))
     seen_types = []
@@ -252,7 +282,7 @@ async def test_daily_selection_routes_by_actual_type_not_request_list(monkeypatc
     )
     # A space picked from the legacy "organization" list is still a space.
     result = await module._resolve_user_kb_selection(
-        SimpleNamespace(use_knowledge_base=UseKnowledgeBaseParam(organization_knowledge_ids=[7])),
+        SimpleNamespace(use_knowledge_base=UseKnowledgeBaseParam(organization_knowledge_ids=[7, 8])),
         SimpleNamespace(user_id=1, tenant_id=1),
     )
     assert [kb["id"] for kb in result] == [7]

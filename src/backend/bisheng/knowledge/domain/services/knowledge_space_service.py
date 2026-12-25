@@ -3471,6 +3471,60 @@ class KnowledgeSpaceService(KnowledgeUtils):
             )
             raise
 
+    async def _search_parent_paths(
+        self,
+        space: Knowledge,
+        items: list[KnowledgeFile],
+        *,
+        system_scope: bool,
+    ) -> dict[int, list[dict]]:
+        """Return only complete, navigable paths for the visible search page."""
+
+        def ancestor_ids(item: KnowledgeFile) -> tuple[int, ...] | None:
+            if item.knowledge_id != space.id or item.tenant_id is None or item.tenant_id != space.tenant_id:
+                return None
+            path = item.file_level_path or ""
+            if path in ("", "/"):
+                return () if item.level == 0 else None
+            # Reject malformed or oversized IDs before building the IN query.
+            if not re.fullmatch(r"(?:/[1-9][0-9]{0,17})+", path):
+                return None
+            ids = tuple(map(int, path[1:].split("/")))
+            if len(ids) != item.level or item.id in ids or len(set(ids)) != len(ids):
+                return None
+            return ids
+
+        paths = {item.id: ids for item in items if (ids := ancestor_ids(item)) is not None}
+        folder_ids = {folder_id for ids in paths.values() for folder_id in ids}
+        if not folder_ids:
+            return {item_id: [] for item_id in paths}
+        if self.knowledge_file_repo is None:
+            raise RuntimeError("KnowledgeFileRepository is required for search paths")
+
+        rows = await self.knowledge_file_repo.find_by_ids(sorted(folder_ids))
+        folder_paths = {row.id: ancestor_ids(row) for row in rows}
+        folders = [
+            row
+            for row in rows
+            if row.file_type == FileType.DIR.value
+            and (row.file_name or "").strip()
+            and folder_paths[row.id] is not None
+        ]
+        # Entering a folder requires the same visible action as listing it.
+        if not system_scope:
+            folders = await self._filter_visible_child_items(
+                folders, space_id=space.id, context={"verified_space": space}
+            )
+
+        # Recheck each link, including its full prefix, in case a folder moved
+        # between the search and the batch read. Never expose a partial path.
+        by_id = {folder.id: folder for folder in folders}
+        return {
+            item_id: [{"id": fid, "name": by_id[fid].file_name} for fid in ids]
+            for item_id, ids in paths.items()
+            if all(fid in by_id and folder_paths[fid] == ids[:index] for index, fid in enumerate(ids))
+        }
+
     async def search_space_children(
         self,
         space_id: int,
@@ -3482,6 +3536,7 @@ class KnowledgeSpaceService(KnowledgeUtils):
         file_status: list[int] | None = None,
         order_field: str = "file_type",
         order_sort: str = "asc",
+        include_path: bool = False,
     ) -> dict:
         system_scope = bool(self.login_user.is_global_super) and not _f066_data_scope_narrowed()
         parent_folder = None
@@ -3596,6 +3651,10 @@ class KnowledgeSpaceService(KnowledgeUtils):
             page_items,
             space_creator_user_id=space.user_id,
         )
+        if include_path:
+            paths = await self._search_parent_paths(space, page_items, system_scope=system_scope)
+            for item in data:
+                item["parent_path"] = paths.get(item["id"])
         # `total` is intentionally dropped (INV-6): an accurate post-ReBAC-filter
         # count requires materialising every match, which is exactly what the
         # batch-scan avoids. Both consumers (client useFileManager, F030

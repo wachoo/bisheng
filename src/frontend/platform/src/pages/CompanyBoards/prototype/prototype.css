@@ -684,6 +684,8 @@
 #ai-leader th[aria-sort=ascending] .wr-sort,#ai-leader th[aria-sort=descending] .wr-sort{color:var(--al-blue);font-weight:700}
 #ai-leader .wr-sort span{font-size:11px}
 #ai-leader .wr-status{display:inline-flex;align-items:center;gap:5px;font-size:12px}
+#ai-leader .wr-status.wr-details{flex-wrap:wrap;white-space:normal;max-width:28rem;line-height:1.5}
+#ai-leader .wr-status.wr-details small{white-space:normal}
 #ai-leader .wr-status i{width:8px;height:8px;background:var(--al-muted);border-radius:50%}
 #ai-leader .wr-status.wr-ok i{background:var(--al-success)}#ai-leader .wr-status.wr-watch i{background:var(--al-amber)}#ai-leader .wr-status.wr-error i{background:var(--al-danger)}
 #ai-leader .wr-filters,#ai-leader .wr-query{display:flex;align-items:center;gap:12px}

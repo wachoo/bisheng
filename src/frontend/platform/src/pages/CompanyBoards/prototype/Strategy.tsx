@@ -1,3 +1,4 @@
+import { HealthLabel } from "../BoardHealth";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
@@ -338,14 +339,14 @@ export default function Strategy({ data, period, open, registers, board }: Proto
                     <div id="top-rows">
                       {rank ? (
                         workerRanks.slice(0, 3).map((r) => {
-                          const { rating, health } = aggregation(trend, r.id);
+                          const { rating } = aggregation(trend, r.id);
                           return <button key={r.id} className="employee-rank" onClick={() => open("asset:" + r.id, r.name)}>
                             <span className="rank-index">{String(workerRanks.findIndex(w => w.count === r.count) + 1).padStart(2, "0")}</span>
                             <span className="rank-employee">
                               <strong>{r.name}</strong>
                               <span className="employee-detail">
                                 <span>好评率 {percentage(rating)}</span>
-                                <span className="employee-health" data-health={health}>{health}</span>
+                                <HealthLabel id={r.id} />
                               </span>
                             </span>
                             <span className="employee-count">{r.count}<small>次</small></span>

@@ -1,7 +1,11 @@
 import type { PlatformReleaseNotice } from "~/@types/chat";
 
-export function platformReleaseNoticeKey(notice: PlatformReleaseNotice): string {
-  return `platform_release_notice_seen:${notice.revision}:${notice.version}:${notice.published_at ?? ""}`;
+export function platformReleaseNoticeKey(
+  notice: PlatformReleaseNotice,
+  userId?: string | number | null,
+): string {
+  const scope = userId == null || userId === "" ? "anonymous" : String(userId);
+  return `platform_release_notice_seen:${scope}:${notice.revision}:${notice.version}:${notice.published_at ?? ""}`;
 }
 
 export function isPlatformReleaseNoticeSeen(key: string): boolean {

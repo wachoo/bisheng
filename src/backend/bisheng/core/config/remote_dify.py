@@ -1,7 +1,8 @@
-"""Environment-owned origins for browser-embedded Dify WebApps."""
+"""Environment-owned browser policies for Dify embeds and trusted share redirects."""
 
 import ipaddress
 import re
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -15,9 +16,11 @@ _AUTHORITY = re.compile(r"(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]+)?")
 _QUERY_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 _AUTH_QUERY_KEYS = {
     "accesskey",
+    "accesskeyid",
     "apikey",
     "authorization",
     "auth",
+    "authkey",
     "bearer",
     "clientsecret",
     "code",
@@ -25,7 +28,9 @@ _AUTH_QUERY_KEYS = {
     "jwt",
     "key",
     "nonce",
+    "passwd",
     "password",
+    "pwd",
     "secret",
     "session",
     "sessionid",
@@ -34,6 +39,13 @@ _AUTH_QUERY_KEYS = {
     "state",
     "ticket",
 }
+
+
+def credential_query_key(key: str) -> bool:
+    normalized = re.sub(r"[^a-z0-9]", "", key.lower())
+    return normalized in _AUTH_QUERY_KEYS or any(
+        part in normalized for part in ("token", "password", "secret", "signature", "saml", "oauth", "apikey")
+    )
 
 
 def remote_dify_url_is_clean(value: str) -> bool:
@@ -69,12 +81,10 @@ def remote_dify_path_segments(path: str) -> tuple[str, ...]:
     return segments
 
 
-class RemoteDifySource(BaseModel):
+class _RemoteOrigin(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     origin: str
-    webapp_path_prefixes: tuple[str, ...] = Field(min_length=1)
-    allowed_query_keys: tuple[str, ...] = ()
 
     @field_validator("origin")
     @classmethod
@@ -85,6 +95,38 @@ class RemoteDifySource(BaseModel):
         if parts.path not in {"", "/"}:
             raise ValueError("Origins cannot contain a path")
         return remote_dify_origin(parts)
+
+
+class TrustedShareSource(_RemoteOrigin):
+    """Exact redirect destination, independent of Dify iframe and heartbeat permissions."""
+
+    path: str
+    allowed_auth_params: tuple[Literal["auth"]]
+    open_mode: Literal["redirect"] = "redirect"
+
+    @field_validator("path")
+    @classmethod
+    def exact_path(cls, value: str) -> str:
+        remote_dify_path_segments(value)
+        return value
+
+
+class RemoteLinksConf(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    trusted_share_sources: tuple[TrustedShareSource, ...] = ()
+
+    @model_validator(mode="after")
+    def unique_routes(self):
+        routes = {(item.origin, item.path) for item in self.trusted_share_sources}
+        if len(routes) != len(self.trusted_share_sources):
+            raise ValueError("Duplicate share route")
+        return self
+
+
+class RemoteDifySource(_RemoteOrigin):
+    webapp_path_prefixes: tuple[str, ...] = Field(min_length=1)
+    allowed_query_keys: tuple[str, ...] = ()
 
     @field_validator("webapp_path_prefixes")
     @classmethod
@@ -100,12 +142,7 @@ class RemoteDifySource(BaseModel):
     @classmethod
     def validate_query_keys(cls, keys: tuple[str, ...]) -> tuple[str, ...]:
         for key in keys:
-            normalized = re.sub(r"[_-]", "", key.lower())
-            if (
-                not _QUERY_KEY.fullmatch(key)
-                or normalized in _AUTH_QUERY_KEYS
-                or any(part in normalized for part in ("token", "password", "secret", "signature", "saml", "oauth"))
-            ):
+            if not _QUERY_KEY.fullmatch(key) or credential_query_key(key):
                 raise ValueError("Dify URL query keys cannot carry credentials")
         return keys
 
@@ -114,6 +151,18 @@ class RemoteDifyConf(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     sources: tuple[RemoteDifySource, ...] = ()
+    disabled_hosts: tuple[str, ...] = ()
+
+    @field_validator("disabled_hosts")
+    @classmethod
+    def validate_disabled_hosts(cls, hosts: tuple[str, ...]) -> tuple[str, ...]:
+        result = []
+        for host in hosts:
+            parts = urlsplit("https://" + host)
+            if parts.netloc != host or parts.port is not None or not remote_dify_url_is_clean(host):
+                raise ValueError("Disabled hosts must not include a scheme, path or port")
+            result.append(urlsplit(remote_dify_origin(parts)).hostname)
+        return tuple(result)
 
     @model_validator(mode="after")
     def validate_unique_origins(self):

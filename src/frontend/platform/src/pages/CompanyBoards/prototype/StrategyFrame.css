@@ -258,10 +258,5 @@ button:focus-visible,a:focus-visible { outline:2px solid var(--al-blue); outline
 .rank-employee { min-width: 0; display: grid; gap: 5px; }
 .rank-employee strong { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .employee-detail { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--al-muted); font-size: 12px; }
-.employee-health { display: inline-flex; align-items: center; gap: 5px; }
-.employee-health::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--al-muted); }
-.employee-health[data-health="正常"]::before { background: var(--al-teal); }
-.employee-health[data-health="关注"]::before { background: var(--al-amber); }
-.employee-health[data-health="异常"]::before { background: var(--al-red, #c33f45); }
 .employee-count { font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .employee-count small { margin-inline-start: 4px; font-size: 12px; font-weight: 400; color: var(--al-muted); }

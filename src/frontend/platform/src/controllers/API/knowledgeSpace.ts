@@ -162,6 +162,7 @@ export interface KnowledgeSpaceChild {
   has_failed_files?: boolean;
   has_abnormal_files?: boolean;
   has_processing_files?: boolean;
+  parent_path?: { id: number; name: string }[] | null;
 }
 
 export interface KnowledgeChildrenQuery {

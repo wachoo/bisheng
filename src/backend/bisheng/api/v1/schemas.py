@@ -14,6 +14,7 @@ from bisheng.database.models.message import ChatMessageRead
 from bisheng.database.models.tag import Tag
 from bisheng.knowledge.domain.models.knowledge import KnowledgeRead
 from bisheng.knowledge.domain.schemas.knowledge_rag_schema import Metadata
+from bisheng.knowledge.domain.schemas.knowledge_scope import KnowledgeScope
 from bisheng.tool.domain.models.gpts_tools import GptsToolsRead
 
 
@@ -305,6 +306,10 @@ class AssistantUpdateReq(BaseModel):
     )
     knowledge_list: list[int] | None = Field(
         default=None, description="The knowledge base uponIDlist, forNonethen do not update"
+    )
+    knowledge_space_scopes: list[KnowledgeScope] | None = Field(
+        default=None,
+        description="F125: explicit knowledge space/folder/file scopes; None = do not update, [] = no spaces",
     )
     knowledge_auth: bool | None = Field(
         default=None,

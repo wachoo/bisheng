@@ -17,6 +17,13 @@ def image_bytes(image_format="PNG"):
 
 
 class AssistantAttachmentTest(IsolatedAsyncioTestCase):
+    def setUp(self):
+        from bisheng.common.services.config_service import ConfigService
+
+        patcher = patch.object(ConfigService, "get_from_db", lambda *_: {})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     async def test_attachment_requires_visible_assistant_before_processing(self):
         from bisheng.api.services.assistant_agent import AssistantAgent
         from bisheng.api.v1.assistant import AssistantService, prepare_chat_attachment
@@ -87,7 +94,7 @@ class AssistantAttachmentTest(IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.prepare("run.exe", b"file")
         with self.assertRaises(ValueError):
-            files.model_input("read", [{"kind": "paste", "name": "test", "content": "a" * 60000}])
+            files.model_input("read", [{"kind": "paste", "name": "test", "content": "a" * files.MAX_TEXT}])
         with self.assertRaises(ValueError):
             files.model_input(
                 "read",
@@ -99,6 +106,16 @@ class AssistantAttachmentTest(IsolatedAsyncioTestCase):
                     }
                 ],
             )
+
+    async def test_document_limit_reads_system_config(self):
+        from bisheng.common.services.config_service import ConfigService
+
+        with patch.object(ConfigService, "get_from_db", lambda *_: {"assistant_attachment_max_size_mb": 1}):
+            with self.assertRaisesRegex(ValueError, "超过 1 MB"):
+                await self.prepare("deck.pptx", b"x" * (1024 * 1024 + 1))
+        with patch.object(ConfigService, "get_from_db", lambda *_: {}):
+            with self.assertRaisesRegex(ValueError, "超过 10 MB"):
+                await self.prepare("deck.pptx", b"x" * (10 * 1024 * 1024 + 1))
 
     async def test_consent_before_ocr_and_configured_parser(self):
         parser = AsyncMock(return_value=SimpleNamespace(documents=[SimpleNamespace(page_content="OCR marker")]))

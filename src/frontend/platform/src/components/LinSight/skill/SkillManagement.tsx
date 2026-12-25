@@ -1,3 +1,4 @@
+import { AssetHealth } from "@/components/AssetHealth";
 import { Pagination, Button, SearchInput, Select, Tooltip, notification } from "@bisheng/ui";
 // F035 (PRD §4.5): tenant custom skill management section, mounted in the
 // merged Daily tab of Build / Workbench Config (replaces the legacy SOP manual library).
@@ -231,6 +232,7 @@ export function SkillManagement({ scopeVersion = 0, entryAction }: SkillManageme
                     checked={skill.enabled}
                     onCheckedChange={(checked) => handleToggle(skill, checked)}
                   />
+                  {skill.enabled && <AssetHealth assetKey={`skill:${skill.id}`} />}
                 </TableCell>
                 {/* F005: only meaningful while the skill is enabled; disabled switches explain why */}
                 <TableCell onClick={(e) => e.stopPropagation()}>

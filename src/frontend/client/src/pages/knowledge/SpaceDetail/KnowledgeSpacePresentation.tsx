@@ -98,6 +98,16 @@ export function KnowledgeSpacePresentation({ model }: KnowledgeSpacePresentation
     >
       <KnowledgeSpaceToolbar model={model} />
       <SpaceProcessingStatus state={space.state} />
+      {!isH5 && isSearching && selectedFiles.size > 0 && (
+        <div className="max-h-24 min-w-0 shrink-0 overflow-y-auto border-b border-border-base bg-white px-4 py-2">
+          <SelectionPathBreadcrumb
+            spaceId={space.id}
+            spaceName={space.name}
+            selectedFiles={selectedFiles}
+            displayFiles={displayFiles}
+          />
+        </div>
+      )}
       <KnowledgeDeletionDialog operation={model.deletion} />
       <BatchOperationDialog operation={model.batch} />
       {/* The content scrolls while narrow-layout pagination stays below it. */}
@@ -318,20 +328,6 @@ export function KnowledgeSpacePresentation({ model }: KnowledgeSpacePresentation
           )}
         </div>
       </div>
-
-      {/* Selected search results show their path breadcrumb without pagination. */}
-      {!isH5 && isSearching && selectedFiles.size > 0 && (
-        <div className="mt-auto w-full min-w-0 shrink-0">
-          <div className="flex w-full min-w-0 flex-shrink-0 items-center gap-y-1 border-t border-border-base bg-white px-4 py-3">
-            <SelectionPathBreadcrumb
-              spaceId={space.id}
-              spaceName={space.name}
-              selectedFiles={selectedFiles}
-              displayFiles={displayFiles}
-            />
-          </div>
-        </div>
-      )}
 
       {/* Mobile batch action bar — pinned to the bottom, replaces the AI dock while
                 files are selected. Actions + permissions mirror the desktop toolbar. */}

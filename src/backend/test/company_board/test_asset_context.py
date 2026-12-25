@@ -21,7 +21,7 @@ from bisheng.company_board.domain.services.knowledge_progress import system_othe
 from bisheng.core.context.tenant import current_tenant_id, set_current_tenant_id
 from bisheng.database.models.assistant import Assistant
 from bisheng.database.models.audit_log import AuditLog
-from bisheng.knowledge.domain.models.knowledge import Knowledge
+from bisheng.knowledge.domain.models.knowledge import Knowledge, KnowledgeTypeEnum
 from bisheng.linsight.domain.models.linsight_skill import LinsightSkill
 
 
@@ -93,7 +93,9 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
         before = await service.read_asset_context(self.user, 3, self.key, self.day.year)
         self.assertEqual((before["topic"], before["revision"]), (default, 0))
         for _ in range(2):
-            self.assertEqual(await service.save_asset_context(self.user, 3, self.key, self.form(topic=self.topic)), {"revision": 1})
+            self.assertEqual(
+                await service.save_asset_context(self.user, 3, self.key, self.form(topic=self.topic)), {"revision": 1}
+            )
         self.auth.assert_awaited_with(self.user, resource_type="assistant", resource_id="sample", action="edit")
         self.assertEqual(await supplement.list_supplements(3, self.day), [])
         with self.assertRaises(BoardLedgerConflictError):
@@ -124,8 +126,9 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
                 base = await planning.heads(db, BoardLedger, tenant, year, ("topic",))
                 related = await planning.heads(db, BoardSupplement, tenant, year, planning.CHILD_KINDS, parent=key)
             current = planning.version([r for r in base if r.id == key] + related)
-            await planning.save_plan(tenant, 17, year, Topic(kind="topic", id=key, name="重点建设",
-                                     version=current, delete=True))
+            await planning.save_plan(
+                tenant, 17, year, Topic(kind="topic", id=key, name="重点建设", version=current, delete=True)
+            )
         opts = await service.read_asset_context(self.user, tenant, self.key, year)
         self.assertEqual(opts["topic"], opts["default_topic"])
         self.assertNotIn(key, {t["id"] for t in opts["topics"]})
@@ -140,12 +143,20 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_knowledge_category_options_validation_and_history(self):
         key = "knowledge:42"
-        original = {"topic": self.topic, "topic_name": "供应链", "scenes": [self.scene],
-                    "profile": {"direction": "成本"}, "case_name": "报价", "case_fields": {"input": "报价单"}}
+        original = {
+            "topic": self.topic,
+            "topic_name": "供应链",
+            "scenes": [self.scene],
+            "profile": {"direction": "成本"},
+            "case_name": "报价",
+            "case_fields": {"input": "报价单"},
+        }
         await repo.write_binding(3, key, 17, 0, self.day - timedelta(days=1), original)
         options = await service.options(3, self.day.year)
         other_id = system_other_category_id(3)
-        self.assertEqual(options["categories"], [{"id": self.category, "name": "采购标准"}, {"id": other_id, "name": "其他"}])
+        self.assertEqual(
+            options["categories"], [{"id": self.category, "name": "采购标准"}, {"id": other_id, "name": "其他"}]
+        )
         self.targets.assert_awaited_with(3, self.day.year)
         with self.assertRaises(BoardLedgerInvalidError):
             await service.save_asset_context(self.user, 3, key, self.form(revision=1, knowledge_category_id=uuid4()))
@@ -154,10 +165,17 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
         new = await service.read_asset_context(self.user, 3, key, self.day.year)
         self.assertEqual((new["knowledge_category_id"], new["knowledge_category_name"]), (self.category, "采购标准"))
         binding = (await repo.latest_bindings(3, key=key))[key]
-        self.assertEqual(json.loads(binding.payload), {**original, "knowledge_category_id": self.category, "knowledge_category_name":"采购标准"})
-        self.assertEqual(json.loads((await repo.latest_bindings(3, self.day-timedelta(days=1)))[key].payload), original)
+        self.assertEqual(
+            json.loads(binding.payload),
+            {**original, "knowledge_category_id": self.category, "knowledge_category_name": "采购标准"},
+        )
+        self.assertEqual(
+            json.loads((await repo.latest_bindings(3, self.day - timedelta(days=1)))[key].payload), original
+        )
         with self.assertRaises(BoardLedgerInvalidError):
-            await service.save_asset_context(self.user, 3, self.key, self.form(topic=self.topic, knowledge_category_id=self.category))
+            await service.save_asset_context(
+                self.user, 3, self.key, self.form(topic=self.topic, knowledge_category_id=self.category)
+            )
         await service.save_asset_context(
             self.user, 3, key, self.form(revision=2, topic=self.topic, knowledge_category_id=None)
         )
@@ -169,6 +187,35 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(context["knowledge_category_name"])
         with self.assertRaises(UnAuthorizedError):
             await service.save_asset_context(self.user, 4, key, form)
+
+    async def test_space_and_library_bindings_use_the_stored_resource_type(self):
+        async with self.session() as db:
+            db.add(Knowledge(id=43, tenant_id=3, name="Space", type=KnowledgeTypeEnum.SPACE.value))
+            db.add(Knowledge(id=44, tenant_id=3, name="QA", type=KnowledgeTypeEnum.QA.value))
+            await db.commit()
+        for ident, resource in ((43, "knowledge_space"), (42, "knowledge_library"), (44, "knowledge_library")):
+            key = f"knowledge:{ident}"
+            form = self.form(topic=self.topic, knowledge_category_id=self.category)
+            await service.save_asset_context(self.user, 3, key, form)
+            self.auth.assert_awaited_with(self.user, resource_type=resource, resource_id=ident, action="edit")
+            context = await service.read_asset_context(self.user, 3, key, self.day.year)
+            self.auth.assert_awaited_with(self.user, resource_type=resource, resource_id=ident, action="edit")
+            self.assertEqual((context["topic"], context["knowledge_category_id"]), (self.topic, self.category))
+        self.auth.side_effect = UnAuthorizedError()
+        with self.assertRaises(UnAuthorizedError):
+            await service.save_asset_context(self.user, 3, "knowledge:43", self.form(revision=1))
+        self.assertEqual((await repo.latest_bindings(3))["knowledge:43"].revision, 1)
+
+    async def test_ineligible_knowledge_is_rejected_before_authorization(self):
+        async with self.session() as db:
+            db.add(Knowledge(id=43, tenant_id=4, name="Other tenant", type=KnowledgeTypeEnum.SPACE.value))
+            db.add(Knowledge(id=44, tenant_id=3, name="Private", type=KnowledgeTypeEnum.PRIVATE.value))
+            await db.commit()
+        for key in ("knowledge:43", "knowledge:44", "knowledge:45", "knowledge:042"):
+            with self.assertRaises(UnAuthorizedError):
+                await service.save_asset_context(self.user, 3, key, self.form(topic=self.topic))
+        self.auth.assert_not_awaited()
+        self.assertEqual(await repo.latest_bindings(3), {})
 
     async def test_knowledge_default_is_available_without_annual_plan(self):
         self.targets.return_value = []
@@ -236,13 +283,30 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
     async def test_legacy_verified_library_can_clear_its_displayed_category(self):
 
         async with self.session() as db:
-            db.add(BoardLedger(id="old-plan", tenant_id=3, revision=1, kind="collection", year=self.day.year,
-                               name="旧接入计划", asset_key="knowledge:42", effective_date=self.day, operator_id=17))
+            db.add(
+                BoardLedger(
+                    id="old-plan",
+                    tenant_id=3,
+                    revision=1,
+                    kind="collection",
+                    year=self.day.year,
+                    name="旧接入计划",
+                    asset_key="knowledge:42",
+                    effective_date=self.day,
+                    operator_id=17,
+                )
+            )
             await db.commit()
         read = await service.read_asset_context(self.user, 3, "knowledge:42", self.day.year)
         self.assertEqual(read["knowledge_category_id"], category_key(3, "未归类"))
-        await service.save_asset_context(self.user, 3, "knowledge:42", service.AssetContextInput(
-            year=self.day.year, revision=read["revision"], topic=read["topic"], knowledge_category_id=None))
+        await service.save_asset_context(
+            self.user,
+            3,
+            "knowledge:42",
+            service.AssetContextInput(
+                year=self.day.year, revision=read["revision"], topic=read["topic"], knowledge_category_id=None
+            ),
+        )
         read = await service.read_asset_context(self.user, 3, "knowledge:42", self.day.year)
         self.assertIsNone(read["knowledge_category_id"])
 
@@ -261,8 +325,8 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn({"id": self.category, "name": "采购标准"}, options["categories"])
             self.assertEqual(options["default_knowledge_category_id"], system_other_category_id(3))
             path = "/asset-context/" + self.key
-            request = {"year":self.day.year, "revision":0, "topic":self.topic}
-            self.assertEqual((await client.put(path, json={**request, "case_name":"多余字段"})).status_code,422)
+            request = {"year": self.day.year, "revision": 0, "topic": self.topic}
+            self.assertEqual((await client.put(path, json={**request, "case_name": "多余字段"})).status_code, 422)
             for _ in range(2):
                 self.assertEqual((await client.put(path, json=request)).json()["data"]["revision"], 1)
             self.assertEqual((await client.get(path)).json()["data"]["topic"], self.topic)
@@ -282,7 +346,11 @@ class AssetContextTest(unittest.IsolatedAsyncioTestCase):
     async def test_only_the_tenant_skill_can_be_reassigned_by_a_tenant_admin(self):
         async with self.session() as db:
             db.add(LinsightSkill(id=27, tenant_id=3, name="standards", description="采购标准", object_path="test"))
-            db.add(LinsightSkill(id=28, tenant_id=3, name="personal", description="个人", object_path="test", owner_user_id=17))
+            db.add(
+                LinsightSkill(
+                    id=28, tenant_id=3, name="personal", description="个人", object_path="test", owner_user_id=17
+                )
+            )
             await db.commit()
 
         with patch.object(service, "check_tenant_admin", new_callable=AsyncMock) as check_admin:

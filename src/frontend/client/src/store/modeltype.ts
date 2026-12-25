@@ -1,10 +1,19 @@
 import { atom } from 'recoil';
 
+export type KnowledgeScopeNode = {
+  type: 'space' | 'folder' | 'file';
+  nodeId?: string;
+  name?: string;
+  path?: string;
+  parentIds?: string[];
+};
+
 export type SelectedOrgKb = {
   id: string;
   name: string;
   type: string;
   tag?: { id: number; name: string };
+  scopes?: KnowledgeScopeNode[];
 };
 
 // v2.5 Agent-mode: the subset of WorkstationConfig.tools the user has toggled on.

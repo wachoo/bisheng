@@ -1,5 +1,43 @@
 import request from "@/controllers/request";
-import type { AssetKind, CompanyBoard, ExecutionObservation } from "./companyBoards";
+import type { AssetKind, BoardAsset, CompanyBoard, ExecutionObservation } from "./companyBoards";
+
+export type EntryHealth = {
+  status: "normal" | "checking" | "abnormal" | "unknown";
+  checked_at: string | null;
+  last_reachable_at: string | null;
+  abnormal_since: string | null;
+  outage_group?: string;
+  http_status: number | null;
+  latency_ms: number | null;
+  evidence_type: string;
+  reason: string;
+};
+export type HealthAsset = BoardAsset & {
+  scene_ids: string[];
+  topic_ids: string[];
+  entry_health: EntryHealth;
+};
+export type HealthSnapshot = {
+  as_of: string;
+  pending_count: number;
+  assets: HealthAsset[];
+  filters?: MonitorSnapshot["filters"];
+};
+export function getBoardHealth(board: CompanyBoard) {
+  return request.get<unknown, HealthSnapshot | { unavailable: true }>("/api/v1/company-boards/health", { params: { board } });
+}
+
+export type HealthEvent = {
+  status: EntryHealth["status"] | "inactive" | "pending";
+  previous: HealthEvent["status"] | null;
+  reason: string;
+  occurred_at: string;
+};
+export function getHealthHistory(board: CompanyBoard, assetKey: string) {
+  return request.get<unknown, { items: HealthEvent[] }>("/api/v1/company-boards/health/history", {
+    params: { board, asset_key: assetKey },
+  });
+}
 
 export type OperationalKind = Exclude<AssetKind, "skill">;
 export type MonitorScope = { topic: string; scene: string; department: string; kind: string };

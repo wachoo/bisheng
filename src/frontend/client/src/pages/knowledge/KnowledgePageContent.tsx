@@ -370,6 +370,8 @@ export function KnowledgePageContent({ model }: KnowledgePageContentProps) {
                 key={String(activeSpace.id)}
                 spaceId={String(activeSpace.id)}
                 spaceName={activeSpace.name}
+                currentFolderId={fileManager.currentFolderId}
+                currentPath={fileManager.currentPath}
               />
             )}
           </div>

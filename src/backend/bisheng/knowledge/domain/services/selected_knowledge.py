@@ -24,18 +24,39 @@ async def task_user_actor(user_id, tenant, *, data_scope=DATA_SCOPE_ALL):
     )
 
 
-async def selected_knowledge(user, libraries, spaces, *, actor=None):
+async def selected_knowledge(user, libraries, spaces, *, actor=None, route_by_actual_type=False):
     libraries, spaces = set(libraries or []), set(spaces or [])
     ids = sorted(libraries | spaces)
     if not ids:
         return []
     actor = actor or await resolve_permission_actor(user)
     rows = await KnowledgeDao.aget_list_by_ids(ids)
-    if (
-        {r.id for r in rows} != set(ids)
-        or libraries & spaces
-        or any(r.tenant_id != actor.current_tenant_id for r in rows)
-    ):
+    if {r.id for r in rows} != set(ids) or any(r.tenant_id != actor.current_tenant_id for r in rows):
+        raise SpacePermissionDeniedError()
+    if route_by_actual_type:
+        # Legacy selectors may put a space in the organization list or still send
+        # the retired personal KB. Route by the row's actual type and drop private KBs.
+        visible_rows = []
+        grouped: dict[str, set[int]] = {}
+        for row in rows:
+            if row.type == KnowledgeTypeEnum.PRIVATE.value:
+                continue
+            if row.type == KnowledgeTypeEnum.SPACE.value:
+                resource_type = "knowledge_space"
+            elif row.type in {KnowledgeTypeEnum.NORMAL.value, KnowledgeTypeEnum.QA.value}:
+                resource_type = "knowledge_library"
+            else:
+                raise SpacePermissionDeniedError()
+            grouped.setdefault(resource_type, set()).add(row.id)
+            visible_rows.append(row)
+        for resource_type, requested in grouped.items():
+            grants = await batch_check_business_actions(
+                user, resource_type=resource_type, resource_ids=requested, actions=("visible",), actor=actor
+            )
+            if any("visible" not in grants.get(str(ident), ()) for ident in requested):
+                raise SpacePermissionDeniedError()
+        return visible_rows
+    if libraries & spaces:
         raise SpacePermissionDeniedError()
     for resource, requested, types in (
         ("knowledge_space", spaces, {KnowledgeTypeEnum.SPACE.value}),

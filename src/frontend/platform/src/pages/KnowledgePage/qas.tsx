@@ -1,13 +1,14 @@
+import { AssetHealth } from "@/components/AssetHealth";
 // @ts-strict-ignore
 import { Alert, Pagination, Button, SearchInput, notification } from '@bisheng/ui';
-import { checkSassUrl } from "@/components/bs-comp/FileView";
+import { useQaDownload } from "./useQaDownload";
 import { Outlined } from "bisheng-icons";
 import { EditQa } from "./components/EditQa";
 import { KnowledgeTooltip } from "./components/KnowledgeTooltip";
 
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 
-import { downloadFile,formatDate } from "@/util/utils";
+import { formatDate } from "@/util/utils";
 import { Checkbox,Switch } from "@bisheng/ui";
 
 import { useEffect,useRef,useState } from "react";
@@ -25,7 +26,7 @@ TableHead,
 TableHeader,
 TableRow
 } from "../../components/bs-ui/table";
-import { deleteQa,getQaFile,getQaList,updateQaStatus } from "../../controllers/API";
+import { deleteQa,getQaList,updateQaStatus } from "../../controllers/API";
 import { checkResourceActionApi } from "../../controllers/API/permission";
 import { showApiError } from "../../controllers/request";
 import { useTable } from "../../util/hook";
@@ -34,6 +35,7 @@ import { ImportQa } from "./components/ImportQa";
 export default function QasPage() {
     const { t } = useTranslation('knowledge')
     const paginationLocale = usePaginationLocale();
+    const downloadQa = useQaDownload();
 
     const { id } = useParams()
     const [title, setTitle] = useState('')
@@ -299,6 +301,7 @@ export default function QasPage() {
                                 </button>
                             </KnowledgeTooltip>
                             <span className="text-gray-700 text-sm font-black pl-4 dark:text-white truncate max-w-80">{title}</span>
+                            {id && <AssetHealth assetKey={`knowledge:${id}`} />}
                         </div>
                     </div>
                     {selectedItems.length > 0 && hasSelectableActions && (
@@ -325,10 +328,7 @@ export default function QasPage() {
                             <SearchInput placeholder={t('qaContent')} onChange={(e) => search(e.target.value)}></SearchInput>
                             {canEditKb && <Button variant="outlined" onClick={() => importRef.current.open()} color="default">{t('import')}</Button>}
                             {canEditKb && <Button variant="outlined" onClick={() => {
-                                getQaFile(id).then(res => {
-                                    const fileUrl = res.file_list[0];
-                                    downloadFile(checkSassUrl(fileUrl), `${title} ${formatDate(new Date(), 'yyyy-MM-dd')}.xlsx`);
-                                })
+                                if (id) void downloadQa(id, `${title} ${formatDate(new Date(), 'yyyy-MM-dd')}.xlsx`);
                             }} color="default">{t('export')}</Button>}
                             {canEditKb && <Button onClick={() => editRef.current.open()}>{t('createQA')}</Button>}
                         </div>

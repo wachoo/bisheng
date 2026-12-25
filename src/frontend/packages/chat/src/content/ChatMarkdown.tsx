@@ -50,7 +50,7 @@ function MarkdownLink({ href = '', children }: { href?: string; children?: React
     void services.onLinkClick?.(href, event);
   }}>{children}</a>;
 }
-function ChatMarkdownContent({ content, webContent, citations, messageId, onOpenCitationPanel, onOpenSourcePreview, assistantOutputLinks }: Omit<ChatMarkdownProps, 'services'>) {
+function ChatMarkdownContent({ content, webContent, citations, messageId, onOpenCitationPanel, assistantOutputLinks, onOpenSourcePreview }: Omit<ChatMarkdownProps, 'services'>) {
   const services = useMarkdownServices();
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [documentPreview, setDocumentPreview] = useState<CitationDocumentPreviewState | null>(null);

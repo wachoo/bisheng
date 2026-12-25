@@ -3,6 +3,7 @@ import type { User } from "@/types/api/user"
 /** Hosted application cards share state badges and actions with the detail page. */
 import CardComponent from "@/components/bs-comp/cardComponent"
 import AppAvator from "@/components/bs-comp/cardComponent/avatar"
+import { AssetHealth } from "@/components/AssetHealth"
 import { Button, Tag } from "@bisheng/ui"
 import {
   getHostedAppVersionsApi,
@@ -188,7 +189,10 @@ export function HostedAppCard({
       data={item}
       id={item.id}
       logo={
-        <AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />
+        <div className="flex items-center gap-2">
+          <AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />
+          {isOnline(state) && <AssetHealth assetKey={`app:${item.id}`} />}
+        </div>
       }
       type={AppType.HOSTED_APP}
       title={item.name}

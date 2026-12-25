@@ -1,4 +1,11 @@
 x-runtime-platform-env: &runtime-platform-env
+  BS_REMOTE_LINKS_TRUSTED_SOURCES: "${BS_REMOTE_LINKS_TRUSTED_SOURCES:-}"
+  BS_HEARTBEAT_ENABLED: "${BS_HEARTBEAT_ENABLED:-true}"
+  BS_HEARTBEAT_SERVICE_ORIGIN: "${BS_HEARTBEAT_SERVICE_ORIGIN:-http://backend:7860}"
+  BS_HEARTBEAT_WORKFLOW_ORIGIN: "${BS_HEARTBEAT_WORKFLOW_ORIGIN:-}"
+  BS_HEARTBEAT_ALLOWED_ORIGINS: "${BS_HEARTBEAT_ALLOWED_ORIGINS:-}"
+  BS_HEARTBEAT_REFERENCE_URL: "${BS_HEARTBEAT_REFERENCE_URL:-}"
+  BS_HEARTBEAT_SHARED_SKILL_CACHE: "${BS_HEARTBEAT_SHARED_SKILL_CACHE:-false}"
   BISHENG_RUNTIME_PROTOCOL_VERSION: ${BISHENG_RUNTIME_PROTOCOL_VERSION:-2}
   BISHENG_RUNTIME_NODE_ID: ${BISHENG_RUNTIME_NODE_ID:-docker-node-1}
   BISHENG_RUNTIME_PLATFORM_BASE_URL: 'http://backend:7860'
@@ -581,6 +588,8 @@ services:
     # Each replica needs its own directory (code-runner-2 overrides this).
     volumes:
       - ${DOCKER_VOLUME_DIRECTORY:-.}/data/sandbox/code-runner-1:/sessions
+      # Prebuilt 3.1 images still ship the stock launcher, which needs shared /tmp.
+      - &office_launcher ./bisheng-sandbox/office-launcher.sh:/usr/lib/libreoffice/program/oosplash:ro
     # Leases live in runner memory only, so dirs left by a previous run are
     # orphans. Clear them before the runner starts (tini stays PID 1).
     command:
@@ -610,6 +619,7 @@ services:
     container_name: bisheng-code-runner-2
     volumes:
       - ${DOCKER_VOLUME_DIRECTORY:-.}/data/sandbox/code-runner-2:/sessions
+      - *office_launcher
 
 # ── 托管应用专用网络 ────────────────────────────────────────────────────
 # runtime-manager 只**读**这张网（docker_backend.py:161-166「网络由部署方创建」），

@@ -1,3 +1,4 @@
+import { HealthLabel } from "../BoardHealth";
 import { rangeDays } from "../drilldownRange";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
@@ -17,6 +18,7 @@ import {
   kindNames,
   monthlyReleases,
   sceneAssets,
+  tokenDisplay,
   pct,
   useBoardOverview,
   useDetailTrends,
@@ -85,228 +87,28 @@ function departmentCounts(data: BoardOverview, point?: TrendPeriod) {
     return { ...d, newly, uses: kinds.map((k) => m.uses(k)), tokens: m.tokens };
   });
 }
-function tokenScale(value: number | null) {
-  if (value !== null && value >= 1e8) return { value: value / 1e8, unit: "亿 Token" };
-  if (value !== null && value >= 1e6) return { value: value / 1e6, unit: "百万 Token" };
-  return { value, unit: "Token" };
-}
 
 function MonthlyComparison({ current, previous, unit }: {
   current: number | null;
   previous: number | null;
-  unit?: string;
+  unit: string | ReturnType<typeof tokenDisplay>;
 }) {
   const t = useText();
-  const display = unit === undefined ? tokenScale(previous) : { value: previous, unit };
+  const label = typeof unit === "string" ? t(unit) : unit.unit;
+  const value = typeof unit === "string" ? fmt(previous) : unit.format(previous);
   const direction = current === null || previous === null
     ? null
     : current > previous ? "up" : current < previous ? "down" : "flat";
   const description = direction ? t(`monthTrend.${direction}`) : undefined;
   return (
     <span className="lv-metric-comparison">
-      <span>{t("previousMonth")} <b>{fmt(display.value)}{previous !== null && " " + t(display.unit)}</b></span>
+      <span>{t("previousMonth")} <b title={typeof unit === "string" ? undefined : unit.exact(previous)}>{value}{previous !== null && " " + label}</b></span>
       {direction && (
         <span className="lv-metric-direction" data-direction={direction} role="img" aria-label={description} title={description}>
           {direction === "up" ? <Outlined.ArrowUp aria-hidden /> : direction === "down" ? <Outlined.ArrowDown aria-hidden /> : <span aria-hidden>—</span>}
         </span>
       )}
     </span>
-  );
-}
-
-function HealthHelp() {
-  const t = useText();
-  return (
-    <details className="wr-help">
-      <summary title={t("健康程度口径")} aria-label={t("查看健康程度口径")}>
-        <Outlined.Info aria-hidden />
-      </summary>
-      <div>
-        {t("按所选月份的执行成功率分级。")}
-        <br />
-        {t("绿 · 正常 ≥ 98%")}
-        <br />
-        {t("黄 · 关注 95% 至不足 98%")}
-        <br />
-        {t("红 · 异常低于 95%")}
-        <br />
-        {t("灰 · 暂无执行或未接入监测")}
-      </div>
-    </details>
-  );
-}
-function WorkerTable({
-  view,
-  point,
-  full = false,
-}: {
-  view: PrototypeViewProps;
-  point?: TrendPeriod;
-  full?: boolean;
-}) {
-  const t = useText();
-  const { data, open, period, changePeriod } = view;
-  const [sort, setSort] = useState("uses"),
-    [dir, setDir] = useState(-1),
-    [search, setSearch] = useState(""),
-    [page, setPage] = useState(1);
-  const departments = new Map(data.departments.map((d) => [d.id, d.name]));
-  const entries = data.assets
-    .filter((a) => a.kind === "employee" && isExecutionApplicable(a))
-    .map((a) => {
-      const m = aggregation(point, a.id);
-      const attempts = (m.success || 0) + (m.failed || 0);
-      const rate = attempts ? (m.success || 0) / attempts : null;
-      const deptName = a.department_id == null ? "—" : departments.get(a.department_id) || "—";
-      return { a, m, uses: m.uses("employee"), rate, dept: deptName };
-    });
-  const value = (r: (typeof entries)[number]) =>
-    sort === "uses" ? r.uses : sort === "approvalRate" ? r.m.rating : r.rate;
-  const compare = (a: (typeof entries)[number], b: (typeof entries)[number]) => {
-    const v = value(a),
-      w = value(b);
-    return v == null ? (w == null ? 0 : 1) : w == null ? -1 : (v - w) * dir;
-  };
-  entries.sort((a, b) => compare(a, b) || (b.uses ?? -1) - (a.uses ?? -1) || a.a.id.localeCompare(b.a.id));
-  let rank = 0;
-  const matches = entries
-    .map((r, i) => {
-      if (!i || compare(r, entries[i - 1])) rank = i + 1;
-      return { ...r, rank };
-    })
-    .filter((r) => (r.a.name + " " + r.dept).toLowerCase().includes(search.trim().toLowerCase()));
-  const pages = Math.max(1, Math.ceil(matches.length / 12)),
-    p = Math.min(page, pages);
-  const list = full ? matches.slice((p - 1) * 12, p * 12) : matches;
-  const result = (
-    <div
-      className={"wr-table-scroll " + (full ? "wr-full" : "wr-mini")}
-      tabIndex={0}
-      aria-label={t("数字员工排行")}
-    >
-      <table className="wr-table">
-        <thead>
-          <tr>
-            <th className="wr-rankno">{t("排名")}</th>
-            <th className="wr-name">{t("数字员工")}</th>
-            {full && <th className="wr-dept">{t("归属部门")}</th>}
-            {[
-              ["uses", "使用次数"],
-              ["approvalRate", "好评率"],
-              ["health", "健康程度"],
-            ].map(([k, label]) => (
-              <th
-                scope="col"
-                className={"wr-sortcol wr-" + k}
-                aria-sort={sort === k ? (dir > 0 ? "ascending" : "descending") : "none"}
-                key={k}
-              >
-                <button
-                  className="wr-sort"
-                  data-worker-sort={k}
-                  onClick={() => {
-                    setDir(sort === k ? -dir : -1);
-                    setSort(k);
-                    setPage(1);
-                  }}
-                >
-                  {t(label)}
-                  <span aria-hidden>{sort === k ? (dir > 0 ? "↑" : "↓") : "↕"}</span>
-                </button>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((r) => (
-            <tr key={r.a.id}>
-              <td className="wr-num">{r.rank}</td>
-              <td className="wr-name">
-                <Link to={"asset:" + r.a.id} open={open} title={r.a.name} />
-              </td>
-              {full && <td className="wr-dept">{r.dept}</td>}
-              <td className="wr-num">{fmt(r.uses)}</td>
-              <td className="wr-num">{pct(r.m.rating)}</td>
-              <td className="wr-health">
-                <span
-                  className={
-                    "wr-status wr-" + ({ 正常: "ok", 关注: "watch", 异常: "error" }[r.m.health] || "idle")
-                  }
-                  title={pct(r.rate)}
-                >
-                  <i />
-                  {t(r.m.health)}
-                </span>
-              </td>
-            </tr>
-          ))}
-          {!list.length && (
-            <tr>
-              <td className="al-empty" colSpan={full ? 6 : 5}>
-                <StateView size="inline" title={t("没有匹配的数字员工")} />
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-  const legend = (
-    <span className="wr-legend">
-      <small>
-        {matches.length} {t("名")}
-      </small>
-      <HealthHelp />
-      {!full && <Link open={open} to="worker-ranking" title={t("展开详榜")} />}
-    </span>
-  );
-  return (
-    <>
-      {full && (
-        <div className="al-toolbar wr-filters">
-          <input
-            type="month"
-            className="al-select"
-            aria-label={t("统计月份")}
-            value={period}
-            onChange={(e) => e.target.value && changePeriod(e.target.value)}
-          />
-          <div className="wr-query">
-            <input
-              className="al-search"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              aria-label={t("搜索数字员工或部门")}
-              placeholder={t("搜索数字员工或部门")}
-            />
-          </div>
-        </div>
-      )}
-      <Panel title={t(full ? "数字员工排行" : "数字员工使用详榜")} action={legend}>
-        {result}
-        {full && (
-          <div className="al-paging">
-            <span>
-              {t("共")} {matches.length} {t("条")}
-            </span>
-            <div>
-              <button className="al-button" disabled={p === 1} onClick={() => setPage(p - 1)}>
-                {t("上一页")}
-              </button>
-              <span>
-                {p} / {pages}
-              </span>
-              <button className="al-button" disabled={p === pages} onClick={() => setPage(p + 1)}>
-                {t("下一页")}
-              </button>
-            </div>
-          </div>
-        )}
-      </Panel>
-    </>
   );
 }
 
@@ -342,14 +144,14 @@ export default function Activity(props: PrototypeViewProps) {
     catalog = source(data),
     newly = released(data);
   const usage = group.uses();
-  const tokenTotal = tokenScale(group.tokens);
+  const display = tokenDisplay(group.tokens ?? prior.tokens, t);
   const previousNew = priorOverview.data ? released(priorOverview.data).length : null;
   const counts = kinds.map((k) => (catalog ? catalog.filter((a) => a.kind === k).length : null)),
     maxCount = Math.max(1, ...counts.map((n) => n || 0));
   const rows = departmentCounts(data, point)
     .map((d) => {
       const values =
-        mode === "assets" ? d.newly : mode === "usage" ? d.uses : [d.tokens === null ? null : d.tokens / 1e6];
+        mode === "assets" ? d.newly : mode === "usage" ? d.uses : [d.tokens];
       return {
         ...d,
         values,
@@ -393,9 +195,10 @@ export default function Activity(props: PrototypeViewProps) {
         />
         <Metric
           name={t("本月 Token 总消耗")}
-          value={fmt(tokenTotal.value)}
-          unit={group.tokens === null ? undefined : t(tokenTotal.unit)}
-          note={<MonthlyComparison current={group.tokens} previous={prior.tokens} />}
+          value={display.format(group.tokens)}
+          valueTitle={display.exact(group.tokens)}
+          unit={group.tokens === null ? undefined : display.unit}
+          note={<MonthlyComparison current={group.tokens} previous={prior.tokens} unit={display} />}
           to="tokens"
           detailTitle={t("Token 消耗")}
           open={open}
@@ -425,14 +228,10 @@ export default function Activity(props: PrototypeViewProps) {
           </div>
           <Chart
             selected={month}
-            unit={t(tokens ? "百万 Token" : "次")}
+            unit={tokens ? display : t("次")}
             name={t(tokens ? "月度 Token 消耗" : "月度资产使用次数")}
             values={months.map((m) =>
-              tokens
-                ? m.tokens === null
-                  ? null
-                  : m.tokens / 1e6
-                : m.uses(kind === "all" ? undefined : (kind as AssetKind)),
+              tokens ? m.tokens : m.uses(kind === "all" ? undefined : (kind as AssetKind)),
             )}
           />
         </Panel>
@@ -458,7 +257,7 @@ export default function Activity(props: PrototypeViewProps) {
           />
           <div className="al-chart-legend">
             {mode === "tokens" ? (
-              <span>{t("百万 Token")}</span>
+              <span>{display.unit}</span>
             ) : (
               kinds.map((k) => (
                 <span key={k}>
@@ -484,7 +283,9 @@ export default function Activity(props: PrototypeViewProps) {
                     ),
                   )}
                 </span>
-                <strong data-empty={r.total === null || r.total === 0}>{fmt(r.total)}</strong>
+                <strong data-empty={r.total === null || r.total === 0} title={mode === "tokens" ? display.exact(r.total) : undefined}>
+                  {mode === "tokens" ? display.format(r.total) : fmt(r.total)}
+                </strong>
               </button>
             ))}
           </div>
@@ -604,13 +405,17 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
   const filterDept = <Options label={t("使用部门")} value={dept} set={setDept} options={depOptions} />;
   if (request.isError) return <TrendNotice retry={request.refetch} />;
   if (route === "worker-ranking") return <ActivityRanking view={props} point={point} full />;
+  const display = tokenDisplay(aggregation(point).tokens, t);
+  const tokenHeader = display.divisor === 1e8 ? "tokenHeadingHundredMillion"
+    : display.divisor === 1e6 ? "Token 消耗（百万）" : "productionTokens";
+  const tokenCell = (count: number | null) => <span title={display.exact(count)}>{display.format(count)}</span>;
   if (route === "usage-data" || route === "tokens") {
     const tokens = route === "tokens";
     return (
       <Panel title={boardText("range.records")}>
         <Table
           heads={(tokens
-            ? [boardText("range.period"), "Token 消耗（百万）"]
+            ? [boardText("range.period"), tokenHeader]
             : [boardText("range.period"), "资产使用次数", "AI 交互轮次数（全公司）"]
           ).map(t)}
           rows={(series?.buckets ?? []).map(bucket => {
@@ -618,7 +423,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
             return [
               bucket.key,
               ...(tokens
-                ? [fmt(m.tokens === null ? null : m.tokens / 1e6)]
+                ? [tokenCell(m.tokens)]
                 : [
                     fmt(m.uses(scope && kinds.includes(scope as AssetKind) ? (scope as AssetKind) : undefined)),
                     fmt(m.rounds),
@@ -649,14 +454,14 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
             "Skill 使用",
             "工具调用",
             "使用次数",
-            "Token（百万）",
+            tokenHeader,
           ].map(t)}
           rows={departmentCounts(data, point).map((r) => [
             link("department:" + r.id, r.name),
             link("activity-new:" + r.id, fmt(r.newly.reduce((a, b) => a + b, 0))),
             ...r.uses.map((n) => fmt(n)),
             fmt(aggregation(point, undefined, String(r.id)).uses()),
-            fmt(r.tokens === null ? null : r.tokens / 1e6),
+            tokenCell(r.tokens),
           ])}
         />
       </Panel>
@@ -710,7 +515,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
             {link("worker-ranking", t("数字员工详榜"))}
           </div>
           <Table
-            heads={["排名", "资产名称", "所属专题", "使用次数", "好评率"].map(t)}
+            heads={[...["排名", "资产名称", "所属专题", "使用次数", "好评率"].map(t), boardText("pulse.title")]}
             rows={measured.map((r, i) => {
               if (!i || r.uses !== measured[i - 1].uses) rank = i + 1;
               return [
@@ -719,6 +524,7 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
                 r.topics,
                 fmt(r.uses),
                 pct(r.m.rating),
+                <HealthLabel id={r.a.id} />,
               ];
             })}
           />
@@ -758,12 +564,13 @@ function Detail(props: PrototypeDetailProps & { route: string; scope: string }) 
         }
       >
         <Table
-          heads={["资产名称", "资产类型", "有效使用（次）", "采集状态"].map(t)}
+          heads={[...["资产名称", "资产类型", "有效使用（次）", "采集状态"].map(t), boardText("pulse.title")]}
           rows={rows.map((r) => [
             link("asset:" + r.a.id, r.a.name),
             t(kindNames[r.a.kind]),
             fmt(r.uses),
             t(r.uses === null ? "未监测" : "已统计"),
+            <HealthLabel id={r.a.id} />,
           ])}
         />
       </Panel>

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { FileType, getSpaceChildrenApi, searchSpaceChildrenApi } from '~/api/knowledge';
 import { KnowledgeSpaceDialog } from './KnowledgeSpaceDialog';
 
 const spaces = [{ id: '1', name: 'Policy' }, { id: '2', name: 'Product' }];
@@ -10,6 +11,12 @@ let mockVisibleSpaces = spaces;
 let mockHasMore = false;
 const mockLoadMore = jest.fn();
 const mockRetry = jest.fn();
+
+jest.mock('~/api/knowledge', () => ({
+  FileType: { FOLDER: 'folder', PDF: 'pdf' },
+  getSpaceChildrenApi: jest.fn(),
+  searchSpaceChildrenApi: jest.fn(),
+}));
 
 jest.mock('~/hooks/useVisibleKnowledgeSpaces', () => ({
   useVisibleKnowledgeSpaces: ({ keyword }) => ({
@@ -24,7 +31,11 @@ jest.mock('~/hooks/useKnowledgeSpaceAccess', () => ({
   }),
 }));
 jest.mock('~/hooks', () => ({
-  useLocalize: () => (key: string, args?: { count: number }) => args ? `${key}:${args.count}` : key,
+  useLocalize: () => (key: string, args?: { count?: number; name?: string }) => {
+    if (args?.count !== undefined) return `${key}:${args.count}`;
+    if (args?.name !== undefined) return `${key}:${args.name}`;
+    return key;
+  },
   useCategorizedKnowledgeSpaces: () => ({ groups: [
     { key: 'created', label: 'Mine', spaces: [spaces[0], spaces[1], hiddenCatalogSpace] },
     { key: 'joined', label: 'Joined', spaces: [spaces[1]] },
@@ -44,6 +55,8 @@ beforeEach(() => {
   mockVisibleSpaces = spaces;
   mockRetry.mockClear();
   mockLoadMore.mockClear();
+  jest.mocked(getSpaceChildrenApi).mockReset().mockResolvedValue({ data: [], page_size: 100, has_more: false, next_cursor: null });
+  jest.mocked(searchSpaceChildrenApi).mockReset().mockResolvedValue({ data: [], has_more: false });
 });
 
 test('selection is a draft across search and commits once, preserving organization knowledge', async () => {
@@ -164,4 +177,149 @@ test('the picker can remove a selected space absent from the visible catalog', (
   expect(screen.queryByRole('checkbox', { name: 'Configured space' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'dshChat.confirmKnowledge' }));
   expect(onConfirm).toHaveBeenCalledWith([]);
+});
+
+test('expanding spaces and nested folders loads children on demand without changing selection (AC-01)', async () => {
+  jest.mocked(getSpaceChildrenApi).mockImplementation(async ({ space_id, parent_id }) => {
+    if (space_id === '1' && !parent_id) {
+      return {
+        data: [{ id: '10', name: 'Finance', type: FileType.FOLDER, tags: [], path: '', spaceId: '1', createdAt: '', updatedAt: '' }],
+        page_size: 100, has_more: false, next_cursor: null,
+      };
+    }
+    if (space_id === '1' && parent_id === '10') {
+      return {
+        data: [{ id: '11', name: 'Rules', type: FileType.FOLDER, tags: [], path: '', spaceId: '1', createdAt: '', updatedAt: '' }],
+        page_size: 100, has_more: false, next_cursor: null,
+      };
+    }
+    return { data: [], page_size: 100, has_more: false, next_cursor: null };
+  });
+  const onConfirm = jest.fn();
+  render(<KnowledgeSpaceDialog value={[]} onConfirm={onConfirm} onClose={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'dshChat.toggleSpaceExpand:Policy' }));
+  const financeBox = await screen.findByRole('checkbox', { name: 'Finance' });
+  expect(financeBox).not.toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Policy' })).not.toBeChecked();
+
+  fireEvent.click(screen.getByRole('button', { name: 'dshChat.toggleFolderExpand:Finance' }));
+  const rulesBox = await screen.findByRole('checkbox', { name: 'Rules' });
+  expect(rulesBox).not.toBeChecked();
+  expect(screen.getByText('dshChat.selectedKnowledge:0')).toBeInTheDocument();
+  expect(onConfirm).not.toHaveBeenCalled();
+});
+
+test('searching by partial file or folder name distinguishes same-named items by path and selects directly (AC-02)', async () => {
+  jest.mocked(searchSpaceChildrenApi).mockImplementation(async ({ space_id }) => {
+    if (space_id === '1') {
+      return {
+        data: [
+          {
+            id: '21', name: 'Rules', type: FileType.FOLDER, tags: [], path: '', spaceId: '1',
+            parentPath: [{ id: '10', name: 'Finance' }], createdAt: '', updatedAt: '',
+          },
+          {
+            id: '22', name: 'Rules', type: FileType.FOLDER, tags: [], path: '', spaceId: '1',
+            parentPath: [{ id: '12', name: 'Admin' }], createdAt: '', updatedAt: '',
+          },
+        ],
+        has_more: false,
+      };
+    }
+    return { data: [], has_more: false };
+  });
+  const onConfirm = jest.fn();
+  render(<KnowledgeSpaceDialog value={[{ ...spaces[1], type: 'space' }]} defaultSpaceIds={['2']}
+    onConfirm={onConfirm} onClose={jest.fn()} />);
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Rul' } });
+  const financeRules = await screen.findByRole('checkbox', { name: 'Policy / Finance / Rules' });
+  const adminRules = await screen.findByRole('checkbox', { name: 'Policy / Admin / Rules' });
+  expect(screen.getByText('Policy / Finance')).toBeInTheDocument();
+  expect(screen.getByText('Policy / Admin')).toBeInTheDocument();
+  fireEvent.click(financeRules);
+  expect(adminRules).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'dshChat.confirmKnowledge' }));
+  expect(onConfirm).toHaveBeenCalledWith([{
+    id: '1',
+    name: 'Policy',
+    type: 'space',
+    scopes: [{ type: 'folder', parentIds: ['10'], nodeId: '21', name: 'Rules', path: 'Policy / Finance / Rules' }],
+  }]);
+});
+
+test('unchecking an inherited file keeps siblings on other pages and other spaces (AC-03)', async () => {
+  jest.mocked(getSpaceChildrenApi).mockImplementation(async ({ space_id, parent_id, cursor }) => {
+    if (space_id === '1' && !parent_id) {
+      return {
+        data: [{ id: '10', name: 'FolderA', type: FileType.FOLDER, tags: [], path: '', spaceId: '1', createdAt: '', updatedAt: '' }],
+        page_size: 100, has_more: false, next_cursor: null,
+      };
+    }
+    if (space_id === '1' && parent_id === '10' && cursor) {
+      return {
+        data: [{ id: '12', name: 'Keep.pdf', type: FileType.PDF, tags: [], path: '', spaceId: '1', createdAt: '', updatedAt: '' }],
+        page_size: 100, has_more: false, next_cursor: null,
+      };
+    }
+    if (space_id === '1' && parent_id === '10') {
+      return {
+        data: [{ id: '11', name: 'DocA.pdf', type: FileType.PDF, tags: [], path: '', spaceId: '1', createdAt: '', updatedAt: '' }],
+        page_size: 100, has_more: true, next_cursor: "more",
+      };
+    }
+    if (space_id === '2' && !parent_id) {
+      return {
+        data: [{ id: '20', name: 'DocB.pdf', type: FileType.PDF, tags: [], path: '', spaceId: '2', createdAt: '', updatedAt: '' }],
+        page_size: 100, has_more: false, next_cursor: null,
+      };
+    }
+    return { data: [], page_size: 100, has_more: false, next_cursor: null };
+  });
+  const onConfirm = jest.fn();
+  render(<KnowledgeSpaceDialog value={[{ id: '1', name: 'Policy', type: 'space' }]} onConfirm={onConfirm} onClose={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'dshChat.toggleSpaceExpand:Policy' }));
+  expect(await screen.findByRole('checkbox', { name: 'FolderA' })).toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'dshChat.toggleFolderExpand:FolderA' }));
+  const doc = await screen.findByRole('checkbox', { name: 'DocA.pdf' });
+  expect(doc).toBeChecked();
+  fireEvent.click(doc);
+  await waitFor(() => expect(doc).not.toBeChecked());
+  fireEvent.click(screen.getByRole('button', { name: 'dshChat.toggleSpaceExpand:Product' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'DocB.pdf' }));
+  fireEvent.click(screen.getByRole('button', { name: 'dshChat.confirmKnowledge' }));
+  expect(onConfirm).toHaveBeenCalledWith([
+    { id: '1', name: 'Policy', type: 'space', scopes: [{ type: 'file', parentIds: ['10'], nodeId: '12', name: 'Keep.pdf', path: 'Policy / FolderA / Keep.pdf' }] },
+    { id: '2', name: 'Product', type: 'space', scopes: [{ type: 'file', parentIds: [], nodeId: '20', name: 'DocB.pdf', path: 'Product / DocB.pdf' }] },
+  ]);
+});
+
+test('canceling edits restores the applied folder scope on reopen (AC-04)', async () => {
+  jest.mocked(getSpaceChildrenApi).mockResolvedValue({
+    data: [
+      { id: '10', name: 'FolderA', type: FileType.FOLDER, tags: [], path: '', spaceId: '1', createdAt: '', updatedAt: '' },
+      { id: '11', name: 'FolderB', type: FileType.FOLDER, tags: [], path: '', spaceId: '1', createdAt: '', updatedAt: '' },
+    ],
+    page_size: 100, has_more: false, next_cursor: null,
+  });
+  const applied = [{
+    id: '1',
+    name: 'Policy',
+    type: 'space' as const,
+    scopes: [{ type: 'folder' as const, nodeId: '10', name: 'FolderA', path: 'Policy / FolderA' }],
+  }];
+  const onConfirm = jest.fn();
+  const first = render(<KnowledgeSpaceDialog value={applied} onConfirm={onConfirm} onClose={jest.fn()} />);
+  expect(screen.getByText('Policy / FolderA')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'dshChat.toggleSpaceExpand:Policy' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'FolderA' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'FolderB' }));
+  fireEvent.click(screen.getByText('com_ui_cancel'));
+  expect(onConfirm).not.toHaveBeenCalled();
+  first.unmount();
+
+  render(<KnowledgeSpaceDialog value={applied} onConfirm={onConfirm} onClose={jest.fn()} />);
+  expect(screen.getByText('Policy / FolderA')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'dshChat.toggleSpaceExpand:Policy' }));
+  expect(await screen.findByRole('checkbox', { name: 'FolderA' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'FolderB' })).not.toBeChecked();
 });

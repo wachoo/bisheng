@@ -277,7 +277,7 @@ class ResourcePermissionModeRepository(
         name_matches: tuple[tuple[str, str], ...] = (),
         limit: int = 500,
         after_resource_id: str | None = None,
-        after_mode_id: int | None = None,
+        order_by_resource_id: bool = False,
     ) -> list[ResourcePermissionMode]:
         """List current modes, newest first.
 
@@ -291,8 +291,6 @@ class ResourcePermissionModeRepository(
             )
             if resource_type is not None:
                 statement = statement.where(ResourcePermissionMode.resource_type == resource_type)
-                if after_resource_id is not None:
-                    statement = statement.where(ResourcePermissionMode.resource_id > after_resource_id)
             if exclude_types:
                 statement = statement.where(col(ResourcePermissionMode.resource_type).not_in(exclude_types))
             if keyword:
@@ -311,9 +309,15 @@ class ResourcePermissionModeRepository(
                         ),
                     )
                 )
-            if after_mode_id is not None:
-                statement = statement.where(ResourcePermissionMode.id < after_mode_id)
-            statement = statement.order_by(col(ResourcePermissionMode.id).desc()).limit(limit)
+            if order_by_resource_id:
+                if after_resource_id is not None and resource_type is not None:
+                    statement = statement.where(ResourcePermissionMode.resource_id > after_resource_id)
+                statement = statement.order_by(
+                    ResourcePermissionMode.resource_type,
+                    ResourcePermissionMode.resource_id,
+                ).limit(limit)
+            else:
+                statement = statement.order_by(col(ResourcePermissionMode.id).desc()).limit(limit)
             return list((await session.execute(statement)).scalars().all())
 
     async def acreate_mode(

@@ -1,13 +1,20 @@
 import request from "@/controllers/request";
 
-export interface PlatformReleaseNote {
-  revision: number;
+export interface PlatformReleaseNoteEntry {
   version: string;
   title: string;
   content: string;
-  published: boolean;
+  updated_at: string;
+  active: boolean;
+  pending: boolean;
+}
+
+export interface PlatformReleaseNote {
+  revision: number;
+  active_version: string | null;
   published_at: string | null;
   current_version?: string;
+  notes: PlatformReleaseNoteEntry[];
 }
 
 export interface PlatformReleaseNotice {

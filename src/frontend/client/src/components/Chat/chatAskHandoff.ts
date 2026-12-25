@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SelectedOrgKb } from '~/store/modeltype';
+import type { KnowledgeScopeNode, SelectedOrgKb } from '~/store/modeltype';
 import { useActivate } from 'react-activation';
+import { formatKnowledgeSelectionLabel } from './Input/composerKnowledge';
 import type { SentComposerReference } from './Input/composerReferences';
 
 /**
@@ -23,7 +24,9 @@ export interface ChatAsk {
   text: string;
   /** Stable model ID chosen in the originating input. */
   modelId?: number;
-  space?: { id: string; name: string; tag?: { id: number; name: string } };
+  space?: { id: string; name: string; tag?: { id: number; name: string }; scopes?: KnowledgeScopeNode[] };
+  /** Explicit multi-space or customized scope selection from the originating ask bar. */
+  spaces?: SelectedOrgKb[];
   attachment?: File;
 }
 
@@ -108,9 +111,12 @@ export function useChatAskHandoff({
       // Claim preparation before publishing to external stores: their synchronous
       // subscribers can flush this effect again during the same commit.
       preparingAskRef.current = ask;
-      setSelectedKbs(ask.space
-        ? [{ ...ask.space, type: 'space' }]
-        : []);
+      const targetKbs: KbSelection[] = ask.spaces
+        ? ask.spaces
+        : ask.space
+          ? [{ ...ask.space, type: 'space' }]
+          : [];
+      setSelectedKbs(targetKbs);
       if (ask.modelId !== undefined && !selectModel(ask.modelId)) {
         setMountedAsk(null);
         onModelUnavailable(ask);
@@ -124,9 +130,18 @@ export function useChatAskHandoff({
     // A reentrant commit observes the claim and waits for preparation to finish.
     if (preparedAsk !== ask) return;
     if (ask.modelId !== undefined && selectedModelId !== ask.modelId) return;
-    const mounted = ask.space
-      ? selectedKbs.length === 1 && selectedKbs[0].type === 'space' && String(selectedKbs[0].id) === ask.space.id && selectedKbs[0].tag?.id === ask.space.tag?.id
-      : selectedKbs.length === 0;
+    const expectedKbs: KbSelection[] = ask.spaces
+      ? ask.spaces
+      : ask.space
+        ? [{ ...ask.space, type: 'space' }]
+        : [];
+    const mounted = selectedKbs.length === expectedKbs.length && expectedKbs.every((expected, index) => {
+      const actual = selectedKbs[index];
+      return actual.type === 'space'
+        && String(actual.id) === String(expected.id)
+        && actual.tag?.id === expected.tag?.id
+        && JSON.stringify(actual.scopes ?? null) === JSON.stringify(expected.scopes ?? null);
+    });
     if (!mounted) return;
     if (ask.attachment) {
       askSeq += 1;
@@ -138,11 +153,11 @@ export function useChatAskHandoff({
       // twice; a rejected send stays staged until the sender accepts it.
       submittedAskRef.current = ask;
       let sent: boolean | Promise<boolean>;
-      if (ask.space) {
-        const composerReferences: SentComposerReference[] = [{ kind: 'space', label: ask.space.name || ask.space.id, offset: 0 }];
-        if (ask.space.tag) {
-          composerReferences.push({ kind: 'space', label: `#${ask.space.tag.name}`, offset: 0, is_tag: true });
-        }
+      if (expectedKbs.length > 0) {
+        const composerReferences: SentComposerReference[] = expectedKbs.flatMap((kb) => [
+          { kind: 'space' as const, label: formatKnowledgeSelectionLabel(kb), offset: 0 },
+          ...(kb.tag ? [{ kind: 'space' as const, label: `#${kb.tag.name}`, offset: 0, is_tag: true as const }] : []),
+        ]);
         sent = sendMessage(ask.text, null, { composerReferences });
       } else {
         sent = sendMessage(ask.text);

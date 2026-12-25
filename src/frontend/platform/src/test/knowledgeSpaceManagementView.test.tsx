@@ -10,6 +10,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation, useNavigationType } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useKnowledgeSpaceDeletion } from "@/store/knowledgeSpaceDeletion";
 import { SpaceManagementView } from "@/pages/KnowledgePage/components/SpaceManagementView";
 import { SpaceDirectoryToolbar } from "@/pages/KnowledgePage/components/SpaceDirectoryToolbar";
 import type {
@@ -27,6 +28,7 @@ const mock = vi.hoisted(() => ({
   precheckDeletion: vi.fn(),
   confirmDeletion: vi.fn(),
 }));
+vi.mock("@/components/AssetHealth", () => ({ AssetHealth: () => null }));
 vi.mock("@/controllers/request", () => ({
   default: {},
   showApiError: vi.fn(),
@@ -124,6 +126,7 @@ async function selectMoreItem(name: string) {
   fireEvent.click(within(await openMore()).getByRole("menuitem", { name }));
 }
 beforeEach(() => {
+  useKnowledgeSpaceDeletion.setState({ entries: {} });
   vi.resetAllMocks();
   mock.permission.mockResolvedValue({ actions: ["edit", "manage_permission"] });
   mock.info.mockResolvedValue({

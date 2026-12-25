@@ -1,5 +1,6 @@
 import { ApiError } from "@bisheng/api-client";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -13,6 +14,7 @@ import { QaLibraryDialog } from "@/pages/KnowledgePage/components/QaLibraryDialo
 import KnowledgeQa from "@/pages/KnowledgePage/KnowledgeQa";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { knowledgeSpaceApi } from "@/controllers/API/knowledgeSpace";
+import { showApiError } from "@/controllers/request";
 import { useState } from "react";
 
 const mock = vi.hoisted(() => ({
@@ -360,7 +362,7 @@ const scopeHeader = { headers: { "X-Management-Tenant": "60" } };
 async function submitLibrary(buttonName: string | RegExp) {
   const submit = await screen.findByRole("button", { name: buttonName });
   await waitFor(() => expect(submit).toBeEnabled());
-  fireEvent.click(submit);
+  await act(async () => { fireEvent.click(submit); });
 }
 
 it.each((["space", "qa"] as const))("saves a department independently from existing %s settings", async kind => {
@@ -427,11 +429,46 @@ it('edits library details when the asset context responds with HTTP 403', async 
   await waitFor(() => expect(screen.queryByText('assetContext.loading')).not.toBeInTheDocument())
   expect(screen.queryByRole('combobox', { name: 'assetContext.topic' })).not.toBeInTheDocument()
   expect(screen.queryByRole('combobox', { name: 'assetContext.category' })).not.toBeInTheDocument()
-  fireEvent.change(screen.getByDisplayValue('Library'), { target: { value: 'Procurement standards' } })
+  fireEvent.change(await screen.findByDisplayValue('Library'), { target: { value: 'Procurement standards' } })
   fireEvent.click(screen.getByRole('button', { name: 'confirm' }))
   await waitFor(() => expect(onLoadEnd).toHaveBeenCalledOnce())
   expect(libraryUpdate("space")).toHaveBeenCalledOnce()
   expect(mock.request.put).not.toHaveBeenCalled()
+})
+
+it.each(["finishCreate", "createImport"])("retries only the assignment after %s creates a space", async button => {
+  mock.request.put.mockRejectedValueOnce(new ApiError({ status_code: 25022 }, { message: "Invalid resource" }))
+  renderLibraryForm("space")
+  fireEvent.click(await screen.findByRole("combobox", { name: "assetContext.topic" }))
+  fireEvent.click(await screen.findByRole("option", { name: "Procurement" }))
+  fireEvent.change(libraryNameInput("space"), { target: { value: "Procurement standards" } })
+  await submitLibrary(button)
+  expect(await screen.findByText("f118.space_created_assignment_failed")).toBeVisible()
+  expect(showApiError).not.toHaveBeenCalled()
+  expect(mock.navigate).not.toHaveBeenCalled()
+  expect(mock.request.put).toHaveBeenCalledWith("/api/v1/company-boards/asset-context/knowledge%3A1",
+    { year: 2026, revision: 4, topic: "procurement" }, { ...scopeHeader, showError: false })
+  await submitLibrary("f118.retry_assignment")
+  await waitFor(() => expect(mock.navigate).toHaveBeenCalledWith(button === "createImport" ? "/filelib/upload/1" : "/filelib/1"))
+  expect(mock.space).toHaveBeenCalledOnce()
+  expect(mock.request.put).toHaveBeenCalledTimes(2)
+  expect(mock.request.put.mock.calls[1]).toEqual(mock.request.put.mock.calls[0])
+})
+
+it("retries the same assignment without assuming a timed out write failed", async () => {
+  mock.request.put.mockRejectedValueOnce(new ApiError({ code: "ETIMEDOUT" }, { message: "Timeout" }))
+  renderLibraryForm("space")
+  fireEvent.click(await screen.findByRole("combobox", { name: "assetContext.category" }))
+  fireEvent.click(await screen.findByRole("option", { name: "Purchasing policies" }))
+  fireEvent.change(libraryNameInput("space"), { target: { value: "Procurement standards" } })
+  await submitLibrary("createImport")
+  expect(await screen.findByText("f118.space_assignment_unconfirmed")).toBeVisible()
+  expect(libraryNameInput("space")).toBeDisabled()
+  expect(screen.getByRole("combobox", { name: "assetContext.category" })).toBeDisabled()
+  await submitLibrary("f118.retry_assignment")
+  await waitFor(() => expect(mock.navigate).toHaveBeenCalledWith("/filelib/upload/1"))
+  expect(mock.space).toHaveBeenCalledOnce()
+  expect(mock.request.put.mock.calls[1]).toEqual(mock.request.put.mock.calls[0])
 })
 
 it('finishes creating a library when the selected classification can no longer be written', async () => {

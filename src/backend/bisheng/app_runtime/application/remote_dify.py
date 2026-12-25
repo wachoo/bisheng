@@ -23,12 +23,6 @@ from bisheng.core.config.remote_dify import (
     remote_dify_origin,
     remote_dify_path_segments,
 )
-from bisheng.core.config.secret_crypto import (
-    CredentialConfigurationError,
-    CredentialDecryptionError,
-    get_keyring,
-    is_legacy_secret_mode,
-)
 from bisheng.core.context.tenant import get_admin_scope_tenant_id, tenant_execution_scope
 from bisheng.core.database import get_async_db_session
 from bisheng.permission.application.business_authorization import check_business_action
@@ -50,31 +44,7 @@ def _is_public_ip(host: str) -> bool:
         return False
 
 
-_SEALED = "share:v1:"
-_MASK = "***"
-
-
-def _share_query(query: str, allowed: tuple[str, ...], *, preview: bool) -> bool:
-    # Only literal top-level parameters can use a share exception. No nested URLs or fragments.
-    if not any(credential_query_key(k) for k, _ in parse_qsl(query, keep_blank_values=True, errors="strict")):
-        return False
-    seen = set()
-    for field in query.split("&"):
-        key, sep, value = field.partition("=")
-        if not sep or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", key) or key.lower() in seen:
-            raise ValueError()
-        seen.add(key.lower())
-        if credential_query_key(key):
-            if key not in allowed:
-                raise ValueError()
-            if preview and value == _MASK:
-                continue
-        if not re.fullmatch(r"[A-Za-z0-9._~-]+={0,2}", value):
-            raise ValueError()
-    return True
-
-
-def _classify(url: str, *, preview: bool = False) -> tuple[str, bool]:
+def classify_remote_link(url: str) -> str:
     """Validate a browser link without fetching it. Only opted-in publish routes may be framed."""
     from bisheng.common.services.config_service import settings
 
@@ -102,15 +72,6 @@ def _classify(url: str, *, preview: bool = False) -> tuple[str, bool]:
         # Fragments can carry both SPA query strings and OAuth credentials.
         if re.search(r"(?i)(?:^|[?&#;])[^?&#;=]*=(?:https?://)?[^/?&#\s]*:[^/?&#\s]*@", decoded):
             raise ValueError()
-        if "#" not in url:
-            for rule in settings.remote_links.trusted_share_sources:
-                if (origin, parts.path) == (rule.origin, rule.path):
-                    if _share_query(parts.query, rule.allowed_auth_params, preview=preview):
-                        # Historical deployments use a public product key, unsuitable for new secrets.
-                        if is_legacy_secret_mode():
-                            raise ValueError()
-                        return rule.open_mode, True
-                    break
         query_keys = _query_keys(parts.query)
         if "=" in parts.fragment:
             _query_keys(parts.fragment.partition("?")[2] if "?" in parts.fragment else parts.fragment)
@@ -123,95 +84,15 @@ def _classify(url: str, *, preview: bool = False) -> tuple[str, bool]:
 
     source = next((item for item in config.sources if item.origin == origin), None)
     if not source or parts.fragment or query_keys.difference(source.allowed_query_keys):
-        return "redirect", False
+        return "redirect"
     # HTTPS workbenches cannot frame public HTTP IPs, even for a trusted Dify source.
     if parts.scheme == "http" and _is_public_ip(host):
-        return "redirect", False
+        return "redirect"
     try:
         segments = remote_dify_path_segments(parts.path)
     except ValueError:
-        return "redirect", False
-    mode = "embed" if "/" + "/".join(segments[:-1]) in source.webapp_path_prefixes else "redirect"
-    return mode, False
-
-
-def classify_remote_link(url: str, *, preview: bool = False) -> str:
-    mode, protected = _classify(url, preview=preview)
-    if preview and protected:
-        # Encrypted snapshots must still fit the existing URL columns.
-        _seal(url)
-    return mode
-
-
-def _unseal(value: str) -> str:
-    if not isinstance(value, str):
-        raise RemoteDifyInvalidUrlError()
-    if not value.startswith(_SEALED):
-        return value
-    try:
-        return get_keyring().decrypt(value[len(_SEALED) :])
-    except CredentialConfigurationError:
-        raise RemoteDifyInvalidUrlError() from None
-
-
-def _masked_url(url: str) -> str:
-    base, _, query = url.partition("?")
-    fields = []
-    for field in query.split("&"):
-        key = field.partition("=")[0]
-        fields.append(f"{key}={_MASK}" if credential_query_key(key) else field)
-    return base + "?" + "&".join(fields)
-
-
-def display_remote_link(value: str) -> str:
-    if not value.startswith(_SEALED):
-        return value
-    try:
-        return _masked_url(_unseal(value))
-    except RemoteDifyInvalidUrlError:
-        return ""
-
-
-def _seal(url: str) -> str:
-    try:
-        sealed = _SEALED + get_keyring().encrypt(url).decode("ascii")
-    except CredentialConfigurationError:
-        raise RemoteDifyInvalidUrlError() from None
-    if len(sealed) > MAX_REMOTE_DIFY_URL_LENGTH:
-        raise RemoteDifyInvalidUrlError()
-    return sealed
-
-
-def store_remote_link(url: str, previous: str | None = None) -> str:
-    if previous and previous.startswith(_SEALED):
-        try:
-            original, _ = read_remote_link(previous)
-        except RemoteDifyInvalidUrlError:
-            # Allow a new valid URL to replace an unreadable or revoked draft.
-            original = None
-        if original and url in (original, _masked_url(original)):
-            # Keep repeated saves idempotent, but migrate drafts read through a retired key.
-            try:
-                get_keyring().decrypt_primary(previous[len(_SEALED) :])
-            except CredentialDecryptionError:
-                return _seal(original)
-            return previous
-    _, protected = _classify(url)
-    return _seal(url) if protected else url
-
-
-def read_remote_link(value: str) -> tuple[str, str]:
-    """Recheck current policy on publication, resume, heartbeat and authorized launch."""
-    url = _unseal(value)
-    mode, protected = _classify(url)
-    if protected != value.startswith(_SEALED):
-        raise RemoteDifyInvalidUrlError()
-    return url, mode
-
-
-def heartbeat_remote_link(value: str) -> str:
-    url, _ = read_remote_link(value)
-    return url.partition("?")[0] if value.startswith(_SEALED) else url.partition("#")[0]
+        return "redirect"
+    return "embed" if "/" + "/".join(segments[:-1]) in source.webapp_path_prefixes else "redirect"
 
 
 def validate_remote_dify_url(url: str) -> str:
@@ -229,7 +110,7 @@ class RemoteDifyAppService:
         facts = (await read_current_person_facts([login_user.user_id])).get(login_user.user_id)
         if not facts or facts["state"] != "active" or facts["tenant_id"] != tenant_id:
             raise PermissionDeniedError(reason="remote_dify_creator_membership_required")
-        webapp_url = store_remote_link(webapp_url)
+        webapp_url = validate_remote_dify_url(webapp_url)
         actor = await AppAuthorizationService.resolve_actor(login_user)
         with tenant_execution_scope(tenant_id):
             app_id = await AppProvisionService.create_draft(
@@ -255,7 +136,7 @@ class RemoteDifyAppService:
                 "name": app.name,
                 "description": app.description,
                 "logo": app.logo,
-                "draft_url": display_remote_link(config.draft_url),
+                "draft_url": config.draft_url,
                 "effective_url": cls._effective_url(current),
                 "current_release_id": config.current_release_id,
                 "staged_release_id": config.staged_release_id,
@@ -267,8 +148,7 @@ class RemoteDifyAppService:
         if release is None:
             return None
         try:
-            read_remote_link(release.webapp_url)
-            return display_remote_link(release.webapp_url)
+            return validate_remote_dify_url(release.webapp_url)
         except RemoteDifyInvalidUrlError:
             # The editor can repair the draft even when the saved release origin is disabled.
             return None
@@ -277,10 +157,7 @@ class RemoteDifyAppService:
     async def patch(cls, app_id: str, login_user, changes: dict) -> dict:
         async with get_async_db_session() as session:
             app, config = await cls._admit(session, app_id, login_user, "metadata_edit", lock=True)
-            if "webapp_url" in changes:
-                config.draft_url = store_remote_link(changes["webapp_url"], config.draft_url)
-            else:
-                read_remote_link(config.draft_url)
+            config.draft_url = validate_remote_dify_url(changes.get("webapp_url", config.draft_url))
             for field in ("name", "description", "logo"):
                 if field in changes:
                     setattr(app, field, changes[field])
@@ -308,7 +185,7 @@ class RemoteDifyAppService:
                 )
                 if release is None or release.outcome not in {"activated", "staged"}:
                     raise AppStateConflictError(reason="no_approved_release")
-                read_remote_link(release.webapp_url)
+                validate_remote_dify_url(release.webapp_url)
                 config.current_release_id = release.id
                 config.resume_token = uuid4().hex
                 config.staged_release_id = None
@@ -372,14 +249,14 @@ class RemoteDifyAppService:
                 if release is None or release.outcome not in {"activated", "staged"}:
                     raise AppNotFoundError()
                 try:
-                    url, mode = read_remote_link(release.webapp_url)
+                    mode = classify_remote_link(release.webapp_url)
                 except RemoteDifyInvalidUrlError:
                     raise AppNotFoundError() from None
                 if mode == "redirect" and not supports_redirect:
                     raise AppNotFoundError()
                 result = {
                     "name": app.name,
-                    "webapp_url": url,
+                    "webapp_url": release.webapp_url,
                     "release_id": release.id,
                     "open_mode": mode,
                 }
